@@ -1,8 +1,8 @@
 # Appendix A · Setting Up and Building
 
 > [!NOTE]
-> This appendix grows with the project. It covers Steps 0–2: the simulator, its tools,
-> the game, and this book.
+> This appendix grows with the project. It covers Steps 0–3: the simulator, its tools,
+> the game, and this book. Step 3 needed no new setup.
 
 ## The toolchain
 

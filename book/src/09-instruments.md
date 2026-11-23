@@ -80,11 +80,12 @@ The prediction is a small function:
 It clones the current state and steps the clone with the real `cc_sim::step`, the same
 function `step_run` calls and the same one `cc-cli` and the tests call. Each tick it
 records the body's center, plus a landing point whenever the clone's events include
-`LANDED`. It stops early in three cases:
+`LANDED`. It stops early in four cases:
 
 - the body runs into something while on the ground (`BLOCKED` while `Running`): the
   prediction is a failure, red;
 - the body falls below the kill plane (`Fallen`): also a failure;
+- a cannonball hits the body (`HIT`, since Step 3): also a failure;
 - the run ends (`Finished`): a success.
 
 Blocked in the *air* doesn't end the prediction, because a jump that grazes a wall's
@@ -107,7 +108,10 @@ if it ends in a fall or against a wall, and each predicted landing gets a small 
 The second future is "jump now". It is drawn only when a press would actually start a
 jump, on the ground or within the coyote time after leaving it (Chapter 4), and only
 when JUMP is not already held, since holding it doesn't jump again. It is yellow if it
-ends well and orange if not, with larger circles at its landings.
+ends well and orange if not, with larger circles at its landings. Since Step 3, while
+the body hangs from a bar, a rope or a ledge, the second future is "let go now"
+instead (Chapter 11), and the debug view also draws the arm's reach as a circle around
+the shoulder (Chapter 10).
 
 ![Running toward the 2.5 m gap of the training course at 17.8 m, full speed: the red line shows that holding RIGHT runs off the edge and hits the far wall's face, while the yellow arc shows that a jump pressed now clears the gap and lands about 6 m ahead (yellow circle).](../images/screens/ch09_debug_gap.png)
 
@@ -165,7 +169,7 @@ Three text nodes make up the HUD:
 
 - **Stats**, top left in a panel: course, time, position, speed, mode and recent events.
 - **Banner**, in the middle of the screen, empty until the run ends.
-- **Help**, bottom left in a panel: the keys.
+- **Help**, bottom left in a panel: the keys (two lines since Step 3 added Q and E).
 
 All three are absolutely positioned `Node`s with a `Text`. Positioning the banner by
 percentages (30% from the left, 32% from the top) keeps it in the middle of the screen
@@ -185,8 +189,11 @@ Line by line, the stats panel shows:
 - the speed as a number and as a 20-character bar of `#` and `-`, full at `run_speed`;
 - while running, how far a jump pressed now would carry, from the formula. It is shown
   only in `Running`, because in the air a "jump now" makes no sense;
+- since Step 3, on the approach to a warped wall, the speed its lip needs, by the
+  formula (Chapter 10);
 - the mode in words (`running`, `in the air`, `sliding`, `crawling` for a slide that
-  ended under a beam, `stumbling`, `fell`, `finished`);
+  ended under a beam, `stumbling`, `fell`, `finished`, and Step 3's
+  `running up the wall`, `hanging (Q)`, `hanging (E)` and `pulling up`);
 - the last four events from the `EventLog`, newest first, with their times.
 
 The banner reads the run's summary: `Finished in 11.72 s - R to run again`, or
@@ -209,21 +216,21 @@ cargo run -p cc-game -- --course gaps --tape crates/cc-sim/tests/golden/gaps.gol
 
 This replays the golden tape of the gaps course, records the run's own tape, takes a
 screenshot when the run ends and exits. Every screenshot in Part III was taken this way,
-and Chapter 7 used it to check that the window reproduces the golden hashes. Its output,
-with Bevy's start-up log lines removed and the paths shortened:
+and Chapter 7 used it to check that the window reproduces the golden hashes. Its output
+after Step 3, with Bevy's start-up log lines removed and the paths shortened:
 
 ```text
-run ended: Finished after 1191 ticks (9.925 s), hash 3884d8169e812844, 13 presses
+run ended: Finished after 1191 ticks (9.925 s), hash 8090792e3ed3bbdc, 13 presses
 tape written to /tmp/scratch/gaps-again.tape.ron
 screenshot at tick 1191 → /tmp/scratch/gaps-end.png
-2026-11-22T21:39:27.473638Z  INFO bevy_render::view::window::screenshot: Screenshot saved to /tmp/scratch/gaps-end.png
+2026-11-23T12:35:09.769426Z  INFO bevy_render::view::window::screenshot: Screenshot saved to /tmp/scratch/gaps-end.png
 ```
 
 Replaying the recorded tape with the command-line tool gives the same result, with the
-hash in decimal (`0x3884d8169e812844` is 4072617554709915716):
+hash in decimal (`0x8090792e3ed3bbdc` is 9264037673030630364):
 
 ```text
-RunSummary { outcome: Finished, ticks: 1191, final_hash: 4072617554709915716 }  (9.925 s, 13 presses)
+RunSummary { outcome: Finished, ticks: 1191, final_hash: 9264037673030630364 }  (9.925 s, 13 presses)
 ```
 
 ### The command line
@@ -398,8 +405,8 @@ again for the book with the same commands.
 - The debug view draws the referee's body (hitbox) and velocity with gizmos, at the
   interpolated position, in front of the lane.
 - Two futures are predicted every frame by cloning `SimState` and stepping it with
-  `cc_sim::step`: keep holding (green or red) and jump now (yellow or orange), with
-  landing markers. The cost is microseconds.
+  `cc_sim::step`: keep holding (green or red) and jump now (yellow or orange; since
+  Step 3, let go now while hanging), with landing markers. The cost is microseconds.
 - The HUD is three `bevy_ui` text nodes: stats in a panel, a centered result banner, and
   a help line. It uses ASCII only, because Bevy's built-in font has no other glyphs.
 - `--tape`, `--record`, `--screenshot`, `--shot-tick`, `--exit-on-end` and `--no-debug`

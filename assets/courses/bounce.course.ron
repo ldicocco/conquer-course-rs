@@ -1,0 +1,14 @@
+// Step 3: trampolines. Drop from a 2.5 m platform onto a bed and jump as you touch
+// it: the bed returns 0.8 of the landing speed and the jump adds its own. That
+// clears a 3 m wall that no jump from the ground could.
+(
+    name: "Bounce",
+    spawn: (1.0, 2.5),
+    finish_x: 45.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 4.0, top: 2.5),
+        Trampoline(x0: 4.0, x1: 14.0, top: 0.0, restitution: 0.8),
+        Ground(x0: 14.0, x1: 60.0, top: 0.0),
+        Wall(x0: 18.0, x1: 19.0, top: 3.0),
+    ],
+)

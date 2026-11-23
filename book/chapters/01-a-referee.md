@@ -19,8 +19,7 @@ the code is divided, and the plan the rest of the book follows.
 - what a referee is in software, and what it requires: fixed steps, same inputs, same
   bits;
 - what this project keeps, replaces and drops, and why no AI runs in it;
-- how the Cargo workspace is divided, and why the simulator depends on nothing but
-  `serde`;
+- how the Cargo workspace is divided, and why the simulator depends on almost nothing;
 - the plan in eleven steps, and how the book grows with it.
 
 ## The game that started it
@@ -136,7 +135,8 @@ The code is a Cargo workspace. The diagram shows its crates, two of them planned
 ![The workspace: every crate depends on cc-sim, the referee; cc-solve and cc-server are planned.](../images/ch01-architecture.svg)
 
 - **`cc-sim`** is the referee: the course model, the body's numbers, the step function,
-  tapes and hashes. Its only dependency is `serde`.
+  tapes and hashes. It depends on `serde`, and since Step 3 on `libm`, a pure-Rust math
+  library for the rope's pendulum (Chapter 5 explains why).
 - **`cc-cli`** is a set of headless tools: print the table of moves and obstacles,
   replay a tape with a trace, produce tapes with a simple autopilot, check the golden
   files, benchmark the simulator, print the body's numbers. Two appendices of this book
@@ -170,6 +170,8 @@ The shared dependencies are defined once:
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
 serde = { version = "1.0", features = ["derive"] }
+# Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
+libm = "0.2.16"
 ron = "0.12"
 clap = { version = "4.6", features = ["derive"] }
 # Bevy is defined once for the whole workspace (Step 2 on).
@@ -220,7 +222,7 @@ the repository root. Each step ends with something you can run.
 | 9 | the server and the leaderboard | 21 |
 | 10 | extras: real places, time of day, film | 22 |
 
-Steps 0 to 2 are built, and this edition of the book covers them. The order is not
+Steps 0 to 3 are built, and this edition of the book covers them. The order is not
 arbitrary. The referee comes first because everything else depends on it, and it is
 built headless because that is the fastest way to get it right. A window arrives only
 in Step 2, once there is something correct to draw. The plan names Step 5, the solver,
@@ -251,18 +253,23 @@ cargo run -p cc-cli -- golden    # replay the golden tapes
 cargo run -p cc-game             # play (the first build compiles Bevy)
 ```
 
-The golden check replays three recorded runs and compares each result with the one
-stored when the run was recorded:
+The golden check replays eight recorded runs, one per course, and compares each
+result with the one stored when the run was recorded:
 
 ```text
-flat: ok (Finished in 4.492 s, hash 9fb0f6ce17fb57f3)
-gaps: ok (Finished in 9.925 s, hash 3884d8169e812844)
-training: ok (Finished in 11.717 s, hash 5148a49ce1c74eb3)
+bars: ok (Finished in 12.850 s, hash 05e7476e19128a3e)
+bounce: ok (Finished in 6.633 s, hash 281a5be2c22a9e25)
+cannons: ok (Finished in 11.000 s, hash 3c7c10c2fcc94543)
+flat: ok (Finished in 4.492 s, hash 9006ce3c613b91f3)
+gaps: ok (Finished in 9.925 s, hash 8090792e3ed3bbdc)
+rope: ok (Finished in 8.633 s, hash 16757e98189564fb)
+training: ok (Finished in 11.717 s, hash 049e14e27c3256b3)
+warped: ok (Finished in 12.725 s, hash 49357b043c7be80b)
 ```
 
-That last line is the referee in miniature. A list of 17 input changes, replayed on
+The training line is the referee in miniature. A list of 17 input changes, replayed on
 the training course, finishes in 1,406 ticks with a state whose hash is
-`5148a49ce1c74eb3`. Replayed in the game's window, at whatever frame rate your
+`049e14e27c3256b3`. Replayed in the game's window, at whatever frame rate your
 machine manages, the run ends with the same hash. Chapter 9 shows it.
 
 ## How it was built
@@ -306,9 +313,10 @@ wrong.
   bit for bit.
 - No AI runs in the game or the server. Suggestions come from search, moderation from
   policy, characters from open assets.
-- `cc-sim` is a pure crate with one dependency. Bevy wraps it in `cc-game`; `cc-cli`
-  tests and measures it; the solver and the server will link it too.
-- The project follows eleven steps. Steps 0–2 are built and covered by this edition.
+- `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
+  it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
+  it too.
+- The project follows eleven steps. Steps 0–3 are built and covered by this edition.
 
 ## Exercises
 

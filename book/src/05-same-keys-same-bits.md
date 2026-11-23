@@ -70,9 +70,9 @@ That guarantee has three holes that matter in practice:
   numbers (Chapter 3).
 
 So the rule for `cc-sim` is: only `+ - * /` and `sqrt` on `f32`, plus comparisons,
-`min`, `max` and `abs`, which are exact. When the rope of Step 3 needs `sin` for its
-pendulum, it will take it from the `libm` crate, a pure-Rust port of musl's math
-library that gives the same bits everywhere because it is just more `+ - * /`.
+`min`, `max` and `abs`, which are exact. When the rope of Step 3 needed `sin` for its
+pendulum, it took it from the `libm` crate, a pure-Rust port of musl's math library
+that gives the same bits everywhere because it is just more `+ - * /` (Chapter 11).
 
 ## A lint that remembers the rule
 
@@ -100,11 +100,11 @@ smoothing uses `exp`. Those calls draw pictures and never feed back into a run, 
 (Chapter 7). The allow must never appear in `cc-sim`.
 
 The other sources of nondeterminism are excluded by the shape of the code rather than
-by a lint: `cc-sim` depends on nothing but `serde`, contains no `HashMap`, reads no
-clock, spawns no threads, and has no random numbers yet. When cannonballs need
-randomness, it will come from a generator seeded by the course's `seed`, which is
-already part of the fingerprint (see *Bevy Beyond Games*, Volume 2, Chapter 2, on
-random streams that stay reproducible).
+by a lint: `cc-sim` depends on nothing but `serde` and `libm`, contains no `HashMap`,
+reads no clock and spawns no threads. Until Step 3 it had no random numbers either.
+The cannonballs of Step 3 take theirs from a generator seeded by the course's `seed`,
+which was part of the fingerprint from the start (Chapter 12; see also *Bevy Beyond
+Games*, Volume 2, Chapter 2, on random streams that stay reproducible).
 
 ## A hash that stays the same
 
@@ -151,7 +151,8 @@ counter and the events of the last tick:
 
 Writing the fields by hand instead of deriving `Hash` keeps the format under control:
 adding a field to `SimState` doesn't change the hash until someone decides to add it
-here, and then every golden file changes at once, visibly.
+here, and then every golden file changes at once, visibly. Step 3 did exactly that
+with `grab_buffer` (Chapter 10).
 
 ## Tapes
 
@@ -242,9 +243,9 @@ of them (`crates/cc-sim/tests/golden.rs`):
 {{#include ../../crates/cc-sim/tests/golden.rs:golden_test}}
 ```
 
-The files are read in sorted order and the test insists on at least three, so deleting
-the directory by accident fails loudly instead of passing vacuously. A second test makes
-sure a tape is rejected on the wrong course:
+The files are read in sorted order and the test insists on at least eight (three until
+Step 3), so deleting the directory by accident fails loudly instead of passing
+vacuously. A second test makes sure a tape is rejected on the wrong course:
 
 ```rust
 {{#include ../../crates/cc-sim/tests/golden.rs:wrong_course}}
@@ -253,9 +254,14 @@ sure a tape is rejected on the wrong course:
 `cc-cli golden` does the same from the command line and prints the hashes:
 
 ```text
-flat: ok (Finished in 4.492 s, hash 9fb0f6ce17fb57f3)
-gaps: ok (Finished in 9.925 s, hash 3884d8169e812844)
-training: ok (Finished in 11.717 s, hash 5148a49ce1c74eb3)
+bars: ok (Finished in 12.850 s, hash 05e7476e19128a3e)
+bounce: ok (Finished in 6.633 s, hash 281a5be2c22a9e25)
+cannons: ok (Finished in 11.000 s, hash 3c7c10c2fcc94543)
+flat: ok (Finished in 4.492 s, hash 9006ce3c613b91f3)
+gaps: ok (Finished in 9.925 s, hash 8090792e3ed3bbdc)
+rope: ok (Finished in 8.633 s, hash 16757e98189564fb)
+training: ok (Finished in 11.717 s, hash 049e14e27c3256b3)
+warped: ok (Finished in 12.725 s, hash 49357b043c7be80b)
 ```
 
 The golden tapes are produced by the autopilot (Chapter 6) with `cc-cli golden
@@ -283,9 +289,9 @@ knowing which of the two cases you are in. The project's `CLAUDE.md` states this
 explicitly, for human and machine contributors alike.
 
 The golden files also serve other tests. Chapter 7 replays them through the Bevy game at
-three different frame rates and through the keyboard path, and requires the same three
-hashes. A golden file is the definition of a run, so anything that claims to run the
-simulator can be checked against it.
+three different frame rates and through the keyboard path, and requires the same hashes.
+A golden file is the definition of a run, so anything that claims to run the simulator
+can be checked against it.
 
 > [!NOTE]
 > The golden tests run on one machine at a time. Agreement *across* platforms (the
@@ -403,8 +409,10 @@ The pieces of this chapter were written in this order, and the order mattered.
 4. **The golden files** needed a producer of tapes that finish, and none existed. The
    first idea was to hand-write tapes, but that means tuning press ticks by trial and
    error. The autopilot (Chapter 6) was written instead, and `cc-cli golden --write`
-   generated the three files. They have not been regenerated since: Step 2 (the whole
-   Bevy game) and the anchor comments added for this book left every hash unchanged.
+   generated the three files. Step 2 (the whole Bevy game) and the anchor comments
+   added for this book left every hash unchanged. Step 3 changed every hash and
+   fingerprint without changing any run, and the files were rewritten after a
+   tick-by-tick trace diff proved it (Chapter 10).
 5. **The lint** came last in Step 1. The entries in `clippy.toml` were checked by the
    throwaway `x.sin()` line shown above.
 

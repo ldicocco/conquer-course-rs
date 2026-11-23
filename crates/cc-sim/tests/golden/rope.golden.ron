@@ -1,0 +1,12 @@
+(
+    course_file: "rope.course.ron",
+    expected: (
+        outcome: Finished,
+        ticks: 1036,
+        final_hash: 1618338832822134011,
+    ),
+    tape: (
+        course: 6671954561797455465,
+        changes: [(0, 2), (371, 10), (378, 14), (379, 2), (411, 34), (577, 2), (589, 10), (693, 2)],
+    ),
+)

@@ -8,6 +8,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::TICK_HZ;
+use crate::cannon::splitmix64;
 use crate::hash::StableHasher;
 use crate::params::{BadParam, Params};
 use crate::primitives::ObstacleKind;
@@ -19,9 +21,9 @@ pub enum Piece {
     /// Solid ground from `x0` to `x1` with its surface at `top`; solid all the way
     /// down.
     Ground { x0: f32, x1: f32, top: f32 },
-    /// A wall: like ground, but narrow and meant to be jumped over (or, from Step 3,
-    /// climbed). A separate kind so that editors, lessons and the primitives table can
-    /// tell them apart.
+    /// A wall: like ground, but narrow and meant to be jumped over or climbed. A
+    /// separate kind so that editors, lessons and the primitives table can tell them
+    /// apart.
     Wall { x0: f32, x1: f32, top: f32 },
     /// A beam across the lane with its underside at `bottom`: slide under it.
     LowBeam {
@@ -30,6 +32,39 @@ pub enum Piece {
         bottom: f32,
         thickness: f32,
     },
+    // ANCHOR: piece_step3
+    /// A wall whose face at `x0` curves into the ground: running into it turns speed
+    /// into height (Step 3). From the other side it is an ordinary wall.
+    WarpedWall { x0: f32, x1: f32, top: f32 },
+    /// `count` bars across the lane at height `y`, `spacing` apart from `x0` on: monkey
+    /// bars, or a single bar to swing from.
+    Bars {
+        x0: f32,
+        y: f32,
+        spacing: f32,
+        count: u16,
+    },
+    /// A rope hanging from (`x`, `top`), `length` m long.
+    Rope { x: f32, top: f32, length: f32 },
+    /// A trampoline whose bed, at `top`, returns `restitution` of the landing speed.
+    Trampoline {
+        x0: f32,
+        x1: f32,
+        top: f32,
+        restitution: f32,
+    },
+    /// A cannon at (`x`, `y`) that fires balls of `radius` toward the start at `speed`
+    /// m/s, about every `every_ticks` ticks; each ball flies `range` m. The exact
+    /// times come from the course's seed. The cannon itself stands beside the lane.
+    Cannon {
+        x: f32,
+        y: f32,
+        radius: f32,
+        speed: f32,
+        every_ticks: u16,
+        range: f32,
+    },
+    // ANCHOR_END: piece_step3
 }
 // ANCHOR_END: piece
 
@@ -39,16 +74,90 @@ impl Piece {
             Piece::Ground { .. } => ObstacleKind::Ground,
             Piece::Wall { .. } => ObstacleKind::Wall,
             Piece::LowBeam { .. } => ObstacleKind::LowBeam,
+            Piece::WarpedWall { .. } => ObstacleKind::WarpedWall,
+            Piece::Bars { .. } => ObstacleKind::Bars,
+            Piece::Rope { .. } => ObstacleKind::Rope,
+            Piece::Trampoline { .. } => ObstacleKind::Trampoline,
+            Piece::Cannon { .. } => ObstacleKind::Cannonball,
         }
     }
 
-    fn x_range(&self) -> (f32, f32) {
+    /// Every number of the piece, for the finiteness check.
+    fn numbers(&self) -> Vec<f32> {
+        match *self {
+            Piece::Ground { x0, x1, top }
+            | Piece::Wall { x0, x1, top }
+            | Piece::WarpedWall { x0, x1, top } => vec![x0, x1, top],
+            Piece::LowBeam {
+                x0,
+                x1,
+                bottom,
+                thickness,
+            } => vec![x0, x1, bottom, thickness],
+            Piece::Bars { x0, y, spacing, .. } => vec![x0, y, spacing],
+            Piece::Rope { x, top, length } => vec![x, top, length],
+            Piece::Trampoline {
+                x0,
+                x1,
+                top,
+                restitution,
+            } => vec![x0, x1, top, restitution],
+            Piece::Cannon {
+                x,
+                y,
+                radius,
+                speed,
+                range,
+                ..
+            } => vec![x, y, radius, speed, range],
+        }
+    }
+
+    // ANCHOR: piece_check
+    /// The rules a piece must follow on its own.
+    fn check(&self, index: usize) -> Result<(), CourseError> {
+        if !self.numbers().into_iter().all(f32::is_finite) {
+            return Err(CourseError::NotFinite { index });
+        }
+        let bad = |rule| Err(CourseError::BadPiece { index, rule });
         match *self {
             Piece::Ground { x0, x1, .. }
             | Piece::Wall { x0, x1, .. }
-            | Piece::LowBeam { x0, x1, .. } => (x0, x1),
+            | Piece::WarpedWall { x0, x1, .. }
+            | Piece::LowBeam { x0, x1, .. }
+            | Piece::Trampoline { x0, x1, .. }
+                if x1 <= x0 =>
+            {
+                Err(CourseError::EmptyPiece { index })
+            }
+            Piece::LowBeam { thickness, .. } if thickness <= 0.0 => {
+                Err(CourseError::BadBeam { index })
+            }
+            Piece::Bars { count: 0, .. } => bad("bars need a count of at least 1"),
+            Piece::Bars { spacing, count, .. } if count > 1 && spacing <= 0.0 => {
+                bad("bars need a positive spacing")
+            }
+            Piece::Rope { length, .. } if length <= 0.0 => {
+                bad("a rope needs a positive length")
+            }
+            Piece::Trampoline { restitution, .. }
+                if !(0.0..=1.0).contains(&restitution) =>
+            {
+                bad("restitution must be between 0 and 1")
+            }
+            Piece::Cannon {
+                radius,
+                speed,
+                range,
+                every_ticks,
+                ..
+            } if radius <= 0.0 || speed <= 0.0 || range <= 0.0 || every_ticks < 2 => {
+                bad("a cannon needs positive numbers and every_ticks >= 2")
+            }
+            _ => Ok(()),
         }
     }
+    // ANCHOR_END: piece_check
 }
 
 fn default_kill_y() -> f32 {
@@ -92,6 +201,13 @@ pub enum CourseError {
     NotFinite {
         index: usize,
     },
+    /// A piece breaks a rule of its kind.
+    BadPiece {
+        index: usize,
+        rule: &'static str,
+    },
+    /// More bars and ropes than a hold index can count.
+    TooManyHolds,
     /// `spawn`, `finish_x` or `kill_y` is NaN or infinite.
     NotFiniteField {
         field: &'static str,
@@ -121,6 +237,10 @@ impl fmt::Display for CourseError {
             }
             CourseError::NotFinite { index } => {
                 write!(f, "piece {index}: a number is NaN or infinite")
+            }
+            CourseError::BadPiece { index, rule } => write!(f, "piece {index}: {rule}"),
+            CourseError::TooManyHolds => {
+                write!(f, "a course can have at most {} bars and ropes", u16::MAX)
             }
             CourseError::NotFiniteField { field } => {
                 write!(f, "{field}: a number is NaN or infinite")
@@ -173,29 +293,7 @@ impl Course {
         }
         self.params.check()?;
         for (index, piece) in self.pieces.iter().enumerate() {
-            let finite = match *piece {
-                Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => {
-                    [x0, x1, top].into_iter().all(f32::is_finite)
-                }
-                Piece::LowBeam {
-                    x0,
-                    x1,
-                    bottom,
-                    thickness,
-                } => [x0, x1, bottom, thickness].into_iter().all(f32::is_finite),
-            };
-            if !finite {
-                return Err(CourseError::NotFinite { index });
-            }
-            let (x0, x1) = piece.x_range();
-            if x1 <= x0 {
-                return Err(CourseError::EmptyPiece { index });
-            }
-            if let Piece::LowBeam { thickness, .. } = *piece
-                && thickness <= 0.0
-            {
-                return Err(CourseError::BadBeam { index });
-            }
+            piece.check(index)?;
         }
         if self.finish_x <= self.spawn.0 {
             return Err(CourseError::FinishBeforeSpawn);
@@ -204,6 +302,9 @@ impl Course {
             return Err(CourseError::KillAboveSpawn);
         }
         let track = Track::new(self);
+        if track.holds.len() > usize::from(u16::MAX) {
+            return Err(CourseError::TooManyHolds);
+        }
         let (x, y) = self.spawn;
         if track.overlaps(x, y, self.params.body_height) {
             return Err(CourseError::SpawnInsideSolid);
@@ -237,6 +338,35 @@ impl Course {
                     bottom,
                     thickness,
                 } => h.u8(2).f32(x0).f32(x1).f32(bottom).f32(thickness),
+                Piece::WarpedWall { x0, x1, top } => h.u8(3).f32(x0).f32(x1).f32(top),
+                Piece::Bars {
+                    x0,
+                    y,
+                    spacing,
+                    count,
+                } => h.u8(4).f32(x0).f32(y).f32(spacing).u16(count),
+                Piece::Rope { x, top, length } => h.u8(5).f32(x).f32(top).f32(length),
+                Piece::Trampoline {
+                    x0,
+                    x1,
+                    top,
+                    restitution,
+                } => h.u8(6).f32(x0).f32(x1).f32(top).f32(restitution),
+                Piece::Cannon {
+                    x,
+                    y,
+                    radius,
+                    speed,
+                    every_ticks,
+                    range,
+                } => h
+                    .u8(7)
+                    .f32(x)
+                    .f32(y)
+                    .f32(radius)
+                    .f32(speed)
+                    .u16(every_ticks)
+                    .f32(range),
             };
         }
         h.finish()
@@ -245,7 +375,7 @@ impl Course {
 }
 
 // ANCHOR: aabb_eps
-/// An axis-aligned solid box.
+/// An axis-aligned box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aabb {
     pub x0: f32,
@@ -259,12 +389,70 @@ pub struct Aabb {
 pub(crate) const EPS: f32 = 1e-4;
 // ANCHOR_END: aabb_eps
 
+// ANCHOR: solid
+/// What touching a solid does, besides stopping the body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Surface {
+    /// Ground, walls, beams.
+    Firm,
+    /// A warped wall: its face at `x0` turns a run into a wall run.
+    Warped,
+    /// A trampoline bed: landing on top bounces.
+    Bed { restitution: f32 },
+}
+
+/// A solid box of the track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Solid {
+    pub x0: f32,
+    pub x1: f32,
+    pub y0: f32,
+    pub y1: f32,
+    pub surface: Surface,
+}
+
+/// A top corner that hands can hang from. `face` is the direction the body moves to
+/// climb onto it: +1 for the corner at a solid's `x0`, -1 at its `x1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ledge {
+    pub x: f32,
+    pub y: f32,
+    pub face: i8,
+}
+
+/// Something to hang from: a bar at (`x`, `y`) when `length` is 0, or a rope hanging
+/// `length` m from its anchor at (`x`, `y`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    pub x: f32,
+    pub y: f32,
+    pub length: f32,
+}
+
+/// A cannon, compiled: its piece's numbers, the ball's lifetime in ticks, and its own
+/// seed (from the course's seed and the cannon's index).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cannon {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub speed: f32,
+    pub every_ticks: u32,
+    pub lifetime_ticks: u32,
+    pub seed: u64,
+}
+// ANCHOR_END: solid
+
 // ANCHOR: track_struct
-/// A course compiled for stepping: solid boxes sorted by `x0`, plus the constants.
+/// A course compiled for stepping: solid boxes sorted by `x0`, the ledges, holds and
+/// cannons found in it, plus the constants.
 #[derive(Clone, Debug)]
 pub struct Track {
     pub params: Params,
-    pub solids: Vec<Aabb>,
+    pub solids: Vec<Solid>,
+    pub ledges: Vec<Ledge>,
+    pub holds: Vec<Hold>,
+    pub cannons: Vec<Cannon>,
     pub spawn: (f32, f32),
     pub finish_x: f32,
     pub kill_y: f32,
@@ -277,40 +465,60 @@ impl Track {
     pub fn new(course: &Course) -> Track {
         // Ground and walls are solid down to below the kill plane.
         let floor = course.kill_y - 1.0;
-        let mut solids: Vec<Aabb> = course
+        let column = |x0, x1, top, surface| Solid {
+            x0,
+            x1,
+            y0: floor,
+            y1: top,
+            surface,
+        };
+        let mut solids: Vec<Solid> = course
             .pieces
             .iter()
-            .map(|piece| match *piece {
-                Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => Aabb {
+            .filter_map(|piece| match *piece {
+                Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => {
+                    Some(column(x0, x1, top, Surface::Firm))
+                }
+                Piece::WarpedWall { x0, x1, top } => {
+                    Some(column(x0, x1, top, Surface::Warped))
+                }
+                Piece::Trampoline {
                     x0,
                     x1,
-                    y0: floor,
-                    y1: top,
-                },
+                    top,
+                    restitution,
+                } => Some(column(x0, x1, top, Surface::Bed { restitution })),
                 Piece::LowBeam {
                     x0,
                     x1,
                     bottom,
                     thickness,
-                } => Aabb {
+                } => Some(Solid {
                     x0,
                     x1,
                     y0: bottom,
                     y1: bottom + thickness,
-                },
+                    surface: Surface::Firm,
+                }),
+                Piece::Bars { .. } | Piece::Rope { .. } | Piece::Cannon { .. } => None,
             })
             .collect();
         // A stable order (sort_by is stable) so that the same course always gives the
         // same track.
         solids.sort_by(|a, b| a.x0.total_cmp(&b.x0));
-        Track {
+        let mut track = Track {
             params: course.params,
             solids,
+            ledges: Vec::new(),
+            holds: holds(course),
+            cannons: cannons(course),
             spawn: course.spawn,
             finish_x: course.finish_x,
             kill_y: course.kill_y,
             fingerprint: course.fingerprint(),
-        }
+        };
+        track.ledges = ledges(course, &track);
+        track
     }
     // ANCHOR_END: track_new
 
@@ -318,12 +526,25 @@ impl Track {
     /// Does a body with feet at (x, y) and the given height overlap any solid?
     pub fn overlaps(&self, x: f32, y: f32, height: f32) -> bool {
         let half = self.params.body_width * 0.5;
-        let (l, r, b, t) = (x - half + EPS, x + half - EPS, y + EPS, y + height - EPS);
-        self.solids
+        !self.free(x - half, x + half, y, y + height)
+    }
+
+    /// Is the box from (x0, y0) to (x1, y1) clear of every solid? Touching is clear.
+    pub fn free(&self, x0: f32, x1: f32, y0: f32, y1: f32) -> bool {
+        let (l, r, b, t) = (x0 + EPS, x1 - EPS, y0 + EPS, y1 - EPS);
+        !self
+            .solids
             .iter()
             .any(|s| s.x0 < r && s.x1 > l && s.y0 < t && s.y1 > b)
     }
     // ANCHOR_END: overlaps
+
+    /// Is the point inside a solid?
+    fn inside(&self, x: f32, y: f32) -> bool {
+        self.solids
+            .iter()
+            .any(|s| s.x0 < x && x < s.x1 && s.y0 < y && y < s.y1)
+    }
 
     // ANCHOR: supported
     /// Is there a surface directly under feet at (x, y)?
@@ -335,6 +556,95 @@ impl Track {
             .any(|s| s.x0 < r && s.x1 > l && (s.y1 - y).abs() <= 1e-3)
     }
     // ANCHOR_END: supported
+
+    /// Is the middle of the feet at (x, y) on a trampoline bed?
+    pub fn on_bed(&self, x: f32, y: f32) -> bool {
+        self.solids.iter().any(|s| {
+            matches!(s.surface, Surface::Bed { .. })
+                && (s.x0..=s.x1).contains(&x)
+                && (s.y1 - y).abs() <= 1e-3
+        })
+    }
+}
+
+// ANCHOR: holds_ledges
+/// Every bar and rope, in the order of the pieces.
+fn holds(course: &Course) -> Vec<Hold> {
+    let mut holds = Vec::new();
+    for piece in &course.pieces {
+        match *piece {
+            Piece::Bars {
+                x0,
+                y,
+                spacing,
+                count,
+            } => holds.extend((0..count).map(|i| Hold {
+                x: x0 + f32::from(i) * spacing,
+                y,
+                length: 0.0,
+            })),
+            Piece::Rope { x, top, length } => holds.push(Hold { x, y: top, length }),
+            _ => {}
+        }
+    }
+    holds
+}
+
+/// The top corners of ground, walls and warped walls that have open air both beside
+/// them and above them. A corner where two pieces meet at the same height is not a
+/// ledge, and neither is a beam (it is crossed underneath) or a trampoline.
+fn ledges(course: &Course, track: &Track) -> Vec<Ledge> {
+    const PROBE: f32 = 0.01;
+    let mut ledges: Vec<Ledge> = course
+        .pieces
+        .iter()
+        .filter_map(|piece| match *piece {
+            Piece::Ground { x0, x1, top }
+            | Piece::Wall { x0, x1, top }
+            | Piece::WarpedWall { x0, x1, top } => Some([(x0, top, 1), (x1, top, -1)]),
+            _ => None,
+        })
+        .flatten()
+        .filter(|&(x, y, face)| {
+            let out = f32::from(face);
+            !track.inside(x - out * PROBE, y - PROBE)
+                && !track.inside(x + out * PROBE, y + PROBE)
+        })
+        .map(|(x, y, face)| Ledge { x, y, face })
+        .collect();
+    ledges.sort_by(|a, b| a.x.total_cmp(&b.x));
+    ledges
+}
+// ANCHOR_END: holds_ledges
+
+fn cannons(course: &Course) -> Vec<Cannon> {
+    course
+        .pieces
+        .iter()
+        .filter_map(|piece| match *piece {
+            Piece::Cannon {
+                x,
+                y,
+                radius,
+                speed,
+                every_ticks,
+                range,
+            } => Some((x, y, radius, speed, every_ticks, range)),
+            _ => None,
+        })
+        .zip(0u64..)
+        .map(
+            |((x, y, radius, speed, every_ticks, range), index)| Cannon {
+                x,
+                y,
+                radius,
+                speed,
+                every_ticks: u32::from(every_ticks),
+                lifetime_ticks: (range / speed * TICK_HZ as f32).ceil() as u32,
+                seed: splitmix64(course.seed ^ splitmix64(index)),
+            },
+        )
+        .collect()
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ Bevy 0.20.
 The book and the project are written together. The project follows a plan in eleven
 steps, from a table of moves and obstacles (Step 0) to a server that replays every
 ranked run (Step 9) and optional extras (Step 10). Each step becomes one or more
-chapters once it is built, never before. This edition covers Steps 0 to 2:
+chapters once it is built, never before. This edition covers Steps 0 to 3:
 
 - **Part I** explains the project and its first decision, the table of moves and
   obstacles.
@@ -29,8 +29,10 @@ chapters once it is built, never before. This edition covers Steps 0 to 2:
   determinism, and the command-line tools built around it.
 - **Part III** is the Bevy application that lets a person play: the fixed-step
   wiring, the 3D view, and the instruments (debug view and HUD).
+- **Part IV** fills the table: warped walls and ledges, bars, ropes and the lache,
+  trampolines and cannonballs.
 
-Parts IV to IX are planned and appear in the contents of `book/README.md`; the
+Parts V to IX are planned and appear in the contents of `book/README.md`; the
 outline in `book/OUTLINE.md` gives their scope. The appendices started on the first
 day and grow with every step. They are partial by design, and each says which steps
 it covers.

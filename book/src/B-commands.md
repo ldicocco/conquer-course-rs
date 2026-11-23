@@ -1,14 +1,16 @@
 # Command Reference
 
 > [!NOTE]
-> This appendix grows with the project. It covers the commands of Steps 0–2 and the
+> This appendix grows with the project. It covers the commands of Steps 0–3 and the
 > book's tools.
 
 ## cc-cli
 
 Headless tools around the simulator (Chapter 6). Run them with
 `cargo run -p cc-cli -- <command>`. A course is named by its file stem in
-`assets/courses/` (`training`) or by a path.
+`assets/courses/` (`training`) or by a path. The courses in the repository are `flat`,
+`gaps` and `training` (Step 1), and `warped`, `bars`, `rope`, `bounce` and `cannons`
+(Step 3); each has a golden file.
 
 ```text
 Headless tools for the ConquerCourse simulator
@@ -58,17 +60,17 @@ Options:
 When a run ends, the game prints its summary, the same fields `cc-cli run` prints:
 
 ```text
-run ended: Finished after 1406 ticks (11.717 s), hash 5148a49ce1c74eb3, 9 presses
+run ended: Finished after 1406 ticks (11.717 s), hash 049e14e27c3256b3, 9 presses
 ```
 
 ### Keys
 
 | Key | Action |
 |---|---|
-| A, D, ←, → | run left, right (both held: neutral) |
+| A, D, ←, → | run left, right (both held: neutral); while hanging, pump the swing |
 | W, ↑, Space | jump |
 | S, ↓ | slide while running; hold in the air to brace |
-| Q, E | left hand, right hand (Step 3) |
+| Q, E | grab with the left, right hand; hold to hang, let go to fly (Step 3) |
 | R | restart the run |
 | Tab | toggle the debug view |
 

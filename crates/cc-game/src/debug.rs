@@ -2,11 +2,14 @@
 //!
 //! The prediction is the simulator itself: the current state is cloned and stepped
 //! ahead, the same way the solver will search (Step 5). Two futures are drawn: keep
-//! holding what you hold now, and jump now. The original game found that showing
-//! where a jump lands helps players without spoiling the course.
+//! holding what you hold now, and jump now (or, hanging, let go now). The original
+//! game found that showing where a jump lands helps players without spoiling the
+//! course. A circle shows the arm's reach around the shoulder.
 
 use bevy::prelude::*;
-use cc_sim::{Events, Input, Mode, SimState, Track, step};
+use cc_sim::{
+    Events, Input, Mode, SimState, Track, hold_in_reach, ledge_in_reach, step,
+};
 
 use crate::run::{ActiveCourse, HeldInput, InputSource, Run};
 use crate::view::PlayerView;
@@ -59,7 +62,7 @@ fn predict(track: &Track, start: &SimState, first: Input, held: Input) -> Predic
             landings.push(Vec3::new(s.x, s.y, Z));
         }
         let stopped = s.events.has(Events::BLOCKED) && s.mode == Mode::Running;
-        if stopped || s.mode == Mode::Fallen {
+        if stopped || s.events.has(Events::HIT) || s.mode == Mode::Fallen {
             ok = false;
             break;
         }
@@ -108,6 +111,34 @@ fn draw_debug(
     if s.mode.is_final() {
         return;
     }
+    // ANCHOR: draw_reach
+    // The arm's reach around the shoulder: green when a hold or a ledge is in it.
+    let (sx, sy) = s.shoulder(track);
+    let (dx, dy) = (at.x - s.x, at.y - s.y);
+    let shoulder = Vec3::new(sx + dx, sy + dy, Z);
+    let hold = hold_in_reach(track, s).map(|i| {
+        let h = track.holds[usize::from(i)];
+        // The nearest point of the hold, as the simulator measures it.
+        Vec3::new(h.x, sy.clamp(h.y - h.length, h.y), Z)
+    });
+    let ledge = ledge_in_reach(track, s).map(|l| Vec3::new(l.x, l.y, Z));
+    let target = hold.or(ledge);
+    let reach_color = if target.is_some() {
+        Color::srgb(0.2, 0.9, 0.4)
+    } else {
+        Color::srgba(0.8, 0.8, 0.8, 0.35)
+    };
+    gizmos.circle(
+        Isometry3d::from_translation(shoulder),
+        p.arm_reach,
+        reach_color,
+    );
+    if let Some(t) = target {
+        gizmos.line(shoulder, t, reach_color);
+        gizmos.circle(Isometry3d::from_translation(t), 0.08, reach_color);
+    }
+    // ANCHOR_END: draw_reach
+
     // ANCHOR: draw_futures
     let held = source.input_at(s.tick, held.0);
     let keep = predict(track, s, held, held);
@@ -118,11 +149,20 @@ fn draw_debug(
         gizmos.circle(Isometry3d::from_translation(l), 0.15, good);
     }
 
-    // "Jump now": only meaningful when a press would start a jump.
+    // "Jump now": only meaningful when a press would start a jump. Hanging, the
+    // other future is "let go now".
     let can_jump =
         s.mode == Mode::Running || (s.mode == Mode::Airborne && s.coyote > 0);
-    if can_jump && !held.has(Input::JUMP) {
-        let jump = predict(track, s, held | Input::JUMP, held);
+    let other = if s.mode.is_attached() {
+        Some(held.without(Input::GRAB_L | Input::GRAB_R))
+    } else if can_jump && !held.has(Input::JUMP) {
+        Some(held | Input::JUMP)
+    } else {
+        None
+    };
+    if let Some(first) = other {
+        let rest = first.without(Input::JUMP);
+        let jump = predict(track, s, first, rest);
         let color = if jump.ok {
             Color::srgb(1.0, 0.85, 0.2)
         } else {

@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–2) or **planned**.
+Status: **written** (Steps 0–3) or **planned**.
 
 ### Front matter
 
@@ -92,12 +92,22 @@ Status: **written** (Steps 0–2) or **planned**.
    Unattended runs: `--tape`, `--record`, `--screenshot`, exit. How screenshots caught
    two bugs. Sources: `debug.rs`, `hud.rs`, `capture.rs`, `main.rs`.
 
-### Part IV · Obstacles (planned, Step 3)
+### Part IV · Obstacles (Step 3)
 
-10. **Warped Walls and Ledges**. Wall run from speed, ledge grab within reach, mantle.
-11. **Bars, Ropes and the Lache**. Monkey bars with Q/E, the rope pendulum with
-    `libm`, pumping, release with tangential velocity.
-12. **Trampolines and Cannonballs**. Restitution; seeded hazards.
+10. **Warped Walls and Ledges** (written). What Step 3 added to the referee (pieces,
+    typed solids, modes, the grab buffer, a tick with free and attached paths) and how
+    a trace diff proved old runs unchanged. The wall run and its formula; ledges, the
+    four conditions of a grab, the pull-up; one rule for walls, gaps and warped walls.
+    Sources: `course.rs`, `sim.rs`, `params.rs`, `tests/cells.rs`, `hud.rs`.
+11. **Bars, Ropes and the Lache** (written). Holds; the pendulum with `libm`; pumping
+    and quadratic drag chosen by an energy balance; reach from a swinging shoulder
+    ($d \le 2r\sin\theta$); grabs and releases that keep the center of mass; the
+    autopilot learns to hang. Sources: `sim.rs`, `tests/cells.rs`, `autopilot.rs`,
+    `view.rs`, `debug.rs`.
+12. **Trampolines and Cannonballs** (written). Restitution, jumps on contact and the
+    brace; hazards with no state (SplitMix64 as a counter-based generator); hits counted
+    once; the autopilot's one-decision limit and the last-moment bug. Step 3 in
+    numbers. Sources: `sim.rs`, `cannon.rs`, `tests/cells.rs`, `autopilot.rs`.
 
 ### Part V · Runs Worth Sharing (planned, Step 4)
 

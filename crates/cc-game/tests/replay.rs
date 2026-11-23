@@ -30,7 +30,9 @@ fn app(name: &str, source: InputSource, frame: Duration) -> App {
     app
 }
 
-const NAMES: [&str; 3] = ["flat", "gaps", "training"];
+const NAMES: [&str; 8] = [
+    "flat", "gaps", "training", "warped", "bars", "rope", "bounce", "cannons",
+];
 // ANCHOR_END: helpers
 
 // ANCHOR: frame_rates

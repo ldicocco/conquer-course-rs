@@ -61,8 +61,10 @@ pub fn default_map() -> InputMap<Action> {
 // ANCHOR_END: map
 
 /// The keys shown in the HUD's help line.
-pub const HELP: &str = "A/D or arrows: run   W/Up/Space: jump   \
-    S/Down: slide (hold in the air to brace)   R: restart   Tab: debug view";
+pub const HELP: &str = "A/D or arrows: run (and pump a swing)   W/Up/Space: jump   \
+    S/Down: slide (hold in the air to brace)\n\
+    Q/E: grab with the left/right hand (hold to hang, let go to fly)   \
+    R: restart   Tab: debug view";
 
 // ANCHOR: plugin
 pub struct KeyboardPlugin;

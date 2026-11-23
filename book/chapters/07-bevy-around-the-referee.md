@@ -463,9 +463,9 @@ pub fn default_map() -> InputMap<Action> {
 Every direction has two keys, WASD for players who keep a hand on the left of the
 keyboard and the arrows for those who don't. Jump has three. The hands are Q and E,
 next to WASD, so the left hand never crosses to the other side of the keyboard. The
-original game made the same choice for its monkey bars. Q and E don't do anything yet;
-they will in Step 3, and the simulator already has buttons for them (`GRAB_L`,
-`GRAB_R`).
+original game made the same choice for its monkey bars. In Step 2, Q and E didn't do
+anything yet, though the simulator already had buttons for them (`GRAB_L`, `GRAB_R`);
+Step 3 gave them the grabs (Chapter 10).
 
 Two keys for the same action raise a question the simulator answers, not the input
 layer: what if LEFT and RIGHT are held together? `Input::direction` returns 0
@@ -567,7 +567,9 @@ fn app(name: &str, source: InputSource, frame: Duration) -> App {
     app
 }
 
-const NAMES: [&str; 3] = ["flat", "gaps", "training"];
+const NAMES: [&str; 8] = [
+    "flat", "gaps", "training", "warped", "bars", "rope", "bounce", "cannons",
+];
 ```
 
 `MinimalPlugins` gives the app a schedule runner, time and task pools, but no window,
@@ -680,7 +682,7 @@ sets `HeldInput` from the current tick, but it would hide what is going on. Spen
 clock-starting frame explicitly keeps the test's model simple: after the first update,
 each update is exactly one tick.
 
-A real run of the suite:
+A real run of the suite at the end of Step 2, with three golden tapes:
 
 ```text
 running 2 tests
@@ -690,23 +692,28 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ```
 
 Nine replays at different frame rates plus three live runs, 12,544 ticks through a
-full Bevy schedule, in a third of a second.
+full Bevy schedule, in a third of a second. Since Step 3, `NAMES` lists all eight
+courses: 24 replays and eight live runs, 37,428 ticks, which took 1.17 s and 3.21 s in
+two runs after Step 3.
 
 ### And in the real window
 
 The headless tests cover the plugin. The real binary adds a window, a renderer and a
 real frame clock, and a replay through it should still produce the same hash.
-`cc-game` prints the summary when a run ends (Chapter 9 shows how), and replaying each
-golden tape in the window gives:
+`cc-game` prints the summary when a run ends (Chapter 9 shows how), and replaying the
+golden tapes of the three Step 1 courses in the window gives:
 
 ```text
-run ended: Finished after 539 ticks (4.492 s), hash 9fb0f6ce17fb57f3, 1 presses
-run ended: Finished after 1191 ticks (9.925 s), hash 3884d8169e812844, 13 presses
-run ended: Finished after 1406 ticks (11.717 s), hash 5148a49ce1c74eb3, 9 presses
+run ended: Finished after 539 ticks (4.492 s), hash 9006ce3c613b91f3, 1 presses
+run ended: Finished after 1191 ticks (9.925 s), hash 8090792e3ed3bbdc, 13 presses
+run ended: Finished after 1406 ticks (11.717 s), hash 049e14e27c3256b3, 9 presses
 ```
 
 The golden files store the hashes in decimal. In hexadecimal they are
-`9fb0f6ce17fb57f3`, `3884d8169e812844` and `5148a49ce1c74eb3`, the same three. The run
+`9006ce3c613b91f3`, `8090792e3ed3bbdc` and `049e14e27c3256b3`, the same three. (These
+are the hashes since Step 3; at the end of Step 2 the window printed that step's
+hashes, `9fb0f6ce17fb57f3`, `3884d8169e812844` and `5148a49ce1c74eb3`, which matched
+that step's golden files in the same way.) The run
 in the window, at whatever frame rate the machine happened to produce, is the referee's
 run.
 
@@ -736,6 +743,8 @@ Bevy and leafwing are defined once, for the whole workspace:
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
 serde = { version = "1.0", features = ["derive"] }
+# Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
+libm = "0.2.16"
 ron = "0.12"
 clap = { version = "4.6", features = ["derive"] }
 # Bevy is defined once for the whole workspace (Step 2 on).

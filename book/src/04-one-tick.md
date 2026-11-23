@@ -7,7 +7,9 @@ ahead, the tests call it in loops, and the server will call it to replay submitt
 runs. None of them can tell the others apart, which is the point.
 
 This chapter reads that function, `step` in `crates/cc-sim/src/sim.rs`, from top to
-bottom. It is about two hundred lines. They hold the whole of Step 1's game:
+bottom as Step 1 wrote it: about two hundred lines. (Step 3 moved its five phases,
+unchanged, into a private function `fly` and added a path for bodies that hang from
+their hands; Chapter 10 shows the split.) They hold the whole of Step 1's game:
 running, jumping with the two forgiveness rules every platform game needs, sliding
 under beams, crawling when a slide ends in the wrong place, and landing well or badly.
 On the way you will see why the order inside a tick is fixed and written down, why
@@ -33,10 +35,12 @@ Here is the whole state:
 {{#include ../../crates/cc-sim/src/sim.rs:state}}
 ```
 
-Twelve fields, 32 bytes (`std::mem::size_of::<SimState>()`), no heap allocation. That
-size is a design constraint, not an accident: the autopilot in Chapter 6 clones this
-struct for every candidate it considers, and the solver of Step 5 will clone it at every
-branch of its search. A state that owned a `Vec` would make every clone an allocation.
+In Step 1 it had twelve fields and took 32 bytes (`std::mem::size_of::<SimState>()`),
+with no heap allocation. Step 3 added `grab_buffer` and larger modes, for 48 bytes
+(Chapter 10). That size is a design constraint, not an accident: the autopilot in
+Chapter 6 clones this struct for every candidate it considers, and the solver of Step 5
+will clone it at every branch of its search. A state that owned a `Vec` would make every
+clone an allocation.
 
 The fields fall into four groups:
 
@@ -45,7 +49,8 @@ The fields fall into four groups:
 - **Mode**: the discrete state of the body, below.
 - **Memory of the input**: `prev_input`, the buttons held during the previous tick,
   from which presses are derived; and three small timers and flags that implement the
-  forgiveness rules (`coyote`, `jump_buffer`) and the landing rule (`bracing`).
+  forgiveness rules (`coyote`, `jump_buffer`) and the landing rule (`bracing`). Step 3
+  added a fourth, `grab_buffer`, the jump buffer's twin for the hands.
 - **Output**: `tick`, the number of ticks stepped so far, and `events`, what happened
   during the last tick.
 
@@ -67,10 +72,12 @@ The body is always in exactly one mode:
 {{#include ../../crates/cc-sim/src/sim.rs:mode}}
 ```
 
-Two modes carry a counter, which makes the state machine's timing part of the mode
-itself: you can't be sliding without knowing for how much longer. Two modes are final.
-Once a run has fallen or finished, `step` returns immediately, and nothing about the
-state changes again. Two helpers name the groupings the rest of the code needs:
+The last three, `WallRun`, `Hanging` and `Ledge`, came with Step 3 (Chapters 10 and
+11); this chapter is about the first six. Two modes carry a counter, which makes the
+state machine's timing part of the mode itself: you can't be sliding without knowing
+for how much longer. Two modes are final. Once a run has fallen or finished, `step`
+returns immediately, and nothing about the state changes again. Helpers name the
+groupings the rest of the code needs (`is_attached` came with Step 3):
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:mode_impl}}
@@ -94,13 +101,16 @@ Only one mode has a different body: sliding makes the box 0.8 m tall instead of 
 {{#include ../../crates/cc-sim/src/sim.rs:event_flags}}
 ```
 
-The simulator never uses its own events to make decisions. They exist for everyone
-downstream: the HUD prints "land, braced" (Chapter 9), the debug view's prediction
-marks the ticks where a landing happens, the autopilot treats `BLOCKED` as failure,
-tests assert on them, and sound and animation will react to them. Because `events` is
-cleared at the start of every step, it describes exactly one tick. A consumer that
-runs less often than the simulator, like a game frame that covers two or three ticks,
-must collect them as they happen; Chapter 7 shows how the game does that.
+Step 3 added six more flags, from `WALL_RUN` to `HIT` (Chapter 10). In Step 1 the
+simulator never used its own events to make decisions, and Step 3 made only one
+exception, inside a single tick: a body that let go of a hold this tick can't grab again
+until the next. Events exist for everyone downstream: the HUD prints "land, braced"
+(Chapter 9), the debug view's prediction marks the ticks where a landing happens, the
+autopilot treats `BLOCKED` (and, since Step 3, `HIT`) as failure, tests assert on them,
+and sound and animation will react to them. Because `events` is cleared at the start of
+every step, it describes exactly one tick. A consumer that runs less often than the
+simulator, like a game frame that covers two or three ticks, must collect them as they
+happen; Chapter 7 shows how the game does that.
 
 ### Input
 
@@ -115,8 +125,8 @@ The input of one tick is a bitmask of buttons, in `crates/cc-sim/src/input.rs`:
 ```
 
 The game maps keys to buttons (Chapter 7); the simulator never sees a key code. The
-two hand buttons are already defined though Step 1 doesn't use them, so tapes recorded
-today keep their meaning when monkey bars arrive.
+two hand buttons were defined in Step 1, although nothing used them until Step 3, so
+the tapes recorded then kept their meaning when monkey bars arrived.
 
 Three small operations do all the work:
 
@@ -156,7 +166,8 @@ The input test checks all three operations and the debug format:
 
 ## The order inside a tick
 
-`step` does five things, always in the same order:
+For a body that isn't holding on with its hands, `step` does five things, always in
+the same order (since Step 3 they are in `fly`, which `step` calls for such a body):
 
 ![Inside one tick: presses are derived from the held mask, then velocity, gravity, horizontal movement, vertical movement and mode changes follow in a fixed order.](../images/ch04-tick.svg)
 
@@ -179,15 +190,18 @@ Final modes return before anything is touched, including `tick`. A finished run
 stays exactly as it was when it crossed the line, so its hash is stable no matter how
 many more times something calls `step` on it.
 
-`pressed` holds the buttons that went down this tick. `dir` is -1, 0 or +1, and
-`facing` follows it whenever a direction is held. A JUMP press doesn't jump directly:
-it loads the **jump buffer**, which the mode logic consumes. That indirection is what
-makes the buffer rule, below, a one-liner.
+`pressed` holds the buttons that went down this tick. `dir` is -1, 0 or +1, and `facing`
+follows it whenever a direction is held. A JUMP press doesn't jump directly: it loads
+the **jump buffer**, which the mode logic consumes. That indirection is what makes the
+buffer rule, below, a one-liner. The loop over `Hand::BOTH` does the same for Q and E;
+it came with Step 3's grabs (Chapter 10).
 
 ## Phase 1: velocity by mode
 
 The first phase is a `match` on the mode. It is the state machine: each arm decides
-how the velocity changes and which mode comes next.
+how the velocity changes and which mode comes next. Step 3 added the `WallRun` arm,
+the arm for modes that never reach this path, and the `on_bed` condition that keeps a
+slide off a trampoline (Chapters 10 and 12).
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:step_velocity}}
@@ -359,7 +373,9 @@ model in a fixed step in more general terms.
 {{#include ../../crates/cc-sim/src/sim.rs:step_move_x}}
 ```
 
-Collision is resolved one axis at a time against the track's boxes, x first.
+Collision is resolved one axis at a time against the track's boxes, x first. The
+`front` variable and the `wall_run` branch are Step 3's warped wall (Chapter 10); for
+every other face the code is Step 1's.
 
 The vertical extent used for the horizontal test is the body's box shrunk by `EPS`, the
 0.1 mm tolerance from Chapter 3. A box is relevant only if it overlaps that extent:
@@ -383,8 +399,8 @@ make this robust:
   `vx = 0` and a `BLOCKED` event every tick.
 
 The speed in one tick is at most 7 m/s × 1/120 s ≈ 6 cm, much less than the thinnest
-box, so a body can't tunnel through a wall between two ticks. A future obstacle that
-moves fast, such as a cannonball, will need the same check, or a sweep.
+box, so a body can't tunnel through a wall between two ticks. Cannonballs, the fast
+obstacles of Step 3, are judged separately, after the free path (Chapter 12).
 
 ## Phase 4: moving along y
 
@@ -392,10 +408,12 @@ moves fast, such as a cannonball, will need the same check, or a sweep.
 {{#include ../../crates/cc-sim/src/sim.rs:step_move_y}}
 ```
 
-The vertical pass uses the body's *new* x, shrunk by `EPS`. Moving down, a box lands the
-body if its feet were at or above the box's top and would go below it. Moving up, a box
-bumps the head if the head was at or below the box's underside and would go above it.
-Landing is resolved with `max` (the highest top wins), bumping with `min`.
+The `bed` variable is Step 3's: it remembers a trampoline under the middle of the feet
+(Chapter 12). The vertical pass uses the body's *new* x, shrunk by `EPS`. Moving down, a
+box lands the body if its feet were at or above the box's top and would go below it.
+Moving up, a box bumps the head if the head was at or below the box's underside and
+would go above it. Landing is resolved with `max` (the highest top wins), bumping with
+`min`.
 
 `impact` records the downward speed *before* the landing zeroes it. Phase 5 needs it to
 decide whether the landing was hard.
@@ -413,7 +431,8 @@ when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Ex
 {{#include ../../crates/cc-sim/src/sim.rs:step_modes}}
 ```
 
-If the body landed this tick:
+The bounce at the top and the wall-run rule at the bottom are Step 3's (Chapters 10
+and 12). Otherwise, if the body landed this tick:
 
 - From the air, it lands. The landing is **hard** if `impact` exceeds 6.5 m/s, which
   corresponds to a free fall of about 2.15 m. A hard landing while bracing is fine
@@ -426,9 +445,16 @@ If it did *not* land and was in a grounded mode, the ground has ended: the mode 
 `Airborne`. Only running keeps its coyote ticks; sliding or stumbling off an edge does
 not grant a late jump.
 
-Finally the run can end. Falling below the kill plane is checked first, so a body that
-crosses the finish line while falling into a pit has fallen, not finished. Crossing
-`finish_x` finishes the run, wherever the body is vertically.
+Finally the run can end. In Step 1 this check closed phase 5; since Step 3 it closes
+`step` itself, after grabs and cannonballs, so that it applies to every body:
+
+```rust
+{{#include ../../crates/cc-sim/src/sim.rs:step_end}}
+```
+
+Falling below the kill plane is checked first, so a body that crosses the finish line
+while falling into a pit has fallen, not finished. Crossing `finish_x` finishes the
+run, wherever the body is vertically.
 
 The test for the landing rule runs the same drop twice, once holding DOWN in the air and
 once not:
@@ -451,7 +477,7 @@ and stumbles:
 ```text
   1160    9.667  65.684  -2.500   2.800   0.000  Stumbling { ticks_left: 48 } RIGHT          LANDED|HARD_LANDING
   1491   12.425  80.040  -2.500   7.000   0.000  Finished                 RIGHT          FINISHED
-RunSummary { outcome: Finished, ticks: 1491, final_hash: 137539355825469252 }  (12.425 s, 8 presses)
+RunSummary { outcome: Finished, ticks: 1491, final_hash: 6246158627750863580 }  (12.425 s, 8 presses)
 ```
 
 Speed drops from 7.0 to 2.8 m/s, the stumble lasts 0.4 s, and then the runner has to
@@ -460,12 +486,15 @@ run, enough to matter on a leaderboard and small enough not to end the run.
 
 ## Determinism inside the tick
 
-Everything in `step` is arithmetic on `f32` with `+`, `-`, `*`, `/`, comparisons and
-`min`/`max`. There is no `sin`, no `sqrt`, no random number, no clock, no iteration over
-a hash map. The loops over `track.solids` go in a fixed order, and their results don't
-depend on it anyway. That is why the state can be hashed after any tick and compared
-across runs, machines and, eventually, the browser. Chapter 5 is about making that
-property hold and keep holding; the last unit test of `sim.rs` is its simplest form:
+In Step 1, everything in `step` was arithmetic on `f32` with `+`, `-`, `*`, `/`,
+comparisons and `min`/`max`. There was no `sin`, no `sqrt`, no random number, no clock,
+no iteration over a hash map. Step 3 added square roots, which IEEE 754 rounds exactly,
+the pendulum's `sinf`, `cosf` and `atan2f` from the `libm` crate, and seeded cannonballs
+(Chapters 5, 11 and 12); there is still no clock and no hash map. The loops over
+`track.solids` go in a fixed order, and their results don't depend on it anyway. That is
+why the state can be hashed after any tick and compared across runs, machines and,
+eventually, the browser. Chapter 5 is about making that property hold and keep holding;
+the last unit test of `sim.rs` is its simplest form:
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:test_clone}}
@@ -538,8 +567,8 @@ Chapter 8.
 
 ## Summary
 
-- A run is a 32-byte `SimState`; `step` advances it by one tick and is the only place
-  where rules live.
+- A run is a `SimState` of 32 bytes in Step 1 (48 since Step 3); `step` advances it
+  by one tick and is the only place where rules live.
 - The order inside a tick is fixed: presses, velocity by mode, gravity, x, y, mode
   changes.
 - Integration is semi-implicit Euler: velocity first, then position with the new
@@ -548,7 +577,8 @@ Chapter 8.
   touching apart from overlapping; landing and running off an edge come from the same
   code.
 - The modes form a small state machine: running, airborne, sliding (and crawling),
-  stumbling, and the final fallen and finished.
+  stumbling, and the final fallen and finished. Step 3 adds wall runs, hanging and
+  ledges.
 - Coyote time and the jump buffer, eight ticks each, forgive the presses players
   actually make; opposite directions cancel.
 - Inputs are held buttons; presses are derived inside, so replays reproduce them

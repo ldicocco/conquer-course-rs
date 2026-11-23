@@ -43,9 +43,9 @@ written for one obstacle. And some pairs are never considered at all, until a pl
 finds them. A table makes both problems visible: the rules sit side by side, and an
 empty cell is a question nobody has answered yet.
 
-The table is also a scope document. The cells marked *planned* are the work of Step 3,
+The table is also a scope document. The cells marked *planned* were the work of Step 3,
 listed before Step 1 started. When an obstacle is built, its cells change status and the
-table shows what is left.
+table shows what is left. At the end of Step 3 nothing was left (Chapter 10).
 
 ## Moves and obstacle kinds
 
@@ -154,7 +154,8 @@ the array. A variant can't be in one and not the other, because both come from t
 macro input.
 
 Crates exist for this (`strum` and its `EnumIter` derive are the best known), but they
-are a dependency, and `cc-sim` is kept to `serde` alone for the reasons in Chapter 1.
+are a dependency, and `cc-sim` is kept to `serde` (and, since Step 3, `libm`) for the
+reasons in Chapter 1.
 Ten lines of `macro_rules!` are easier to read than a procedural macro, and they will
 never fall behind a new Rust release.
 
@@ -200,8 +201,8 @@ states the rule in one line, using the names of the body's numbers where they ap
 
 The table itself is a constant slice of 63 calls to a small constructor, one per line.
 A `const fn` constructor and a few short names keep each row on one line: `M` and `O`
-for the two enums, `Done` and `NA` for two of the statuses, and `Planned` imported
-under its own name:
+for the two enums, and `Done` and `NA` for two of the statuses. Until Step 3, `Planned`
+was imported too, under its own name; with no planned cell left, Step 3 dropped it:
 
 ```rust
 const fn c(
@@ -222,10 +223,10 @@ const fn c(
 
 use Move as M;
 use ObstacleKind as O;
-use Status::{Implemented as Done, NotApplicable as NA, Planned};
+use Status::{Implemented as Done, NotApplicable as NA};
 ```
 
-The first rows read like this:
+The first rows read like this, with the rules as Step 3 left them:
 
 ```rust
 // One row per line: this is data, and reads best as a table.
@@ -236,11 +237,11 @@ pub const TABLE: &[Cell] = &[
     c(M::Run, O::Gap, Done, "", "running off an edge starts a fall; a jump is allowed for coyote_ticks more"),
     c(M::Run, O::Wall, Done, "", "a wall stops horizontal motion; the top of a wall is ground"),
     c(M::Run, O::LowBeam, Done, "", "a standing body hits a beam whose underside is below its head"),
-    c(M::Run, O::WarpedWall, Planned, "", "run speed at the base sets how high the wall run goes"),
+    c(M::Run, O::WarpedWall, Done, "", "hitting the curved face at wall_run_min_speed or more runs up it: rise = (wall_run_factor·vx)²/2g"),
     c(M::Run, O::Bars, NA, "", "bars hang overhead; running passes beneath them"),
     c(M::Run, O::Rope, NA, "", "a rope hangs overhead; running passes beneath it"),
-    c(M::Run, O::Trampoline, Planned, "", "the bed is not ground: running onto it starts a low bounce"),
-    c(M::Run, O::Cannonball, Planned, "", "a ball that hits the body knocks it back into a stumble"),
+    c(M::Run, O::Trampoline, Done, "", "the bed is not ground: running onto it starts a low bounce at bounce_min_speed"),
+    c(M::Run, O::Cannonball, Done, "", "a ball that hits the body knocks it back at knockback_speed into a stumble; each ball hits once"),
 ```
 
 The `#[rustfmt::skip]` attribute keeps it that way: the table is data, and data reads
@@ -369,6 +370,28 @@ const CELLS: &[(M, O, fn())] = &[
     (M::Slide, O::LowBeam, slide_under_a_beam),
     (M::Brace, O::Ground, brace_on_ground),
     (M::Brace, O::Wall, brace_off_a_wall),
+    // Step 3.
+    (M::Run, O::WarpedWall, run_up_a_warped_wall),
+    (M::Jump, O::WarpedWall, jump_at_the_base_of_a_warped_wall),
+    (M::Slide, O::WarpedWall, slide_into_a_warped_wall),
+    (M::Brace, O::WarpedWall, brace_off_a_warped_wall),
+    (M::LedgeGrab, O::WarpedWall, grab_the_lip_of_a_warped_wall),
+    (M::LedgeGrab, O::Wall, grab_the_top_of_a_wall),
+    (M::LedgeGrab, O::Gap, catch_the_far_edge),
+    (M::Jump, O::Bars, jump_to_a_bar),
+    (M::Swing, O::Bars, monkey_bars),
+    (M::Release, O::Bars, lache),
+    (M::Brace, O::Bars, brace_after_the_bars),
+    (M::Jump, O::Rope, jump_to_a_rope),
+    (M::Swing, O::Rope, swing_on_a_rope),
+    (M::Release, O::Rope, release_a_rope),
+    (M::Brace, O::Rope, brace_after_the_rope),
+    (M::Run, O::Trampoline, run_onto_a_trampoline),
+    (M::Jump, O::Trampoline, bounce_on_a_trampoline),
+    (M::Brace, O::Trampoline, brace_on_a_trampoline),
+    (M::Run, O::Cannonball, run_into_a_cannonball),
+    (M::Jump, O::Cannonball, jump_over_a_cannonball),
+    (M::Slide, O::Cannonball, slide_under_a_cannonball),
 ];
 
 #[test]
@@ -415,7 +438,8 @@ are what a test should pin down.
 
 ## Reading the table
 
-The `table` command of `cc-cli` (Chapter 6) prints the grid:
+The `table` command of `cc-cli` (Chapter 6) prints the grid. At the end of Step 2 it
+looked like this:
 
 ```sh
 cargo run -p cc-cli -- table
@@ -435,13 +459,16 @@ Release             ·          ·          ·          ·          ·    planne
 ```
 
 The shape says a lot. The upper-left block (run, jump, slide and brace against ground,
-gaps, walls and beams) is Step 1, and it is done. The planned cells are Step 3. The
+gaps, walls and beams) is Step 1, and it was done. The planned cells were Step 3. The
 block of swings and releases on bars and ropes is a separate world of hanging moves,
 with its own physics: a pendulum. The two columns on the right are the ground moves
 again, against obstacles that push back: a bed that throws you up and a ball that
-knocks you over. The dots show where moves and obstacles never meet.
+knocks you over. The dots show where moves and obstacles never meet. Step 3 turned
+every `planned` into `done`, and the last line now reads
+`35 implemented, 0 planned, 28 not applicable` (Appendix D has the current table).
 
-With `--rules`, each cell's rule follows the grid:
+With `--rules`, each cell's rule follows the grid. These are the rules as they stood at
+the end of Step 2; Step 3 reworded some of them as it built them:
 
 ```text
 Run × Ground (Implemented) [A/D ←/→]: accelerate to run_speed; slow down when released; both held = neutral
@@ -488,9 +515,11 @@ The same key now means "less height" on the ground and on a bed, which is what i
 already meant before a hard landing. A cannonball that hits the body uses the stumble
 that hard landings already have, so being hit costs time, not the run.
 
-These cells are `Planned`: decided, not yet built. Step 3 may still change them. A rule
-that turns out wrong in play is changed in the table first, and the change shows in
-every tool that prints the table.
+These cells were `Planned`: decided, not yet built. Step 3 built them, adding the
+numbers that the rules use (`bounce_min_speed`, `bounce_max_speed`, `knockback_speed`)
+and changing one key: a brace on a bed is DOWN held on contact, not only in the air
+(Chapter 12). A rule that turns out wrong in play is changed in the table first, and
+the change shows in every tool that prints the table.
 
 ## The body's numbers, decided up front
 
@@ -522,6 +551,17 @@ pub const EARTH: Params = Params {
     hard_landing_speed: 6.5,
     stumble_ticks: 48,
     stumble_speed_factor: 0.4,
+    grab_buffer_ticks: 15,
+    climb_speed: 2.0,
+    wall_run_factor: 0.8,
+    wall_run_min_speed: 3.0,
+    swing_length: 1.5,
+    pump_accel: 2.0,
+    swing_drag: 0.2,
+    max_swing_angle: 1.4,
+    bounce_min_speed: 2.0,
+    bounce_max_speed: 9.0,
+    knockback_speed: 3.0,
 };
 ```
 
@@ -530,7 +570,8 @@ the game better. A running jump with a take-off speed of 4.2 m/s rises 0.9 m, wh
 an athlete's jump, not a superhero's. The arm reaches 1.0 m from a shoulder at 1.4 m,
 so the hands reach 2.4 m overhead. That is 2.4 m above the *feet*, not 2.4 m from the
 hips as in the original. A landing faster than 6.5 m/s needs a brace, which means any
-drop higher than about 2.15 m.
+drop higher than about 2.15 m. The last eleven values, from `grab_buffer_ticks` on,
+were added in Step 3 for walls, holds, trampolines and cannonballs (Chapter 10).
 
 Some of those statements are derived quantities, and the struct computes them instead of
 repeating them:
@@ -544,6 +585,11 @@ pub fn jump_apex(&self) -> f32 {
 /// Height of a drop that lands exactly at `hard_landing_speed`, m.
 pub fn safe_drop_height(&self) -> f32 {
     self.hard_landing_speed * self.hard_landing_speed / (2.0 * self.gravity)
+}
+
+/// Height of the hands above the feet, standing with arms up, m.
+pub fn overhead_reach(&self) -> f32 {
+    self.shoulder_height + self.arm_reach
 }
 ```
 
@@ -560,7 +606,7 @@ fn body_numbers_are_plausible() {
         p.jump_apex()
     );
     // Hands overhead reach about 2.4 m standing, like a 1.7 m teenager.
-    let overhead = p.shoulder_height + p.arm_reach;
+    let overhead = p.overhead_reach();
     assert!((2.2..=2.5).contains(&overhead), "overhead reach {overhead}");
     // Dropping off a wall top of about 2 m is fine; higher needs a brace.
     assert!((1.8..=2.5).contains(&p.safe_drop_height()));
@@ -660,7 +706,7 @@ was written immediately after, to protect those choices from casual tuning.
 2. The `every_cell_says_why` test exempts cells on gaps, walls and warped walls from
    naming a key. Find a cell where that exemption hides a real omission, or argue that
    there is none.
-   *Hint:* look at `Slide × WarpedWall`, a planned cell with no keys.
+   *Hint:* look at `Slide × WarpedWall`, a cell with no keys.
 3. Change `arm_reach` to 2.4 and run `cargo test -p cc-sim`. Which test fails, and
    what does its message say?
    *Hint:* the assertion compares shoulder height plus arm reach with a range.

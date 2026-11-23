@@ -1,0 +1,17 @@
+// Step 3: hanging. Monkey bars over a pit: jump to the first bar (E), swing with D,
+// and take each next bar with the free hand (Q, E, Q, ...). Then a lache: two high bars
+// 2.4 m apart, too far for a hand or a jump; let go at the right moment of the swing and
+// catch the second one in flight.
+(
+    name: "Bars",
+    spawn: (1.0, 0.0),
+    finish_x: 64.0,
+    kill_y: -6.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 20.0, top: 0.0),
+        Bars(x0: 21.0, y: 2.9, spacing: 0.75, count: 6),
+        Ground(x0: 25.3, x1: 38.0, top: -0.5),
+        Bars(x0: 41.0, y: 2.6, spacing: 2.4, count: 2),
+        Ground(x0: 46.0, x1: 72.0, top: -0.5),
+    ],
+)

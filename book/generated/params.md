@@ -20,6 +20,17 @@
 | `hard_landing_speed` | 6.5 | m/s |
 | `stumble_ticks` | 48 | ticks |
 | `stumble_speed_factor` | 0.4 |  |
+| `grab_buffer_ticks` | 15 | ticks |
+| `climb_speed` | 2 | m/s |
+| `wall_run_factor` | 0.8 |  |
+| `wall_run_min_speed` | 3 | m/s |
+| `swing_length` | 1.5 | m |
+| `pump_accel` | 2 | m/s² |
+| `swing_drag` | 0.2 | 1/rad |
+| `max_swing_angle` | 1.4 | rad |
+| `bounce_min_speed` | 2 | m/s |
+| `bounce_max_speed` | 9 | m/s |
+| `knockback_speed` | 3 | m/s |
 
 | Derived quantity | Value | Unit |
 |---|---|---|
@@ -32,3 +43,9 @@
 | slide duration | 0.60 | s |
 | coyote time | 67 | ms |
 | jump buffer | 67 | ms |
+| grab buffer | 125 | ms |
+| wall run rise at run_speed, (k·v)²/2g | 1.60 | m |
+| warped-wall lip in reach, running | 4.00 | m |
+| warped-wall lip in reach, with a jump | 4.90 | m |
+| bar swing period (small), 2π√(L/g) | 2.46 | s |
+| swing amplitude pumping sustains | 0.87 | rad |

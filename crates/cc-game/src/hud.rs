@@ -1,7 +1,7 @@
 //! Text on screen: time, speed and state; recent events; how to play; the result.
 
 use bevy::prelude::*;
-use cc_sim::{Events, Mode, Outcome, seconds};
+use cc_sim::{Events, Hand, Mode, Outcome, Piece, seconds};
 
 use crate::keyboard::HELP;
 use crate::run::{ActiveCourse, EventLog, InputSource, Run};
@@ -88,6 +88,12 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Stumbling { .. } => "stumbling",
         Mode::Fallen => "fell",
         Mode::Finished => "finished",
+        Mode::WallRun => "running up the wall",
+        Mode::Hanging {
+            hand: Hand::Left, ..
+        } => "hanging (Q)",
+        Mode::Hanging { .. } => "hanging (E)",
+        Mode::Ledge { .. } => "pulling up",
     }
 }
 
@@ -102,6 +108,12 @@ fn event_names(e: Events) -> String {
         (Events::HEAD_BUMP, "head bump"),
         (Events::FELL, "fell"),
         (Events::FINISHED, "finish"),
+        (Events::WALL_RUN, "wall run"),
+        (Events::GRABBED, "grab"),
+        (Events::RELEASED, "let go"),
+        (Events::CLIMBED, "up"),
+        (Events::BOUNCED, "bounce"),
+        (Events::HIT, "hit!"),
     ];
     all.iter()
         .filter(|&&(flag, _)| e.has(flag))
@@ -136,6 +148,38 @@ fn update_hud(
     } else {
         String::new()
     };
+    // ANCHOR: warped_hint
+    // The next warped wall within 30 m, and the run it takes, by the formula.
+    let warped = active
+        .course
+        .pieces
+        .iter()
+        .filter_map(|piece| match *piece {
+            Piece::WarpedWall { x0, top, .. } if x0 > s.x && x0 - s.x < 30.0 => {
+                Some((x0, top))
+            }
+            _ => None,
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|_| s.mode == Mode::Running)
+        .map(|(_, top)| {
+            let height = top - s.y;
+            let lip = match (
+                p.wall_run_speed_needed(height, false),
+                p.wall_run_speed_needed(height, true),
+            ) {
+                (Some(run), Some(jump)) => {
+                    format!("reach the lip at {run:.1} m/s, or {jump:.1} with a jump")
+                }
+                (None, Some(jump)) => {
+                    format!("reach the lip only with a jump, at {jump:.1} m/s")
+                }
+                _ => "the lip is out of reach".to_string(),
+            };
+            format!("\nwarped wall {height:.1} m: {lip}")
+        })
+        .unwrap_or_default();
+    // ANCHOR_END: warped_hint
     let replay = if matches!(*source, InputSource::Replay(_)) {
         "  [replay]"
     } else {
@@ -151,7 +195,7 @@ fn update_hud(
     stats.0 = format!(
         "{}{replay}\n\
          time {:>6.2} s    x {:>6.1} / {:.0} m\n\
-         speed {:>4.1} m/s [{bar}]{reach}\n\
+         speed {:>4.1} m/s [{bar}]{reach}{warped}\n\
          {}\n\
          {}",
         active.course.name,

@@ -1,14 +1,14 @@
 | Move | Ground | Gap | Wall | LowBeam | WarpedWall | Bars | Rope | Trampoline | Cannonball |
 |---|---|---|---|---|---|---|---|---|---|
-| Run | done | done | done | done | planned | - | - | planned | planned |
-| Jump | done | done | done | done | planned | planned | planned | planned | planned |
-| Slide | done | done | done | done | planned | - | - | - | planned |
-| Brace | done | - | done | - | planned | planned | planned | planned | - |
-| LedgeGrab | - | planned | planned | - | planned | - | - | - | - |
-| Swing | - | - | - | - | - | planned | planned | - | - |
-| Release | - | - | - | - | - | planned | planned | - | - |
+| Run | done | done | done | done | done | - | - | done | done |
+| Jump | done | done | done | done | done | done | done | done | done |
+| Slide | done | done | done | done | done | - | - | - | done |
+| Brace | done | - | done | - | done | done | done | done | - |
+| LedgeGrab | - | done | done | - | done | - | - | - | - |
+| Swing | - | - | - | - | - | done | done | - | - |
+| Release | - | - | - | - | - | done | done | - | - |
 
-14 implemented, 21 planned, 28 not applicable.
+35 implemented, 0 planned, 28 not applicable.
 
 **Run**
 
@@ -18,11 +18,11 @@
 | Gap | Implemented |  | running off an edge starts a fall; a jump is allowed for coyote_ticks more |
 | Wall | Implemented |  | a wall stops horizontal motion; the top of a wall is ground |
 | LowBeam | Implemented |  | a standing body hits a beam whose underside is below its head |
-| WarpedWall | Planned |  | run speed at the base sets how high the wall run goes |
+| WarpedWall | Implemented |  | hitting the curved face at wall_run_min_speed or more runs up it: rise = (wall_run_factor·vx)²/2g |
 | Bars | NotApplicable |  | bars hang overhead; running passes beneath them |
 | Rope | NotApplicable |  | a rope hangs overhead; running passes beneath it |
-| Trampoline | Planned |  | the bed is not ground: running onto it starts a low bounce |
-| Cannonball | Planned |  | a ball that hits the body knocks it back into a stumble |
+| Trampoline | Implemented |  | the bed is not ground: running onto it starts a low bounce at bounce_min_speed |
+| Cannonball | Implemented |  | a ball that hits the body knocks it back at knockback_speed into a stumble; each ball hits once |
 
 **Jump**
 
@@ -32,11 +32,11 @@
 | Gap | Implemented | W/↑/Space | clears about run_speed × 2·jump_speed/g (≈6 m) at full speed |
 | Wall | Implemented | W/↑/Space | clears a wall whose top is below the apex (≈0.9 m) or lands on it |
 | LowBeam | Implemented | W/↑/Space | the head hits the underside; vertical speed drops to zero |
-| WarpedWall | Planned | W/↑/Space | a jump at the base starts the wall run |
-| Bars | Planned | W then Q/E | jump to bring a hand within arm_reach of the first bar |
-| Rope | Planned | W then hold E | jump to bring a hand within arm_reach of the rope |
-| Trampoline | Planned | W/↑/Space | the bed returns its restitution × impact speed; a jump pressed on contact adds jump_speed |
-| Cannonball | Planned | W/↑/Space | jump over a ball fired low enough that its top is below the apex |
+| WarpedWall | Implemented | W/↑/Space | a jump just before the base adds its upward speed: rise = ((wall_run_factor·vx)² + vy²)/2g |
+| Bars | Implemented | W, then Q or E | jump to bring a hand within arm_reach of a bar, and press Q or E to hang from it |
+| Rope | Implemented | W, then Q or E | jump to bring a hand within arm_reach of the rope; the run's speed starts the swing |
+| Trampoline | Implemented | W/↑/Space | the bed returns restitution × impact speed; a jump pressed on contact adds jump_speed (at most bounce_max_speed) |
+| Cannonball | Implemented | W/↑/Space | jump over a ball fired low enough that its top is below the apex |
 
 **Slide**
 
@@ -46,11 +46,11 @@
 | Gap | Implemented |  | sliding off an edge starts a fall |
 | Wall | Implemented |  | a wall stops the slide |
 | LowBeam | Implemented | S/↓ | passes beams higher than slide_height; crawls on if the slide ends beneath one |
-| WarpedWall | Planned |  | behaves like a wall: the slide stops at the base |
+| WarpedWall | Implemented |  | behaves like a wall: the slide stops at the base |
 | Bars | NotApplicable |  | bars are overhead |
 | Rope | NotApplicable |  | a rope is overhead |
 | Trampoline | NotApplicable |  | the bed gives under the body; there is nothing firm to slide on |
-| Cannonball | Planned | S/↓ while running | slide under a ball fired above slide_height |
+| Cannonball | Implemented | S/↓ while running | slide under a ball fired above slide_height |
 
 **Brace**
 
@@ -60,10 +60,10 @@
 | Gap | NotApplicable |  | nothing to land on |
 | Wall | Implemented | hold S/↓ in the air | dropping from a wall top: same rule as ground |
 | LowBeam | NotApplicable |  | a beam is not a landing surface |
-| WarpedWall | Planned | hold S/↓ in the air | dropping off the back platform |
-| Bars | Planned | hold S/↓ after letting go | dropping from the bars |
-| Rope | Planned | hold S/↓ after letting go | dropping from the rope |
-| Trampoline | Planned | hold S/↓ in the air | bracing on landing absorbs the bounce: you stop on the bed |
+| WarpedWall | Implemented | hold S/↓ in the air | dropping off the back platform: same rule as ground |
+| Bars | Implemented | hold S/↓ after letting go | dropping from the bars: same rule as ground |
+| Rope | Implemented | hold S/↓ after letting go | dropping from the rope: same rule as ground |
+| Trampoline | Implemented | hold S/↓ | holding DOWN on contact absorbs the bounce: you stand on the bed |
 | Cannonball | NotApplicable |  | a ball is not a landing surface |
 
 **LedgeGrab**
@@ -71,10 +71,10 @@
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
 | Ground | NotApplicable |  | flat ground has no edge to hang from |
-| Gap | Planned | E | catch the far edge when a hand is within arm_reach of it, then pull up |
-| Wall | Planned | E | catch the top of a wall too high to jump, then pull up |
+| Gap | Implemented | Q or E, held | falling short against the far edge, catch it once a hand is within arm_reach; hold to pull up |
+| Wall | Implemented | Q or E, held | touching a wall too high to jump, catch its top within arm_reach; hold to pull up |
 | LowBeam | NotApplicable |  | a beam is crossed underneath, not climbed |
-| WarpedWall | Planned | E | catch the lip at the top of the wall run |
+| WarpedWall | Implemented | Q or E, held | catch the lip at the top of the wall run; hold to pull up |
 | Bars | NotApplicable |  | bars are caught with Swing |
 | Rope | NotApplicable |  | a rope is caught with Swing |
 | Trampoline | NotApplicable |  | a bed has no edge to hang from |
@@ -89,8 +89,8 @@
 | Wall | NotApplicable |  | walls are climbed with LedgeGrab |
 | LowBeam | NotApplicable |  | too low to hang from |
 | WarpedWall | NotApplicable |  | walls are climbed with LedgeGrab |
-| Bars | Planned | Q/E alternately | monkey bars: each grab needs the next bar within arm_reach of the free hand |
-| Rope | Planned | hold E; A/D pump | pendulum θ'' = −(g/L)·sin θ; letting go of E drops you |
+| Bars | Implemented | Q/E alternately; A/D pump | monkey bars: the free hand reaches the next bar only from a swing, d ≤ 2·arm_reach·sin θ |
+| Rope | Implemented | Q or E, held; A/D pump | pendulum θ'' = −(g/L)·sin θ; letting go drops you |
 | Trampoline | NotApplicable |  | nothing to hang from |
 | Cannonball | NotApplicable |  | nothing to hang from |
 
@@ -103,8 +103,8 @@
 | Wall | NotApplicable |  | no swing to release |
 | LowBeam | NotApplicable |  | no swing to release |
 | WarpedWall | NotApplicable |  | no swing to release |
-| Bars | Planned | let go of Q/E | lache: fly on with the swing's tangential velocity to the next bar |
-| Rope | Planned | let go of E | fly off with the rope's tangential velocity |
+| Bars | Implemented | let go of Q/E | lache: fly on with the swing's tangential velocity and grab the next bar within reach |
+| Rope | Implemented | let go of Q/E | fly off with the rope's tangential velocity |
 | Trampoline | NotApplicable |  | no swing to release |
 | Cannonball | NotApplicable |  | no swing to release |
 

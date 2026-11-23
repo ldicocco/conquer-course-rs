@@ -5,9 +5,8 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-23):** Steps 0–2 are done (`crates/cc-sim`, `crates/cc-cli`,
-`crates/cc-game`; Rust 1.100, Bevy 0.20.1) and were reviewed on 2026-11-23; see
-README.md. Step 3 is next. Sections 2 and 3 describe what was built where it differs
+**Status (2026-11-23):** Steps 0–3 are done (`crates/cc-sim`, `crates/cc-cli`,
+`crates/cc-game`; Rust 1.100, Bevy 0.20.1); see README.md. Step 4 is next. Sections 2 and 3 describe what was built where it differs
 from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
@@ -108,7 +107,9 @@ impl SimState { pub fn hash(&self) -> u64 }                 // FNV-1a, field by 
 pub struct Tape { pub course: u64, pub changes: Vec<(u32, Input)> } // run-length
 ```
 
-Step 3 adds modes for hanging, swinging and wall running.
+Step 3 added `WallRun`, `Hanging { hold, hand, grip, angle, omega }` and `Ledge {..}`
+modes, a per-hand `grab_buffer`, typed solids (`Surface`), and cannonballs computed from
+the tick and the seed instead of stored (book, Chapters 10–12).
 
 Rules that keep it deterministic (Vol 2 Ch 11 covers the same rules for Avian):
 
@@ -205,6 +206,14 @@ The order goes from simple to hard to tune:
 
 For each obstacle: a row in the table, unit tests, a sample course in
 `assets/courses/` and a golden tape.
+
+As built: the gap row came with Step 1 (respawn is a restart). Ledges catch walls, gap
+edges and the warped wall's lip with one rule; bars, ropes and the lache are one
+pendulum model (`libm::sinf`/`cosf`/`atan2f`) whose reach comes from the swinging
+shoulder; a grab is a buffered press of Q or E, held to keep the grip; trampolines
+bounce at restitution × impact (+ jump, capped); cannonballs use SplitMix64 as a
+counter-based generator, so they add no state. Courses: `warped`, `bars`, `rope`,
+`bounce`, `cannons`.
 
 Book: Vol 1 Ch 16 (assets: courses as asset files with hot reload), Vol 2 Ch 1 (data
 formats).

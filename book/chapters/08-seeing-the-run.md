@@ -31,7 +31,7 @@ screen that runs at 60 or 144.
 
 The simulator has no third dimension. A course is a list of pieces along x, with
 heights in y (Chapter 3), and the body is a box `body_width` wide and `body_height`
-tall. The view gives that lane depth, for the eye only. Two constants at the top of
+tall. The view gives that lane depth, for the eye only. The constants at the top of
 the file say so:
 
 ```rust
@@ -39,6 +39,10 @@ the file say so:
 const LANE_DEPTH: f32 = 3.0;
 /// How far ground boxes are drawn below their top, m.
 const GROUND_DEPTH: f32 = 3.0;
+/// Walls reach only this far toward the camera (z), m: just in front of the runner.
+/// The camera looks from ahead of the runner, so a wall as deep as the ground would
+/// hide a runner standing against its face (Step 3's tall walls did).
+const WALL_FRONT: f32 = 0.2;
 
 /// The runner's root, at the feet, interpolated between ticks.
 #[derive(Component)]
@@ -50,6 +54,25 @@ struct Pose;
 
 #[derive(Component)]
 struct FollowCamera;
+
+/// The arms, shown only while the hands hold or reach (Step 3).
+#[derive(Component)]
+struct Arms;
+
+/// A rope's pivot at its anchor; `hold` is its index in `Track::holds`, `drawn` the
+/// angle it is drawn at.
+#[derive(Component)]
+struct RopeView {
+    hold: u16,
+    drawn: f32,
+}
+
+/// One sphere of the pool that draws cannonballs.
+#[derive(Component)]
+struct BallView(usize);
+
+/// More balls than any course has in flight at once.
+const BALL_POOL: usize = 32;
 
 /// The camera's transform, kept apart from the runner's.
 type CameraTransform<'w, 's> = Single<
@@ -64,11 +87,14 @@ type CameraTransform<'w, 's> = Single<
 far below its top a ground box is drawn. In the simulator, ground is solid all the way
 down to below the kill plane. Drawing it that deep would put a wall of green under every
 platform. Three meters is enough to read as solid ground and leaves the pit visible.
+`WALL_FRONT` came with Step 3's tall walls: walls stop just in front of the lane's
+center, so a runner pressed against a 4 m face is not hidden behind it.
 
 The same block declares the marker components. `PlayerView` marks the runner's root
 entity, `Pose` the child that leans and crouches, and `FollowCamera` the camera.
-Bevy queries select entities by components, so markers are how systems find "the
-runner" and "the camera". The `CameraTransform` alias is there for clippy; the
+(`Arms`, `RopeView` and `BallView` are Step 3's, for the figure's arms, ropes and
+cannonballs.) Bevy queries select entities by components, so markers are how systems
+find "the runner" and "the camera". The `CameraTransform` alias is there for clippy; the
 camera section explains it.
 
 The plugin installs a sky color, ambient light and the systems:
@@ -84,7 +110,8 @@ impl Plugin for ViewPlugin {
                 ..default()
             })
             .add_systems(Startup, (spawn_scene, spawn_course, spawn_player))
-            .add_systems(Update, (place_player, pose_player, follow_camera).chain());
+            .add_systems(Update, (place_player, pose_player, follow_camera).chain())
+            .add_systems(Update, (swing_ropes, place_balls));
     }
 }
 ```
@@ -92,7 +119,8 @@ impl Plugin for ViewPlugin {
 Three startup systems build the scene once, and three update systems run every frame,
 chained so that they run in order: place the runner, pose it, then move the camera to
 where the runner now is. Without the chain, the camera could follow last frame's
-position, one frame of lag that shows up as jitter.
+position, one frame of lag that shows up as jitter. The two systems outside the chain,
+`swing_ropes` and `place_balls`, came with Step 3 (Chapters 11 and 12).
 
 The camera and the sun:
 
@@ -134,10 +162,15 @@ configuration with a 60 m maximum distance keeps shadow resolution where the act
 
 `spawn_course` turns the course's pieces into boxes. It looks the course up in
 `ActiveCourse` (Chapter 7) and reads `Course`, not `Track`, because it needs to know
-what each piece *is* (ground, wall or beam) to color it, while `Track` has only
-anonymous solid boxes:
+what each piece *is* (ground, wall or beam) to color it, while `Track` has only solid
+boxes, which since Step 3 carry what touching them does but not what they are
+(Chapter 10). The arms of the `match` after the beam draw Step 3's pieces:
 
 ```rust
+// Holds are numbered in the order of the pieces, as `Track::holds` numbers them.
+let mut holds = 0u16;
+// Walls are drawn down to the pit's floor (they are solid all the way down).
+let pit = active.course.kill_y + 0.5;
 for piece in &active.course.pieces {
     match *piece {
         Piece::Ground { x0, x1, top } => {
@@ -157,14 +190,8 @@ for piece in &active.course.pieces {
             );
         }
         Piece::Wall { x0, x1, top } => {
-            let y0 = top - GROUND_DEPTH;
-            let solid = Aabb {
-                x0,
-                x1,
-                y0,
-                y1: top,
-            };
-            spawn_box(&mut commands, &mut meshes, wall.clone(), solid, LANE_DEPTH);
+            let material = wall.clone();
+            spawn_wall(&mut commands, &mut meshes, material, (x0, x1), top, pit);
         }
         Piece::LowBeam {
             x0,
@@ -196,20 +223,137 @@ for piece in &active.course.pieces {
                 }
             }
         }
+        Piece::WarpedWall { x0, x1, top } => {
+            let material = warped.clone();
+            spawn_wall(&mut commands, &mut meshes, material, (x0, x1), top, pit);
+            // A pale lip along the top of the face: what the hands grab.
+            let material = lip_color.clone();
+            let lip = (x0 - 0.03, x0 + 0.12);
+            spawn_wall(
+                &mut commands,
+                &mut meshes,
+                material,
+                lip,
+                top + 0.02,
+                top - 0.1,
+            );
+        }
+        Piece::Bars {
+            x0,
+            y,
+            spacing,
+            count,
+        } => {
+            let x1 = x0 + spacing * f32::from(count.saturating_sub(1));
+            for i in 0..count {
+                commands.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(0.06, LANE_DEPTH + 0.4))),
+                    MeshMaterial3d(metal.clone()),
+                    Transform::from_xyz(x0 + spacing * f32::from(i), y, 0.0)
+                        .with_rotation(Quat::from_rotation_x(FRAC_PI_2)),
+                ));
+            }
+            holds += count;
+            // Side rails and four posts: decoration only.
+            for z in [-(LANE_DEPTH * 0.5 + 0.2), LANE_DEPTH * 0.5 + 0.2] {
+                let rail = Aabb {
+                    x0: x0 - 0.3,
+                    x1: x1 + 0.3,
+                    y0: y - 0.04,
+                    y1: y + 0.04,
+                };
+                let (cx, cy) = ((rail.x0 + rail.x1) * 0.5, y);
+                commands.spawn((
+                    Mesh3d(meshes.add(Cuboid::new(rail.x1 - rail.x0, 0.08, 0.08))),
+                    MeshMaterial3d(post.clone()),
+                    Transform::from_xyz(cx, cy, z),
+                ));
+                for x in [x0 - 0.3, x1 + 0.3] {
+                    commands.spawn((
+                        Mesh3d(meshes.add(Cuboid::new(0.12, 6.0, 0.12))),
+                        MeshMaterial3d(post.clone()),
+                        Transform::from_xyz(x, y - 3.0, z),
+                    ));
+                }
+            }
+        }
+        Piece::Rope { x, top, length } => {
+            // A beam across the lane to hang the rope from, and the rope itself
+            // on a pivot at the anchor, so it can swing.
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::new(0.2, 0.2, LANE_DEPTH + 0.6))),
+                MeshMaterial3d(post.clone()),
+                Transform::from_xyz(x, top + 0.1, 0.0),
+            ));
+            commands.spawn((
+                RopeView {
+                    hold: holds,
+                    drawn: 0.0,
+                },
+                Transform::from_xyz(x, top, 0.0),
+                Visibility::default(),
+                children![(
+                    Mesh3d(meshes.add(Cylinder::new(0.03, length))),
+                    MeshMaterial3d(rope_color.clone()),
+                    Transform::from_xyz(0.0, -length * 0.5, 0.0),
+                )],
+            ));
+            holds += 1;
+        }
+        Piece::Trampoline { x0, x1, top, .. } => {
+            let frame = Aabb {
+                x0,
+                x1,
+                y0: top - GROUND_DEPTH,
+                y1: top - 0.06,
+            };
+            spawn_box(&mut commands, &mut meshes, post.clone(), frame, LANE_DEPTH);
+            let bed = Aabb {
+                x0: x0 + 0.05,
+                x1: x1 - 0.05,
+                y0: top - 0.06,
+                y1: top,
+            };
+            spawn_box(
+                &mut commands,
+                &mut meshes,
+                bed_color.clone(),
+                bed,
+                LANE_DEPTH,
+            );
+        }
+        Piece::Cannon { x, y, radius, .. } => {
+            // Beside the lane, pointing at the start; the balls fly in the lane.
+            let z = -(LANE_DEPTH * 0.5 + 0.6);
+            commands.spawn((
+                Mesh3d(meshes.add(Cylinder::new(radius * 1.4, 1.4))),
+                MeshMaterial3d(cannon_color.clone()),
+                Transform::from_xyz(x + 0.3, y, z)
+                    .with_rotation(Quat::from_rotation_z(FRAC_PI_2)),
+            ));
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::new(0.6, y.max(0.2), 0.6))),
+                MeshMaterial3d(post.clone()),
+                Transform::from_xyz(x + 0.5, y * 0.5 - 0.1, z),
+            ));
+        } // ANCHOR_END: pieces_step3
     }
 }
 ```
 
-Ground is green and walls are slate blue. Both are boxes from `top - GROUND_DEPTH` to
-`top`, exactly as wide as the piece, so the edges the runner falls from on screen are
-the edges the simulator uses. Low beams are orange, drawn at their real height and
+Ground is green and walls are slate blue, both exactly as wide as the piece, so the
+edges the runner falls from on screen are the edges the simulator uses. Ground is a box
+from `top - GROUND_DEPTH` to `top`. In Step 2 walls were drawn the same way; since
+Step 3 a small helper, `spawn_wall`, draws them from the pit's floor up to `top`, as
+deep as `WALL_FRONT` allows. Low beams are orange, drawn at their real height and
 thickness and a little deeper than the lane, so they read as a bar *across* the lane.
 Each beam gets four gray posts outside the lane: pure decoration, since the simulator
 knows nothing about them, and placed outside the lane so they never look like something
 the runner could hit.
 
-`spawn_box` is the one helper, a cuboid with a material at the right place. It takes
-the box as the simulator's own `Aabb`, the type `Track` stores its solids in:
+`spawn_box` is the main helper, a cuboid with a material at the right place. It takes
+the box as the simulator's own `Aabb`, the type `Track` stored its solids in until
+Step 3:
 
 ```rust
 /// A box covering `solid` in the lane, `depth` deep across it.
@@ -229,9 +373,8 @@ fn spawn_box(
 }
 ```
 
-It has eight parameters, which clippy flags as too many. The `allow` keeps the call
-sites readable, and the alternative, a struct with eight fields built at every call,
-would be no clearer.
+Its first version took the four coordinates as separate parameters, eight in all,
+which clippy flags as too many. Passing one `Aabb` brought it down to five.
 
 The pit is a dark plane just above the kill plane, so falling looks like falling into
 something:
@@ -295,7 +438,8 @@ and a dark band for the eyes. Two details make it more than a capsule:
 - The eye band is on the +x side of the head, so you can tell which way the runner
   faces.
 
-The structure matters more than the shapes:
+Step 3 added a pair of raised arms, hidden unless the hands hold or reach. The
+structure matters more than the shapes:
 
 ```rust
 /// A placeholder figure, 1.7 m tall: navy gi, red belt and headband. Proper rigged
@@ -307,6 +451,7 @@ fn spawn_player(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let gi = materials.add(Color::srgb(0.12, 0.17, 0.38));
+    let gi_arms = gi.clone();
     let red = materials.add(Color::srgb(0.85, 0.12, 0.12));
     let skin = materials.add(Color::srgb(0.93, 0.76, 0.62));
     let dark = materials.add(Color::srgb(0.05, 0.05, 0.06));
@@ -347,6 +492,15 @@ fn spawn_player(
                     Mesh3d(meshes.add(Cuboid::new(0.04, 0.04, 0.16))),
                     MeshMaterial3d(dark),
                     Transform::from_xyz(0.14, 1.56, 0.0),
+                ),
+                // Arms raised from the shoulders (1.4 m) to the hands (2.4 m): shown
+                // while hanging, climbing or running up a wall.
+                (
+                    Arms,
+                    Mesh3d(meshes.add(Capsule3d::new(0.05, 0.9))),
+                    MeshMaterial3d(gi_arms),
+                    Transform::from_xyz(0.0, 1.9, 0.0),
+                    Visibility::Hidden,
                 ),
             ],
         )],
@@ -431,12 +585,15 @@ Step 8 will drive real animation clips from the simulator's state. Step 2 does t
 with three numbers: a lean angle, a vertical squash and, for slides, a forward shift.
 
 ```rust
-/// Lean, crouch and slide: a stand-in for animation (Step 8), driven by the state.
+/// Lean, crouch, slide and hang: a stand-in for animation (Step 8), driven by the
+/// state.
 fn pose_player(
     run: Res<Run>,
     active: Res<ActiveCourse>,
     time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
     mut pose: Single<&mut Transform, (With<Pose>, Without<PlayerView>)>,
+    mut arms: Single<&mut Visibility, With<Arms>>,
 ) {
     let s = &run.current;
     let p = &active.track.params;
@@ -445,6 +602,28 @@ fn pose_player(
     } else {
         0.0
     };
+    **arms = if matches!(
+        s.mode,
+        Mode::Hanging { .. } | Mode::Ledge { .. } | Mode::WallRun
+    ) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    // Hanging: the figure lies on the line from the feet to the hands, at the
+    // simulator's angle, drawn exactly (no smoothing) so the hands stay on the hold.
+    if let Mode::Hanging { angle, .. } = s.mode {
+        let a = match run.prev.mode {
+            Mode::Hanging { angle: before, .. } => {
+                before + (angle - before) * fixed.overstep_fraction()
+            }
+            _ => angle,
+        };
+        pose.rotation = Quat::from_rotation_z(a) * Quat::from_rotation_y(facing);
+        pose.scale = Vec3::ONE;
+        pose.translation = Vec3::ZERO;
+        return;
+    }
     // Angles about z; positive leans back (toward -x when facing +x).
     let speed = (s.vx.abs() / p.run_speed).min(1.0);
     // While sliding the figure lies feet first: shift it forward over the hitbox.
@@ -460,7 +639,10 @@ fn pose_player(
         // Lying back so the figure is about slide_height tall.
         Mode::Sliding { .. } => (1.1, 1.0),
         Mode::Stumbling { .. } => (-0.55, 0.85),
-        Mode::Fallen | Mode::Finished => (0.0, 1.0),
+        // Leaning into the wall, arms up.
+        Mode::WallRun => (-0.2, 1.0),
+        Mode::Ledge { .. } => (-0.08, 1.0),
+        Mode::Hanging { .. } | Mode::Fallen | Mode::Finished => (0.0, 1.0),
     };
     let target = Quat::from_rotation_y(facing) * Quat::from_rotation_z(lean);
     let k = 1.0 - (-18.0 * time.delta_secs()).exp();
@@ -470,7 +652,9 @@ fn pose_player(
 }
 ```
 
-The table in the `match` is the whole "animation system":
+The table in the `match` is the whole "animation system" of Step 2. Step 3 added
+rows for its modes, and draws a hanging body exactly at the simulator's angle, with no
+smoothing, so that the hands stay on the hold (Chapter 11):
 
 | Mode | Lean (rad) | Squash | Reads as |
 |---|---|---|---|
@@ -489,11 +673,11 @@ vertical, a 1.7 m figure reaches about $1.7 \cos(1.1) \approx 0.77$ m high, clos
 `slide_height` of 0.8 m, the height the simulator uses for a sliding body. The figure
 under a beam then looks like it fits, because in the simulator it does.
 
-The forward shift is the newest line in the function, added after a screenshot showed a
-problem (see "How it was built"). The pose pivots at the feet, so lying back moves the
-whole figure *behind* the feet, outside the hitbox the simulator uses. Shifting the pose
-forward by 0.55 m while sliding moves the figure back over its hitbox, with the feet
-leading.
+The forward shift was the newest line in Step 2's version of the function, added after a
+screenshot showed a problem (see "How it was built"). The pose pivots at the feet, so
+lying back moves the whole figure *behind* the feet, outside the hitbox the simulator
+uses. Shifting the pose forward by 0.55 m while sliding moves the figure back over its
+hitbox, with the feet leading.
 
 The figure doesn't jump to its target pose. Each frame it moves part of the way:
 
@@ -641,8 +825,8 @@ window hashes stayed the same.
 
 ## Summary
 
-- The view reads `ActiveCourse` and `Run` and writes only transforms; it never feeds
-  back into the simulation.
+- The view reads `ActiveCourse` and `Run` and writes only transforms (and, since
+  Step 3, the arms' visibility); it never feeds back into the simulation.
 - The lane gets depth for the eye only (`LANE_DEPTH`, `GROUND_DEPTH`). Piece widths and
   heights are the simulator's, so on-screen edges are the referee's edges.
 - The runner is a hierarchy: the root carries the interpolated position, the `Pose`

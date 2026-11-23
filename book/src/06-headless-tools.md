@@ -9,11 +9,11 @@ continuous integration, and so can you, in a second, without compiling Bevy.
 
 This chapter tours `cc-cli`, then spends most of its length on one of its commands: the
 **autopilot**, a small policy that plays courses well enough to produce the golden tapes
-of Chapter 5. The autopilot is about a hundred lines, and it took seven versions to get
-right. Each version failed in an instructive way, and one failure was a 4 cm bug that
-no amount of staring at the code would have found. The traces and the instrumentation
-that found it are the real subject of this chapter: how you debug a policy that runs a
-deterministic simulator.
+of Chapter 5. In Step 1 the autopilot was about a hundred lines, and it took seven
+versions to get right. Each version failed in an instructive way, and one failure was a
+4 cm bug that no amount of staring at the code would have found. The traces and the
+instrumentation that found it are the real subject of this chapter: how you debug a
+policy that runs a deterministic simulator.
 
 **In this chapter you will learn:**
 
@@ -107,7 +107,7 @@ autopilot's run of the training course, printed every 60 ticks (half a second):
   1160    9.667  65.684  -2.500   7.000   0.000  Running                  RIGHT|DOWN     LANDED|BRACED
 ...
   1406   11.717  80.034  -2.500   7.000   0.000  Finished                 RIGHT          FINISHED
-RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }  (11.717 s, 9 presses)
+RunSummary { outcome: Finished, ticks: 1406, final_hash: 332726385450833587 }  (11.717 s, 9 presses)
 ```
 
 Read it with the course from Chapter 3 next to it. The runner reaches 7.000 m/s after 84
@@ -131,9 +131,9 @@ sequences of presses, the solver of Step 5. In Step 1 something much simpler was
 a **greedy rollout policy**.
 
 A rollout policy decides what to do *now* by simulating what would happen next. The
-referee makes this cheap: clone the 32-byte state, step the clone a few hundred times
-with some inputs, look at the result, throw the clone away. The autopilot does this for
-every tick of a run:
+referee makes this cheap: clone the small state (32 bytes in Step 1), step the clone a
+few hundred times with some inputs, look at the result, throw the clone away. The
+autopilot does this for every tick of a run:
 
 1. Hold the **base input**: RIGHT, and DOWN while falling (a brace costs nothing on a
    soft landing and saves 0.7 s on a hard one, Chapter 4).
@@ -141,7 +141,9 @@ every tick of a run:
 3. If not, try pressing JUMP now, then DOWN now, each followed by the base input. Press
    the first one that makes the future fine.
 
-That is the whole idea. The hard part, it turned out, is the word "fine".
+Step 3 taught the same loop to grab and to let go, with two more candidates and a base
+input that holds on (Chapter 11); for running, jumping and sliding it decides exactly as
+before. That is the whole idea. The hard part, it turned out, is the word "fine".
 
 ![The autopilot's decision on every tick: roll out the base input; if it fails, look for a press that succeeds and clearly helps, and make it only if waiting a tick would no longer work.](../images/ch06-autopilot.svg)
 
@@ -342,8 +344,9 @@ body stood on the ground before the rollout ended. This is the version in
 {{#include ../../crates/cc-cli/src/autopilot.rs:rollout}}
 ```
 
-A press is worth making only if its rollout succeeds *and* gets at least 0.5 m farther
-on the ground than not pressing:
+(The `HIT` failure and the success on catching a hold ahead are Step 3's additions,
+Chapter 11.) A press is worth making only if its rollout succeeds *and* gets at least
+0.5 m farther on the ground than not pressing:
 
 ```rust
 {{#include ../../crates/cc-cli/src/autopilot.rs:worth_it}}
@@ -369,14 +372,16 @@ The constants record the whole story:
 {{#include ../../crates/cc-cli/src/autopilot.rs:constants}}
 ```
 
-The base input braces while falling:
+The base input braces while falling. Since Step 3 it also holds on, grabs and catches
+lips, which Chapter 11 explains:
 
 ```rust
 {{#include ../../crates/cc-cli/src/autopilot.rs:base_input}}
 ```
 
 And the main loop puts the pieces together, with the last-moment rule and its speed
-floor inside:
+floor inside. In Step 1 the candidates were the two buttons `JUMP` and `DOWN`; the
+`Choice` type that lists them now, with a grab and a release, is Step 3's (Chapter 11):
 
 ```rust
 {{#include ../../crates/cc-cli/src/autopilot.rs:autopilot}}
@@ -387,7 +392,7 @@ because the simulator derives presses itself (Chapter 4). The output on the trai
 course lists every input change and the cost of all the looking ahead:
 
 ```text
-RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }  (11.717 s, 9 presses, 361086 steps of look-ahead)
+RunSummary { outcome: Finished, ticks: 1406, final_hash: 332726385450833587 }  (11.717 s, 9 presses, 411160 steps of look-ahead)
       0    0.000 s  RIGHT
     369    3.075 s  RIGHT|JUMP
     370    3.083 s  RIGHT
@@ -407,9 +412,10 @@ RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }  
    1160    9.667 s  RIGHT
 ```
 
-About 360,000 simulated ticks to choose the inputs of a 1406-tick run: roughly 257
+About 410,000 simulated ticks to choose the inputs of a 1406-tick run: roughly 290
 ticks of thought per tick of action. At the speeds measured below, that is a few
-milliseconds.
+milliseconds. At the end of Step 2 the same run took 361,086; Step 3's extra
+candidates account for the difference, and the input changes are the same.
 
 ### What the autopilot is not
 
@@ -444,6 +450,10 @@ matter. Take the order of magnitude: **tens of millions of ticks per second on o
 core**, around 10 to 16 nanoseconds per tick. For the solver of Step 5, that means a
 million candidate ticks cost 10 to 20 ms, which is what makes searching on every edit in
 the World Editor (Chapter 16) plausible.
+
+Step 3 made the tick larger without changing the order of magnitude. After Step 3,
+three release runs on the training course on an Apple Silicon Mac gave 61.7, 66.9 and
+70.2 M steps/s, and the gaps course with `--runs 5000` gave 75.0 M steps/s.
 
 The `check` value guards against a compiler too clever for the benchmark: if nothing
 used the replay results, the optimizer could remove the replays. It sums the final
@@ -500,7 +510,8 @@ need it.
 - A trace prints the state after each tick with the input held during it, and every tick
   with an event; it is the project's cheapest debugger.
 - The autopilot is a greedy rollout policy: hold RIGHT (and brace while falling),
-  simulate ahead, and press JUMP or DOWN only when the base input fails.
+  simulate ahead, and press JUMP or DOWN (since Step 3, also grab or let go) only when
+  the base input fails.
 - It took seven versions: from a time horizon to a distance goal, from "works" to "works
   and gains at least 0.5 m of ground", with a last-moment rule and a speed floor.
 - The decisive bugs were phase effects at sharp boundaries, a 4 mm one and a 3.75 cm

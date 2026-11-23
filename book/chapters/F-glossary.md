@@ -1,21 +1,39 @@
 # Appendix F · Glossary
 
 > [!NOTE]
-> This glossary grows with the project. It covers the terms of Steps 0–2. Terms marked
+> This glossary grows with the project. It covers the terms of Steps 0–3. Terms marked
 > *(planned)* belong to later steps and are listed so that early chapters can use them.
 
+**Attached body.** A body held by its hands, hanging from a bar, a rope or a ledge
+(`Mode::is_attached`). Its mode moves it, not velocity and gravity: `step` sends it to
+`hang` or `climb` instead of the free path. Compare *free body*. Chapter 10.
+
 **Autopilot.** The greedy rollout policy in `cc-cli` that produces golden tapes: hold
-RIGHT, and press JUMP or DOWN at the last moment that still works. Not the solver.
-Chapter 6.
+RIGHT, and press JUMP or DOWN (since Step 3, also grab or let go) at the last moment
+that still works. Not the solver. Chapters 6 and 11.
 
 **Base input.** What the autopilot holds when it has nothing to decide: RIGHT, and
-DOWN as well while falling, so every landing is braced. Chapter 6.
+DOWN as well while falling, so every landing is braced. Since Step 3 it also keeps
+holding on to what it holds and takes a hold ahead when one is in reach. Chapters 6
+and 11.
 
 **Brace.** Holding DOWN in the air before landing. A landing faster than
 `hard_landing_speed` is clean with a brace and a stumble without one. Chapter 4.
 
+**Cannonball.** A hazard that a `Cannon` piece fires along the lane toward the start.
+Its position at any tick is a formula of the course's seed, so it is never stored in
+the state. A hit knocks the body back into a stumble. Chapter 12.
+
 **Cell.** One move × obstacle pair in the primitives table, with a status, keys and a
 rule. Chapter 2.
+
+**Center of mass.** The point of a hanging body that swings about the hold,
+`swing_length` below the hands. The pendulum's length is measured to it, and a release
+starts the flight from it. Chapter 11.
+
+**Counter-based generator.** A random number generator whose k-th number is computed
+directly from the seed and k, with no state to advance: here `splitmix64(seed + k)`.
+Cannons use one, so the state a search copies holds no generator. Chapter 12.
 
 **Course.** What a designer writes: spawn, finish, pieces and optional parameters, in
 a RON file. Compare *track*. Chapter 3.
@@ -49,17 +67,28 @@ name). Tapes store it. Chapter 3.
 **Fixed step.** Advancing a simulation by a constant time step (1/120 s here) however
 long frames take. In Bevy, the `FixedUpdate` schedule. Chapters 1 and 7.
 
+**Free body.** A body that is running, in the air, sliding, stumbling or running up a
+wall. It goes through Step 1's five phases, which since Step 3 are in `fly`. Compare
+*attached body*. Chapter 10.
+
 **Ghost** *(planned)*. A second runner drawn translucent, driven by a recorded tape.
 Chapter 13.
 
 **Golden file.** A tape with the exact result (outcome, ticks, final hash) it must
 reproduce, committed to the repository and checked by tests. Chapter 5.
 
+**Grab buffer.** The jump buffer's twin for the hands: a press of Q or E grabs if a
+hold or a ledge comes within reach in the next `grab_buffer_ticks` (15 ticks, 125 ms)
+while the key is still held. Chapter 10.
+
 **Hard landing.** A landing faster than `hard_landing_speed` (6.5 m/s downward, the
 speed of a drop of about 2.15 m). Without a brace it is a stumble. Chapter 4.
 
 **Held mask.** The bitmask of buttons held during a tick (`Input`). The simulator's
 only input; presses are derived from consecutive masks. Chapters 4 and 7.
+
+**Hold.** Something to hang from: a bar or a rope (`Track::holds`). Compare *ledge*.
+Chapters 10 and 11.
 
 **Jump buffer.** A jump pressed in the air is kept for `jump_buffer_ticks` ticks,
 counting the press tick, and happens on landing if the runner touches down in time.
@@ -68,8 +97,14 @@ Chapter 4.
 **Kill plane.** The height (`kill_y`) below which a falling body ends the run.
 Chapter 3.
 
-**Lache** *(planned)*. Swinging on a bar, letting go at the front of the swing and
-flying to the next bar. Chapter 11.
+**Lache.** Swinging on a bar, letting go at the front of the swing and flying to the
+next bar (`Release × Bars`). Chapter 11.
+
+**Ledge.** A top corner of ground, a wall or a warped wall with open air beside it and
+above it, which the hands can catch and pull up onto. Chapter 10.
+
+**Lip.** The top edge of a warped wall, caught as a ledge at the top of a wall run.
+Chapter 10.
 
 **Look-ahead.** In the autopilot, the distance a rollout must cover safely for an
 action to count as working. Chapter 6.
@@ -80,18 +115,28 @@ update; the game's wiring tests use it to simulate frame rates. Chapter 7.
 **Minimum gain.** The autopilot's rule that a press must get at least 0.5 m farther on
 the ground than not pressing. Chapter 6.
 
+**Monkey bars.** A row of bars (`Bars` with a `count` above 1) crossed hand over hand:
+the free hand takes the next bar when the swing brings it within reach. Chapter 11.
+
 **Overstep.** The part of a fixed step that has accumulated but not yet run; as a
 fraction of the step, the weight for drawing between the last two states.
 Chapter 8.
 
-**Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (more in Step 3).
-Chapter 3.
+**Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (Step 1), and
+`WarpedWall`, `Bars`, `Rope`, `Trampoline` or `Cannon` (Step 3). Chapters 3 and 10.
 
 **Primitives table.** The table of every move against every obstacle kind, decided
 before the code and checked by tests. Chapter 2.
 
+**Pump.** Holding A or D while hanging, in the direction the body already swings, to
+add `pump_accel` and build up the swing, like kicking your legs on a playground swing
+(Chapter 11). On a trampoline, jumping on each contact to build height (Chapter 12).
+
 **Referee.** The simulator, as the single source of truth that every other part asks.
 Chapter 1.
+
+**Restitution.** The fraction of the landing speed that a trampoline bed returns,
+between 0 and 1. Chapter 12.
 
 **Rollout.** Copying the simulator's state and stepping the copy ahead with some
 inputs, to see what would happen. Used by the autopilot and the debug view.
@@ -103,6 +148,9 @@ the new velocity. Stable and cheap; its error is explained in Chapter 5.
 **SOCD.** Simultaneous opposite cardinal directions: LEFT and RIGHT held together.
 Resolved to neutral. Chapter 4.
 
+**SplitMix64.** A small 64-bit mixing function, used here as a counter-based
+generator for the cannons' timing. Chapter 12.
+
 **Stable hash.** A hash whose value is fixed by its definition (64-bit FNV-1a here),
 unlike `std::hash`, so it can be stored in files and compared across platforms and
 versions. Chapter 5.
@@ -110,8 +158,11 @@ versions. Chapter 5.
 **Status.** In the primitives table: *Implemented*, *Planned* or *NotApplicable*.
 Chapter 2.
 
-**Stumble.** The state after a hard landing without a brace: slowed, with no control,
-for `stumble_ticks`. Chapter 4.
+**Stumble.** The state after a hard landing without a brace, or a cannonball hit on
+the ground: slowed, with no control, for `stumble_ticks`. Chapters 4 and 12.
+
+**Surface.** What touching a solid does besides stopping the body: `Firm`, `Warped` (a
+wall run) or `Bed` (a bounce). Chapter 10.
 
 **Tape.** A run as its input changes: `(tick, held mask)` pairs plus the course's
 fingerprint. Chapter 5.
@@ -125,5 +176,16 @@ Chapter 5.
 **Timing window** *(planned)*. The range of ticks in which a press still clears an
 obstacle; measured by shifting presses in a known-good tape. Chapter 15.
 
+**Trace diff.** Comparing the tick-by-tick traces of the same tapes before and after
+a change to the referee. Step 3 used one to show that its changes left every old run
+unchanged. Chapter 10.
+
 **Track.** A course compiled for stepping: solid boxes sorted by x, the parameters and
-the fingerprint. Chapter 3.
+the fingerprint, and since Step 3 the ledges, holds and cannons. Chapters 3 and 10.
+
+**Wall run.** Running up the curved face of a warped wall: hitting it at
+`wall_run_min_speed` or faster turns horizontal speed into upward speed, and the feet
+rise $((k v_x)^2 + v_y^2)/2g$. Chapter 10.
+
+**Warped wall.** A wall whose face curves into the ground, so that running into it
+turns speed into height. Chapter 10.

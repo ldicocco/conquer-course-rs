@@ -9,11 +9,11 @@ continuous integration, and so can you, in a second, without compiling Bevy.
 
 This chapter tours `cc-cli`, then spends most of its length on one of its commands: the
 **autopilot**, a small policy that plays courses well enough to produce the golden tapes
-of Chapter 5. The autopilot is about a hundred lines, and it took seven versions to get
-right. Each version failed in an instructive way, and one failure was a 4 cm bug that
-no amount of staring at the code would have found. The traces and the instrumentation
-that found it are the real subject of this chapter: how you debug a policy that runs a
-deterministic simulator.
+of Chapter 5. In Step 1 the autopilot was about a hundred lines, and it took seven
+versions to get right. Each version failed in an instructive way, and one failure was a
+4 cm bug that no amount of staring at the code would have found. The traces and the
+instrumentation that found it are the real subject of this chapter: how you debug a
+policy that runs a deterministic simulator.
 
 **In this chapter you will learn:**
 
@@ -181,7 +181,7 @@ autopilot's run of the training course, printed every 60 ticks (half a second):
   1160    9.667  65.684  -2.500   7.000   0.000  Running                  RIGHT|DOWN     LANDED|BRACED
 ...
   1406   11.717  80.034  -2.500   7.000   0.000  Finished                 RIGHT          FINISHED
-RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }  (11.717 s, 9 presses)
+RunSummary { outcome: Finished, ticks: 1406, final_hash: 332726385450833587 }  (11.717 s, 9 presses)
 ```
 
 Read it with the course from Chapter 3 next to it. The runner reaches 7.000 m/s after 84
@@ -205,9 +205,9 @@ sequences of presses, the solver of Step 5. In Step 1 something much simpler was
 a **greedy rollout policy**.
 
 A rollout policy decides what to do *now* by simulating what would happen next. The
-referee makes this cheap: clone the 32-byte state, step the clone a few hundred times
-with some inputs, look at the result, throw the clone away. The autopilot does this for
-every tick of a run:
+referee makes this cheap: clone the small state (32 bytes in Step 1), step the clone a
+few hundred times with some inputs, look at the result, throw the clone away. The
+autopilot does this for every tick of a run:
 
 1. Hold the **base input**: RIGHT, and DOWN while falling (a brace costs nothing on a
    soft landing and saves 0.7 s on a hard one, Chapter 4).
@@ -215,7 +215,9 @@ every tick of a run:
 3. If not, try pressing JUMP now, then DOWN now, each followed by the base input. Press
    the first one that makes the future fine.
 
-That is the whole idea. The hard part, it turned out, is the word "fine".
+Step 3 taught the same loop to grab and to let go, with two more candidates and a base
+input that holds on (Chapter 11); for running, jumping and sliding it decides exactly as
+before. That is the whole idea. The hard part, it turned out, is the word "fine".
 
 ![The autopilot's decision on every tick: roll out the base input; if it fails, look for a press that succeeds and clearly helps, and make it only if waiting a tick would no longer work.](../images/ch06-autopilot.svg)
 
@@ -414,10 +416,19 @@ body stood on the ground before the rollout ended. This is the version in
 
 ```rust
 struct Rollout {
-    /// Reached the goal and stayed on the ground.
+    /// Reached the goal and stayed on the ground, or caught a hold ahead.
     ok: bool,
-    /// Farthest x at which the body stood on the ground before the rollout ended.
+    /// Farthest x at which the body stood on the ground (or the hold it caught)
+    /// before the rollout ended.
     reach: f32,
+}
+
+/// Where a state is along the course: its feet, or the hold it hangs from.
+fn progress(track: &Track, s: &SimState) -> f32 {
+    match s.mode {
+        Mode::Hanging { hold, .. } => track.holds[usize::from(hold)].x,
+        _ => s.x,
+    }
 }
 
 /// Apply `first` for one tick, then the base input. Does the run cover the look-ahead
@@ -427,15 +438,25 @@ fn rollout(track: &Track, s: &SimState, first: Input, steps: &mut u64) -> Rollou
     let mut r = s.clone();
     let mut input = first;
     let mut settled = 0;
-    let mut reach = s.x;
+    let start = progress(track, s);
+    let mut reach = start;
     for _ in 0..MAX_ROLLOUT_TICKS {
         step(track, &mut r, input);
         *steps += 1;
-        if r.events.has(Events::BLOCKED) {
+        if r.events.has(Events::BLOCKED | Events::HIT) {
             return Rollout { ok: false, reach };
         }
         if r.mode.is_grounded() {
             reach = reach.max(r.x);
+        }
+        // Catching a hold ahead is progress enough: whether and when to let go of it
+        // is the next decision, taken from there. (One decision at a time; without
+        // this, a lache would need two in one rollout.)
+        if r.events.has(Events::GRABBED) && matches!(r.mode, Mode::Hanging { .. }) {
+            let x = progress(track, &r);
+            if x >= start + MIN_GAIN_M {
+                return Rollout { ok: true, reach: x };
+            }
         }
         match r.mode {
             Mode::Finished => {
@@ -453,14 +474,15 @@ fn rollout(track: &Track, s: &SimState, first: Input, steps: &mut u64) -> Rollou
             }
             _ => settled = 0,
         }
-        input = base_input(&r);
+        input = base_input(track, &r);
     }
     Rollout { ok: false, reach }
 }
 ```
 
-A press is worth making only if its rollout succeeds *and* gets at least 0.5 m farther
-on the ground than not pressing:
+(The `HIT` failure and the success on catching a hold ahead are Step 3's additions,
+Chapter 11.) A press is worth making only if its rollout succeeds *and* gets at least
+0.5 m farther on the ground than not pressing:
 
 ```rust
 /// Does pressing `candidate` now succeed, and get clearly farther than `base` does?
@@ -508,22 +530,67 @@ const MIN_GAIN_M: f32 = 0.5;
 const MIN_WAIT_SPEED: f32 = 0.5;
 ```
 
-The base input braces while falling:
+The base input braces while falling. Since Step 3 it also holds on, grabs and catches
+lips, which Chapter 11 explains:
 
 ```rust
 /// What the policy holds when it has nothing to decide: RIGHT, and a brace while
-/// falling.
-fn base_input(s: &SimState) -> Input {
-    if s.mode == Mode::Airborne && s.vy < 0.0 {
-        Input::RIGHT | Input::DOWN
-    } else {
-        Input::RIGHT
+/// falling. From Step 3 also: hold on with the hand that holds; take a bar or rope
+/// ahead as soon as one is in reach; on monkey bars, the free hand takes the next bar
+/// when it can; at the top of a wall run, catch the lip.
+fn base_input(track: &Track, s: &SimState) -> Input {
+    // A grab is a fresh press: a key held since the last tick grabs nothing new.
+    let press = |hand: Hand| {
+        if s.prev_input.has(hand.key()) {
+            Input::NONE
+        } else {
+            hand.key()
+        }
+    };
+    let ahead_of = |x: f32| {
+        hold_in_reach(track, s).is_some_and(|i| track.holds[usize::from(i)].x > x)
+    };
+    match s.mode {
+        Mode::Hanging { hold, hand, .. } => {
+            let mut input = Input::RIGHT | hand.key();
+            if ahead_of(track.holds[usize::from(hold)].x) {
+                input |= press(hand.other());
+            }
+            input
+        }
+        Mode::Ledge { hand, .. } => Input::RIGHT | hand.key(),
+        Mode::WallRun if ledge_in_reach(track, s).is_some() => {
+            Input::RIGHT | press(Hand::Right)
+        }
+        Mode::Airborne => {
+            // No brace above a trampoline: a brace stops the bounce.
+            let mut input = if s.vy < 0.0 && !over_bed(track, s) {
+                Input::RIGHT | Input::DOWN
+            } else {
+                Input::RIGHT
+            };
+            if ahead_of(s.x) {
+                input |= press(Hand::Right);
+            }
+            input
+        }
+        _ => Input::RIGHT,
     }
+}
+
+/// Is there a trampoline bed under the feet?
+fn over_bed(track: &Track, s: &SimState) -> bool {
+    track.solids.iter().any(|b| {
+        matches!(b.surface, Surface::Bed { .. })
+            && (b.x0..=b.x1).contains(&s.x)
+            && b.y1 <= s.y
+    })
 }
 ```
 
 And the main loop puts the pieces together, with the last-moment rule and its speed
-floor inside:
+floor inside. In Step 1 the candidates were the two buttons `JUMP` and `DOWN`; the
+`Choice` type that lists them now, with a grab and a release, is Step 3's (Chapter 11):
 
 ```rust
 pub fn autopilot(track: &Track, max_ticks: u32) -> AutopilotResult {
@@ -531,38 +598,40 @@ pub fn autopilot(track: &Track, max_ticks: u32) -> AutopilotResult {
     let mut tape = Tape::new(track.fingerprint);
     let mut steps = 0;
     while !s.mode.is_final() && s.tick < max_ticks {
-        let base = base_input(&s);
-        let mut choice = base;
+        let base = base_input(track, &s);
+        let mut chosen = base;
         let base_run = rollout(track, &s, base, &mut steps);
         if !base_run.ok {
-            for extra in [Input::JUMP, Input::DOWN] {
-                let candidate = base | extra;
-                // Only a fresh press does anything.
-                if !candidate.pressed_since(s.prev_input).has(extra)
-                    || !worth_it(track, &s, candidate, &base_run, &mut steps)
-                {
+            for choice in Choice::ALL {
+                let Some(candidate) = choice.input(base, &s) else {
+                    continue;
+                };
+                if !worth_it(track, &s, candidate, &base_run, &mut steps) {
                     continue;
                 }
-                // Act at the last moment: if the same press still works one tick later,
-                // wait. Without this, the policy presses as early as possible and, for
-                // example, slides toward a gap only because slowing down postpones the
-                // fall past the look-ahead.
+                // Act at the last moment: if the same decision still works one tick
+                // later, wait. Without this, the policy presses as early as possible
+                // and, for example, slides toward a gap only because slowing down
+                // postpones the fall past the look-ahead.
                 let mut later = s.clone();
                 step(track, &mut later, base);
                 steps += 1;
-                let later_candidate = base_input(&later) | extra;
+                // Waiting must not itself fail: a hit (or a wall) on the tick waited
+                // for is not undone by acting after it.
                 let can_wait = s.vx.abs() >= MIN_WAIT_SPEED
                     && !later.mode.is_final()
-                    && later_candidate.pressed_since(later.prev_input).has(extra)
-                    && worth_it(track, &later, later_candidate, &base_run, &mut steps);
+                    && !later.events.has(Events::BLOCKED | Events::HIT)
+                    && choice.input(base_input(track, &later), &later).is_some_and(
+                        |c| worth_it(track, &later, c, &base_run, &mut steps),
+                    );
                 if !can_wait {
-                    choice = candidate;
+                    chosen = candidate;
                 }
                 break;
             }
         }
-        tape.record(s.tick, choice);
-        step(track, &mut s, choice);
+        tape.record(s.tick, chosen);
+        step(track, &mut s, chosen);
         steps += 1;
     }
     AutopilotResult { tape, steps }
@@ -574,7 +643,7 @@ because the simulator derives presses itself (Chapter 4). The output on the trai
 course lists every input change and the cost of all the looking ahead:
 
 ```text
-RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }  (11.717 s, 9 presses, 361086 steps of look-ahead)
+RunSummary { outcome: Finished, ticks: 1406, final_hash: 332726385450833587 }  (11.717 s, 9 presses, 411160 steps of look-ahead)
       0    0.000 s  RIGHT
     369    3.075 s  RIGHT|JUMP
     370    3.083 s  RIGHT
@@ -594,9 +663,10 @@ RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }  
    1160    9.667 s  RIGHT
 ```
 
-About 360,000 simulated ticks to choose the inputs of a 1406-tick run: roughly 257
+About 410,000 simulated ticks to choose the inputs of a 1406-tick run: roughly 290
 ticks of thought per tick of action. At the speeds measured below, that is a few
-milliseconds.
+milliseconds. At the end of Step 2 the same run took 361,086; Step 3's extra
+candidates account for the difference, and the input changes are the same.
 
 ### What the autopilot is not
 
@@ -646,6 +716,10 @@ matter. Take the order of magnitude: **tens of millions of ticks per second on o
 core**, around 10 to 16 nanoseconds per tick. For the solver of Step 5, that means a
 million candidate ticks cost 10 to 20 ms, which is what makes searching on every edit in
 the World Editor (Chapter 16) plausible.
+
+Step 3 made the tick larger without changing the order of magnitude. After Step 3,
+three release runs on the training course on an Apple Silicon Mac gave 61.7, 66.9 and
+70.2 M steps/s, and the gaps course with `--runs 5000` gave 75.0 M steps/s.
 
 The `check` value guards against a compiler too clever for the benchmark: if nothing
 used the replay results, the optimizer could remove the replays. It sums the final
@@ -702,7 +776,8 @@ need it.
 - A trace prints the state after each tick with the input held during it, and every tick
   with an event; it is the project's cheapest debugger.
 - The autopilot is a greedy rollout policy: hold RIGHT (and brace while falling),
-  simulate ahead, and press JUMP or DOWN only when the base input fails.
+  simulate ahead, and press JUMP or DOWN (since Step 3, also grab or let go) only when
+  the base input fails.
 - It took seven versions: from a time horizon to a distance goal, from "works" to "works
   and gains at least 0.5 m of ground", with a last-moment rule and a speed floor.
 - The decisive bugs were phase effects at sharp boundaries, a 4 mm one and a 3.75 cm

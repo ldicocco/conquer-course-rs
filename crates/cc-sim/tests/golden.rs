@@ -35,8 +35,8 @@ fn golden_tapes_replay_exactly() {
         checked += 1;
     }
     assert!(
-        checked >= 3,
-        "expected at least 3 golden files, found {checked}"
+        checked >= 8,
+        "expected at least 8 golden files, found {checked}"
     );
 }
 // ANCHOR_END: golden_test

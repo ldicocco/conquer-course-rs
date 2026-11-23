@@ -43,9 +43,9 @@ written for one obstacle. And some pairs are never considered at all, until a pl
 finds them. A table makes both problems visible: the rules sit side by side, and an
 empty cell is a question nobody has answered yet.
 
-The table is also a scope document. The cells marked *planned* are the work of Step 3,
+The table is also a scope document. The cells marked *planned* were the work of Step 3,
 listed before Step 1 started. When an obstacle is built, its cells change status and the
-table shows what is left.
+table shows what is left. At the end of Step 3 nothing was left (Chapter 10).
 
 ## Moves and obstacle kinds
 
@@ -107,7 +107,8 @@ the array. A variant can't be in one and not the other, because both come from t
 macro input.
 
 Crates exist for this (`strum` and its `EnumIter` derive are the best known), but they
-are a dependency, and `cc-sim` is kept to `serde` alone for the reasons in Chapter 1.
+are a dependency, and `cc-sim` is kept to `serde` (and, since Step 3, `libm`) for the
+reasons in Chapter 1.
 Ten lines of `macro_rules!` are easier to read than a procedural macro, and they will
 never fall behind a new Rust release.
 
@@ -135,14 +136,14 @@ states the rule in one line, using the names of the body's numbers where they ap
 
 The table itself is a constant slice of 63 calls to a small constructor, one per line.
 A `const fn` constructor and a few short names keep each row on one line: `M` and `O`
-for the two enums, `Done` and `NA` for two of the statuses, and `Planned` imported
-under its own name:
+for the two enums, and `Done` and `NA` for two of the statuses. Until Step 3, `Planned`
+was imported too, under its own name; with no planned cell left, Step 3 dropped it:
 
 ```rust
 {{#include ../../crates/cc-sim/src/primitives.rs:aliases}}
 ```
 
-The first rows read like this:
+The first rows read like this, with the rules as Step 3 left them:
 
 ```rust
 {{#include ../../crates/cc-sim/src/primitives.rs:table_run}}
@@ -247,7 +248,8 @@ are what a test should pin down.
 
 ## Reading the table
 
-The `table` command of `cc-cli` (Chapter 6) prints the grid:
+The `table` command of `cc-cli` (Chapter 6) prints the grid. At the end of Step 2 it
+looked like this:
 
 ```sh
 cargo run -p cc-cli -- table
@@ -267,13 +269,16 @@ Release             ·          ·          ·          ·          ·    planne
 ```
 
 The shape says a lot. The upper-left block (run, jump, slide and brace against ground,
-gaps, walls and beams) is Step 1, and it is done. The planned cells are Step 3. The
+gaps, walls and beams) is Step 1, and it was done. The planned cells were Step 3. The
 block of swings and releases on bars and ropes is a separate world of hanging moves,
 with its own physics: a pendulum. The two columns on the right are the ground moves
 again, against obstacles that push back: a bed that throws you up and a ball that
-knocks you over. The dots show where moves and obstacles never meet.
+knocks you over. The dots show where moves and obstacles never meet. Step 3 turned
+every `planned` into `done`, and the last line now reads
+`35 implemented, 0 planned, 28 not applicable` (Appendix D has the current table).
 
-With `--rules`, each cell's rule follows the grid:
+With `--rules`, each cell's rule follows the grid. These are the rules as they stood at
+the end of Step 2; Step 3 reworded some of them as it built them:
 
 ```text
 Run × Ground (Implemented) [A/D ←/→]: accelerate to run_speed; slow down when released; both held = neutral
@@ -320,9 +325,11 @@ The same key now means "less height" on the ground and on a bed, which is what i
 already meant before a hard landing. A cannonball that hits the body uses the stumble
 that hard landings already have, so being hit costs time, not the run.
 
-These cells are `Planned`: decided, not yet built. Step 3 may still change them. A rule
-that turns out wrong in play is changed in the table first, and the change shows in
-every tool that prints the table.
+These cells were `Planned`: decided, not yet built. Step 3 built them, adding the
+numbers that the rules use (`bounce_min_speed`, `bounce_max_speed`, `knockback_speed`)
+and changing one key: a brace on a bed is DOWN held on contact, not only in the air
+(Chapter 12). A rule that turns out wrong in play is changed in the table first, and
+the change shows in every tool that prints the table.
 
 ## The body's numbers, decided up front
 
@@ -341,7 +348,8 @@ the game better. A running jump with a take-off speed of 4.2 m/s rises 0.9 m, wh
 an athlete's jump, not a superhero's. The arm reaches 1.0 m from a shoulder at 1.4 m,
 so the hands reach 2.4 m overhead. That is 2.4 m above the *feet*, not 2.4 m from the
 hips as in the original. A landing faster than 6.5 m/s needs a brace, which means any
-drop higher than about 2.15 m.
+drop higher than about 2.15 m. The last eleven values, from `grab_buffer_ticks` on,
+were added in Step 3 for walls, holds, trampolines and cannonballs (Chapter 10).
 
 Some of those statements are derived quantities, and the struct computes them instead of
 repeating them:
@@ -449,7 +457,7 @@ was written immediately after, to protect those choices from casual tuning.
 2. The `every_cell_says_why` test exempts cells on gaps, walls and warped walls from
    naming a key. Find a cell where that exemption hides a real omission, or argue that
    there is none.
-   *Hint:* look at `Slide × WarpedWall`, a planned cell with no keys.
+   *Hint:* look at `Slide × WarpedWall`, a cell with no keys.
 3. Change `arm_reach` to 2.4 and run `cargo test -p cc-sim`. Which test fails, and
    what does its message say?
    *Hint:* the assertion compares shoulder height plus arm reach with a range.

@@ -1,7 +1,7 @@
 # Further Reading
 
 > [!NOTE]
-> This list grows with the project. It covers the sources of Steps 0–2 and the ones
+> This list grows with the project. It covers the sources of Steps 0–3 and the ones
 > the plan relies on for later steps.
 
 ## The original
@@ -49,4 +49,6 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - Bevy 0.20.1: <https://bevy.org>, <https://docs.rs/bevy/0.20.1>.
 - leafwing-input-manager 0.22: <https://docs.rs/leafwing-input-manager/0.22.0>.
 - serde and RON: <https://serde.rs>, <https://docs.rs/ron>.
+- libm 0.2, a pure-Rust port of musl's math library, for the simulator's `sinf`,
+  `cosf` and `atan2f` (Chapters 5 and 11): <https://docs.rs/libm>.
 - clap: <https://docs.rs/clap>.

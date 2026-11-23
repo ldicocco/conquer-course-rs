@@ -31,7 +31,7 @@ screen that runs at 60 or 144.
 
 The simulator has no third dimension. A course is a list of pieces along x, with
 heights in y (Chapter 3), and the body is a box `body_width` wide and `body_height`
-tall. The view gives that lane depth, for the eye only. Two constants at the top of
+tall. The view gives that lane depth, for the eye only. The constants at the top of
 the file say so:
 
 ```rust
@@ -42,11 +42,14 @@ the file say so:
 far below its top a ground box is drawn. In the simulator, ground is solid all the way
 down to below the kill plane. Drawing it that deep would put a wall of green under every
 platform. Three meters is enough to read as solid ground and leaves the pit visible.
+`WALL_FRONT` came with Step 3's tall walls: walls stop just in front of the lane's
+center, so a runner pressed against a 4 m face is not hidden behind it.
 
 The same block declares the marker components. `PlayerView` marks the runner's root
 entity, `Pose` the child that leans and crouches, and `FollowCamera` the camera.
-Bevy queries select entities by components, so markers are how systems find "the
-runner" and "the camera". The `CameraTransform` alias is there for clippy; the
+(`Arms`, `RopeView` and `BallView` are Step 3's, for the figure's arms, ropes and
+cannonballs.) Bevy queries select entities by components, so markers are how systems
+find "the runner" and "the camera". The `CameraTransform` alias is there for clippy; the
 camera section explains it.
 
 The plugin installs a sky color, ambient light and the systems:
@@ -58,7 +61,8 @@ The plugin installs a sky color, ambient light and the systems:
 Three startup systems build the scene once, and three update systems run every frame,
 chained so that they run in order: place the runner, pose it, then move the camera to
 where the runner now is. Without the chain, the camera could follow last frame's
-position, one frame of lag that shows up as jitter.
+position, one frame of lag that shows up as jitter. The two systems outside the chain,
+`swing_ropes` and `place_balls`, came with Step 3 (Chapters 11 and 12).
 
 The camera and the sun:
 
@@ -77,31 +81,34 @@ configuration with a 60 m maximum distance keeps shadow resolution where the act
 
 `spawn_course` turns the course's pieces into boxes. It looks the course up in
 `ActiveCourse` (Chapter 7) and reads `Course`, not `Track`, because it needs to know
-what each piece *is* (ground, wall or beam) to color it, while `Track` has only
-anonymous solid boxes:
+what each piece *is* (ground, wall or beam) to color it, while `Track` has only solid
+boxes, which since Step 3 carry what touching them does but not what they are
+(Chapter 10). The arms of the `match` after the beam draw Step 3's pieces:
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:pieces}}
 ```
 
-Ground is green and walls are slate blue. Both are boxes from `top - GROUND_DEPTH` to
-`top`, exactly as wide as the piece, so the edges the runner falls from on screen are
-the edges the simulator uses. Low beams are orange, drawn at their real height and
+Ground is green and walls are slate blue, both exactly as wide as the piece, so the
+edges the runner falls from on screen are the edges the simulator uses. Ground is a box
+from `top - GROUND_DEPTH` to `top`. In Step 2 walls were drawn the same way; since
+Step 3 a small helper, `spawn_wall`, draws them from the pit's floor up to `top`, as
+deep as `WALL_FRONT` allows. Low beams are orange, drawn at their real height and
 thickness and a little deeper than the lane, so they read as a bar *across* the lane.
 Each beam gets four gray posts outside the lane: pure decoration, since the simulator
 knows nothing about them, and placed outside the lane so they never look like something
 the runner could hit.
 
-`spawn_box` is the one helper, a cuboid with a material at the right place. It takes
-the box as the simulator's own `Aabb`, the type `Track` stores its solids in:
+`spawn_box` is the main helper, a cuboid with a material at the right place. It takes
+the box as the simulator's own `Aabb`, the type `Track` stored its solids in until
+Step 3:
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:spawn_box}}
 ```
 
-It has eight parameters, which clippy flags as too many. The `allow` keeps the call
-sites readable, and the alternative, a struct with eight fields built at every call,
-would be no clearer.
+Its first version took the four coordinates as separate parameters, eight in all,
+which clippy flags as too many. Passing one `Aabb` brought it down to five.
 
 The pit is a dark plane just above the kill plane, so falling looks like falling into
 something:
@@ -132,7 +139,8 @@ and a dark band for the eyes. Two details make it more than a capsule:
 - The eye band is on the +x side of the head, so you can tell which way the runner
   faces.
 
-The structure matters more than the shapes:
+Step 3 added a pair of raised arms, hidden unless the hands hold or reach. The
+structure matters more than the shapes:
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:spawn_player}}
@@ -208,7 +216,9 @@ with three numbers: a lean angle, a vertical squash and, for slides, a forward s
 {{#include ../../crates/cc-game/src/view.rs:pose_player}}
 ```
 
-The table in the `match` is the whole "animation system":
+The table in the `match` is the whole "animation system" of Step 2. Step 3 added
+rows for its modes, and draws a hanging body exactly at the simulator's angle, with no
+smoothing, so that the hands stay on the hold (Chapter 11):
 
 | Mode | Lean (rad) | Squash | Reads as |
 |---|---|---|---|
@@ -227,11 +237,11 @@ vertical, a 1.7 m figure reaches about $1.7 \cos(1.1) \approx 0.77$ m high, clos
 `slide_height` of 0.8 m, the height the simulator uses for a sliding body. The figure
 under a beam then looks like it fits, because in the simulator it does.
 
-The forward shift is the newest line in the function, added after a screenshot showed a
-problem (see "How it was built"). The pose pivots at the feet, so lying back moves the
-whole figure *behind* the feet, outside the hitbox the simulator uses. Shifting the pose
-forward by 0.55 m while sliding moves the figure back over its hitbox, with the feet
-leading.
+The forward shift was the newest line in Step 2's version of the function, added after a
+screenshot showed a problem (see "How it was built"). The pose pivots at the feet, so
+lying back moves the whole figure *behind* the feet, outside the hitbox the simulator
+uses. Shifting the pose forward by 0.55 m while sliding moves the figure back over its
+hitbox, with the feet leading.
 
 The figure doesn't jump to its target pose. Each frame it moves part of the way:
 
@@ -366,8 +376,8 @@ window hashes stayed the same.
 
 ## Summary
 
-- The view reads `ActiveCourse` and `Run` and writes only transforms; it never feeds
-  back into the simulation.
+- The view reads `ActiveCourse` and `Run` and writes only transforms (and, since
+  Step 3, the arms' visibility); it never feeds back into the simulation.
 - The lane gets depth for the eye only (`LANE_DEPTH`, `GROUND_DEPTH`). Piece widths and
   heights are the simulator's, so on-screen edges are the referee's edges.
 - The runner is a hierarchy: the root carries the interpolated position, the `Pose`

@@ -16,6 +16,8 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
 serde = { version = "1.0", features = ["derive"] }
+# Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
+libm = "0.2.16"
 ron = "0.12"
 clap = { version = "4.6", features = ["derive"] }
 # Bevy is defined once for the whole workspace (Step 2 on).

@@ -346,6 +346,17 @@ fn print_params(markdown: bool) {
         hard_landing_speed "m/s",
         stumble_ticks "ticks",
         stumble_speed_factor "",
+        grab_buffer_ticks "ticks",
+        climb_speed "m/s",
+        wall_run_factor "",
+        wall_run_min_speed "m/s",
+        swing_length "m",
+        pump_accel "m/s²",
+        swing_drag "1/rad",
+        max_swing_angle "rad",
+        bounce_min_speed "m/s",
+        bounce_max_speed "m/s",
+        knockback_speed "m/s",
     ];
     let airtime = 2.0 * p.jump_speed / g;
     let derived = [
@@ -395,6 +406,48 @@ fn print_params(markdown: bool) {
                 f32::from(p.jump_buffer_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
             ),
             "ms",
+        ),
+        (
+            "grab buffer",
+            format!(
+                "{:.0}",
+                f32::from(p.grab_buffer_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
+            ),
+            "ms",
+        ),
+        (
+            "wall run rise at run_speed, (k·v)²/2g",
+            format!("{:.2}", p.wall_run_rise(p.run_speed, 0.0)),
+            "m",
+        ),
+        (
+            "warped-wall lip in reach, running",
+            format!(
+                "{:.2}",
+                p.overhead_reach() + p.wall_run_rise(p.run_speed, 0.0)
+            ),
+            "m",
+        ),
+        (
+            "warped-wall lip in reach, with a jump",
+            format!(
+                "{:.2}",
+                p.overhead_reach() + p.wall_run_rise(p.run_speed, p.jump_speed)
+            ),
+            "m",
+        ),
+        (
+            "bar swing period (small), 2π√(L/g)",
+            format!(
+                "{:.2}",
+                2.0 * std::f32::consts::PI * (p.swing_length / g).sqrt()
+            ),
+            "s",
+        ),
+        (
+            "swing amplitude pumping sustains",
+            format!("{:.2}", (0.75 * p.pump_accel / (p.swing_drag * g)).sqrt()),
+            "rad",
         ),
     ];
     if markdown {

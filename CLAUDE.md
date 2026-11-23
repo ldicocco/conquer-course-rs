@@ -11,9 +11,9 @@ side-scrolling ninja-course game around **one deterministic 120 Hz simulator** t
 judges everything: play, ghosts, solvability search, timing windows, lessons and
 server-side checks of submitted runs.
 
-Done: Steps 0–2 (`cc-sim`, `cc-cli`, `cc-game`). Next: Step 3, obstacles one row of
-the primitives table at a time (warped wall, monkey bars, rope, lache, trampoline,
-cannonballs), each with a course, a golden tape and tests.
+Done: Steps 0–3 (`cc-sim`, `cc-cli`, `cc-game`; all obstacles of the primitives table,
+eight courses with golden tapes). Next: Step 4, runs, ghosts and sharing (states, ghost
+replay, share links, the WebAssembly build).
 
 ## Non-negotiable rules
 
@@ -22,12 +22,13 @@ cannonballs), each with a course, a golden tape and tests.
    offline asset tools under `tools/`, never called by shipped code. Features the
    article did with an LLM (course suggestions, moderation) are done by search and
    by policy.
-2. **`cc-sim` never depends on Bevy** (or on any format crate; `serde` only). The game,
-   the solver, the CLI and the server all link it. Keep `SimState` small and `Clone`,
-   because search copies it at every branch.
+2. **`cc-sim` never depends on Bevy** (or on any format crate; only `serde` and
+   `libm`). The game, the solver, the CLI and the server all link it. Keep `SimState`
+   small and `Clone`, because search copies it at every branch; state that only one
+   mode needs goes in that `Mode` variant.
 3. **Determinism.** In `cc-sim`:
    - use only `+ - * /` and `sqrt` on `f32`. Take `sin`, `cos`, `atan2`, `powf`, `exp`
-     and `ln` from the `libm` crate (add it when first needed). `clippy.toml` bans the
+     and `ln` from the `libm` crate (a dependency since Step 3). `clippy.toml` bans the
      `std` versions and `mul_add`;
    - no `HashMap`/`HashSet` iteration, no wall-clock time, no unseeded randomness;
    - hash with `hash::StableHasher`, field by field, never with `std::hash`;

@@ -8,6 +8,7 @@ description = "The deterministic 120 Hz simulator: the referee for the game, the
 
 [dependencies]
 serde.workspace = true
+libm.workspace = true
 
 [dev-dependencies]
 ron.workspace = true

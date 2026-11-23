@@ -49,9 +49,9 @@ exist from the start and grow with every step.
 
 | | Chapter |
 |---|---|
-| 10 | Warped Walls and Ledges (planned) |
-| 11 | Bars, Ropes and the Lache (planned) |
-| 12 | Trampolines and Cannonballs (planned) |
+| 10 | [Warped Walls and Ledges](chapters/10-warped-walls-and-ledges.md) |
+| 11 | [Bars, Ropes and the Lache](chapters/11-bars-ropes-lache.md) |
+| 12 | [Trampolines and Cannonballs](chapters/12-trampolines-cannonballs.md) |
 
 **Part V — Runs Worth Sharing**
 

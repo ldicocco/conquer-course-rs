@@ -103,7 +103,7 @@ const fn c(
 
 use Move as M;
 use ObstacleKind as O;
-use Status::{Implemented as Done, NotApplicable as NA, Planned};
+use Status::{Implemented as Done, NotApplicable as NA};
 // ANCHOR_END: aliases
 
 // ANCHOR: table_run
@@ -116,48 +116,48 @@ pub const TABLE: &[Cell] = &[
     c(M::Run, O::Gap, Done, "", "running off an edge starts a fall; a jump is allowed for coyote_ticks more"),
     c(M::Run, O::Wall, Done, "", "a wall stops horizontal motion; the top of a wall is ground"),
     c(M::Run, O::LowBeam, Done, "", "a standing body hits a beam whose underside is below its head"),
-    c(M::Run, O::WarpedWall, Planned, "", "run speed at the base sets how high the wall run goes"),
+    c(M::Run, O::WarpedWall, Done, "", "hitting the curved face at wall_run_min_speed or more runs up it: rise = (wall_run_factor·vx)²/2g"),
     c(M::Run, O::Bars, NA, "", "bars hang overhead; running passes beneath them"),
     c(M::Run, O::Rope, NA, "", "a rope hangs overhead; running passes beneath it"),
-    c(M::Run, O::Trampoline, Planned, "", "the bed is not ground: running onto it starts a low bounce"),
-    c(M::Run, O::Cannonball, Planned, "", "a ball that hits the body knocks it back into a stumble"),
+    c(M::Run, O::Trampoline, Done, "", "the bed is not ground: running onto it starts a low bounce at bounce_min_speed"),
+    c(M::Run, O::Cannonball, Done, "", "a ball that hits the body knocks it back at knockback_speed into a stumble; each ball hits once"),
 // ANCHOR_END: table_run
     // Jump
     c(M::Jump, O::Ground, Done, "W/↑/Space", "on press: vy = jump_speed; a press up to jump_buffer_ticks before landing counts"),
     c(M::Jump, O::Gap, Done, "W/↑/Space", "clears about run_speed × 2·jump_speed/g (≈6 m) at full speed"),
     c(M::Jump, O::Wall, Done, "W/↑/Space", "clears a wall whose top is below the apex (≈0.9 m) or lands on it"),
     c(M::Jump, O::LowBeam, Done, "W/↑/Space", "the head hits the underside; vertical speed drops to zero"),
-    c(M::Jump, O::WarpedWall, Planned, "W/↑/Space", "a jump at the base starts the wall run"),
-    c(M::Jump, O::Bars, Planned, "W then Q/E", "jump to bring a hand within arm_reach of the first bar"),
-    c(M::Jump, O::Rope, Planned, "W then hold E", "jump to bring a hand within arm_reach of the rope"),
-    c(M::Jump, O::Trampoline, Planned, "W/↑/Space", "the bed returns its restitution × impact speed; a jump pressed on contact adds jump_speed"),
-    c(M::Jump, O::Cannonball, Planned, "W/↑/Space", "jump over a ball fired low enough that its top is below the apex"),
+    c(M::Jump, O::WarpedWall, Done, "W/↑/Space", "a jump just before the base adds its upward speed: rise = ((wall_run_factor·vx)² + vy²)/2g"),
+    c(M::Jump, O::Bars, Done, "W, then Q or E", "jump to bring a hand within arm_reach of a bar, and press Q or E to hang from it"),
+    c(M::Jump, O::Rope, Done, "W, then Q or E", "jump to bring a hand within arm_reach of the rope; the run's speed starts the swing"),
+    c(M::Jump, O::Trampoline, Done, "W/↑/Space", "the bed returns restitution × impact speed; a jump pressed on contact adds jump_speed (at most bounce_max_speed)"),
+    c(M::Jump, O::Cannonball, Done, "W/↑/Space", "jump over a ball fired low enough that its top is below the apex"),
     // Slide
     c(M::Slide, O::Ground, Done, "S/↓ while running", "needs speed ≥ slide_min_speed; body slide_height tall for slide_ticks"),
     c(M::Slide, O::Gap, Done, "", "sliding off an edge starts a fall"),
     c(M::Slide, O::Wall, Done, "", "a wall stops the slide"),
     c(M::Slide, O::LowBeam, Done, "S/↓", "passes beams higher than slide_height; crawls on if the slide ends beneath one"),
-    c(M::Slide, O::WarpedWall, Planned, "", "behaves like a wall: the slide stops at the base"),
+    c(M::Slide, O::WarpedWall, Done, "", "behaves like a wall: the slide stops at the base"),
     c(M::Slide, O::Bars, NA, "", "bars are overhead"),
     c(M::Slide, O::Rope, NA, "", "a rope is overhead"),
     c(M::Slide, O::Trampoline, NA, "", "the bed gives under the body; there is nothing firm to slide on"),
-    c(M::Slide, O::Cannonball, Planned, "S/↓ while running", "slide under a ball fired above slide_height"),
+    c(M::Slide, O::Cannonball, Done, "S/↓ while running", "slide under a ball fired above slide_height"),
     // Brace
     c(M::Brace, O::Ground, Done, "hold S/↓ in the air", "landing faster than hard_landing_speed without a brace is a stumble"),
     c(M::Brace, O::Gap, NA, "", "nothing to land on"),
     c(M::Brace, O::Wall, Done, "hold S/↓ in the air", "dropping from a wall top: same rule as ground"),
     c(M::Brace, O::LowBeam, NA, "", "a beam is not a landing surface"),
-    c(M::Brace, O::WarpedWall, Planned, "hold S/↓ in the air", "dropping off the back platform"),
-    c(M::Brace, O::Bars, Planned, "hold S/↓ after letting go", "dropping from the bars"),
-    c(M::Brace, O::Rope, Planned, "hold S/↓ after letting go", "dropping from the rope"),
-    c(M::Brace, O::Trampoline, Planned, "hold S/↓ in the air", "bracing on landing absorbs the bounce: you stop on the bed"),
+    c(M::Brace, O::WarpedWall, Done, "hold S/↓ in the air", "dropping off the back platform: same rule as ground"),
+    c(M::Brace, O::Bars, Done, "hold S/↓ after letting go", "dropping from the bars: same rule as ground"),
+    c(M::Brace, O::Rope, Done, "hold S/↓ after letting go", "dropping from the rope: same rule as ground"),
+    c(M::Brace, O::Trampoline, Done, "hold S/↓", "holding DOWN on contact absorbs the bounce: you stand on the bed"),
     c(M::Brace, O::Cannonball, NA, "", "a ball is not a landing surface"),
     // LedgeGrab
     c(M::LedgeGrab, O::Ground, NA, "", "flat ground has no edge to hang from"),
-    c(M::LedgeGrab, O::Gap, Planned, "E", "catch the far edge when a hand is within arm_reach of it, then pull up"),
-    c(M::LedgeGrab, O::Wall, Planned, "E", "catch the top of a wall too high to jump, then pull up"),
+    c(M::LedgeGrab, O::Gap, Done, "Q or E, held", "falling short against the far edge, catch it once a hand is within arm_reach; hold to pull up"),
+    c(M::LedgeGrab, O::Wall, Done, "Q or E, held", "touching a wall too high to jump, catch its top within arm_reach; hold to pull up"),
     c(M::LedgeGrab, O::LowBeam, NA, "", "a beam is crossed underneath, not climbed"),
-    c(M::LedgeGrab, O::WarpedWall, Planned, "E", "catch the lip at the top of the wall run"),
+    c(M::LedgeGrab, O::WarpedWall, Done, "Q or E, held", "catch the lip at the top of the wall run; hold to pull up"),
     c(M::LedgeGrab, O::Bars, NA, "", "bars are caught with Swing"),
     c(M::LedgeGrab, O::Rope, NA, "", "a rope is caught with Swing"),
     c(M::LedgeGrab, O::Trampoline, NA, "", "a bed has no edge to hang from"),
@@ -168,8 +168,8 @@ pub const TABLE: &[Cell] = &[
     c(M::Swing, O::Wall, NA, "", "walls are climbed with LedgeGrab"),
     c(M::Swing, O::LowBeam, NA, "", "too low to hang from"),
     c(M::Swing, O::WarpedWall, NA, "", "walls are climbed with LedgeGrab"),
-    c(M::Swing, O::Bars, Planned, "Q/E alternately", "monkey bars: each grab needs the next bar within arm_reach of the free hand"),
-    c(M::Swing, O::Rope, Planned, "hold E; A/D pump", "pendulum θ'' = −(g/L)·sin θ; letting go of E drops you"),
+    c(M::Swing, O::Bars, Done, "Q/E alternately; A/D pump", "monkey bars: the free hand reaches the next bar only from a swing, d ≤ 2·arm_reach·sin θ"),
+    c(M::Swing, O::Rope, Done, "Q or E, held; A/D pump", "pendulum θ'' = −(g/L)·sin θ; letting go drops you"),
     c(M::Swing, O::Trampoline, NA, "", "nothing to hang from"),
     c(M::Swing, O::Cannonball, NA, "", "nothing to hang from"),
     // Release
@@ -178,8 +178,8 @@ pub const TABLE: &[Cell] = &[
     c(M::Release, O::Wall, NA, "", "no swing to release"),
     c(M::Release, O::LowBeam, NA, "", "no swing to release"),
     c(M::Release, O::WarpedWall, NA, "", "no swing to release"),
-    c(M::Release, O::Bars, Planned, "let go of Q/E", "lache: fly on with the swing's tangential velocity to the next bar"),
-    c(M::Release, O::Rope, Planned, "let go of E", "fly off with the rope's tangential velocity"),
+    c(M::Release, O::Bars, Done, "let go of Q/E", "lache: fly on with the swing's tangential velocity and grab the next bar within reach"),
+    c(M::Release, O::Rope, Done, "let go of Q/E", "fly off with the rope's tangential velocity"),
     c(M::Release, O::Trampoline, NA, "", "no swing to release"),
     c(M::Release, O::Cannonball, NA, "", "no swing to release"),
 ];

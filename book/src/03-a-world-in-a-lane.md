@@ -67,15 +67,17 @@ front. Here is the full struct from `crates/cc-sim/src/params.rs`:
 {{#include ../../crates/cc-sim/src/params.rs:params_struct}}
 ```
 
-Three design choices are visible in it.
+The last eleven fields, from `grab_buffer_ticks` on, came with Step 3's obstacles;
+Chapters 10 to 12 introduce them. Three design choices are visible in the struct.
 
 **Every ability is a number.** How high a jump goes, how far a hand reaches, how hard
 a landing may be before the knees give: all of these are fields. Nothing about the
 character's ability lives in an animation, a mesh or a collider shape. The original
 game learned this the hard way. Its simulator let a hand grab a ledge 2.4 m from the
 hips while a real arm reaches about 1 m, and the animation had to cheat by blending.
-Here `arm_reach` is 1.0 m, and when the ledge grab arrives in Step 3, the animation
-will have to follow the referee, not the other way around.
+Here `arm_reach` is 1.0 m. The ledge grab of Step 3 measures reach with exactly that
+number (Chapter 10), and the animation of Step 8 will have to follow the referee, not
+the other way around.
 
 **Durations are counted in ticks where the rule is about ticks.** `coyote_ticks`,
 `jump_buffer_ticks`, `slide_ticks` and `stumble_ticks` are integers. They are
@@ -91,8 +93,8 @@ the Earth preset:
 {{#include ../../crates/cc-sim/src/params.rs:earth}}
 ```
 
-Two derived quantities are computed from the continuous formulas, and are used by the
-tests and by `cc-cli params`:
+Derived quantities are computed from the continuous formulas, and are used by the
+tests and by `cc-cli params` (the third, `overhead_reach`, was added in Step 3):
 
 ```rust
 {{#include ../../crates/cc-sim/src/params.rs:derived}}
@@ -122,8 +124,9 @@ jump speed, this test fails and asks them to justify it:
 
 ## Pieces: what a course is made of
 
-A course is a list of pieces. Step 1 has three kinds, defined in
-`crates/cc-sim/src/course.rs`:
+A course is a list of pieces. Step 1 had three kinds, defined in
+`crates/cc-sim/src/course.rs`. Step 3 added the five at the end of the enum, which
+Chapters 10 to 12 describe:
 
 ```rust
 {{#include ../../crates/cc-sim/src/course.rs:piece}}
@@ -132,9 +135,10 @@ A course is a list of pieces. Step 1 has three kinds, defined in
 `Ground` and `Wall` are the same shape to the referee: a solid that reaches from its
 `top` all the way down. A `Wall` is a separate variant only so that the people and
 programs who reason about courses can tell them apart: the editor (Chapter 16) draws
-them differently, the primitives table has a `Wall` column with its own rules, and
-Step 3 will let a ledge grab catch the top of a wall but not the edge of a long
-stretch of ground. `kind()` maps each variant to its column of the primitives table.
+them differently, and the primitives table has a `Wall` column with its own rules.
+(Step 3 found no rule that needed the difference: a ledge grab catches the top corner
+of a wall and the edge of ground at a gap alike, Chapter 10.) `kind()` maps each
+variant to its column of the primitives table.
 
 A `LowBeam` is the only piece with an underside: a solid box from `bottom` to `bottom
 + thickness`. Standing bodies hit it; sliding bodies (0.8 m tall) pass under it if
@@ -262,6 +266,10 @@ The checks, in order:
 6. **The spawn stands on a surface.** A spawn in mid-air would start the run with a
    fall, which is legal physics but almost certainly a typo.
 
+Step 3 moved the per-piece parts of checks 1 and 3 into `Piece::check`, with a rule
+for each new kind of piece (Chapter 10), and added one check before the fifth: a course
+may have at most 65,535 bars and ropes, the most a hold index can count.
+
 A course may override any field of `Params`, so the parameters are checked too:
 
 ```rust
@@ -269,7 +277,9 @@ A course may override any field of `Params`, so the parameters are checked too:
 ```
 
 Lengths, speeds and gravity must be positive, the rest zero or more, the slide no
-taller than the body, and every duration at least one tick. These are not limits on
+taller than the body, and every duration at least one tick. Step 3 added two rules for
+its own fields: a swing must stay below a quarter turn, and the slowest bounce can't be
+faster than the fastest. These are not limits on
 how hard a course may be. A course with lower gravity or a slower runner is still a
 course. They rule out numbers that break the rules themselves: a stumble of zero ticks
 used to underflow its counter and stop the referee with a panic, and a jump buffer of
@@ -288,7 +298,7 @@ error: the body at the spawn point overlaps a piece
 And here are two parse errors, a misspelled piece kind and a misspelled field:
 
 ```text
-error: cannot parse course: 7:9-7:15: Unexpected variant named `Gruond` in enum `Piece`, expected one of `Ground`, `Wall`, or `LowBeam` instead
+error: cannot parse course: 7:9-7:15: Unexpected variant named `Gruond` in enum `Piece`, expected one of `Ground`, `Wall`, `LowBeam`, `WarpedWall`, `Bars`, `Rope`, `Trampoline`, or `Cannon` instead
 error: cannot parse course: 7:43: Unexpected missing field named `top` in `Ground`
 ```
 
@@ -314,6 +324,10 @@ boxes, sorted, with the constants it needs at hand. That is `Track`:
 {{#include ../../crates/cc-sim/src/course.rs:track_struct}}
 ```
 
+In Step 1 `solids` was a `Vec<Aabb>` and the last three lists didn't exist. Step 3 gave
+each solid a surface and added the ledges, holds and cannons (Chapter 10); what this
+chapter says about the boxes holds for both versions.
+
 ![A course travels from a RON file through parsing and validation to the compiled Track that step() reads 120 times a second.](../images/ch03-course-to-track.svg)
 
 The compilation is one pass over the pieces:
@@ -322,7 +336,8 @@ The compilation is one pass over the pieces:
 {{#include ../../crates/cc-sim/src/course.rs:track_new}}
 ```
 
-Ground and walls become boxes that reach one meter below the kill plane. Making them
+Ground and walls (and, since Step 3, warped walls and trampolines) become boxes that
+reach one meter below the kill plane; bars, ropes and cannons are not solid. Making them
 deep, instead of thin slabs, matters for collisions: a body that comes in fast from the
 side hits a full-height face, so there is no thin edge to slip past, and a body below
 the top of a piece is always inside a solid, never under it.
@@ -348,7 +363,8 @@ Why compile at all? Three reasons:
   once and stores it, so `replay` (Chapter 5) can reject a tape recorded on another
   course without rehashing the course every time.
 
-`Aabb` is a plain box, and `EPS` is the contact tolerance:
+`Aabb` is a plain box (the track's solids were `Aabb`s until Step 3; the view still
+uses the type), and `EPS` is the contact tolerance:
 
 ```rust
 {{#include ../../crates/cc-sim/src/course.rs:aabb_eps}}
@@ -363,7 +379,9 @@ Why compile at all? Three reasons:
 {{#include ../../crates/cc-sim/src/course.rs:overlaps}}
 ```
 
-The body's box is shrunk by `EPS` on every side before testing. Without that, a body
+Since Step 3 the test itself lives in `Track::free`, which asks the same question of
+any box; the new rules use it to check, for example, that there is room to pull up onto
+a ledge. The box is shrunk by `EPS` on every side before testing. Without that, a body
 standing exactly on the ground (`y == top`) would overlap the ground box along a line of
 zero thickness and count as "inside" it, and a body pressed flush against a wall after
 a collision would count as overlapping the wall. With the shrink, touching is not
@@ -404,15 +422,15 @@ It uses `StableHasher`, the FNV-1a hasher described in Chapter 5, so the same co
 gives the same fingerprint on every platform and with every Rust version. Floats are
 hashed by their bit patterns, so moving the finish by one centimeter changes the
 fingerprint, and so does changing gravity in `params`. Each piece is prefixed with a
-tag byte (0, 1, 2) so that a wall and a ground with the same numbers hash differently,
-and the number of pieces is hashed first so that lists of different lengths can't
-collide by concatenation.
+tag byte (0 to 7, one per kind) so that a wall and a ground with the same numbers hash
+differently, and the number of pieces is hashed first so that lists of different
+lengths can't collide by concatenation.
 
 **The name is left out.** Renaming "Training" to "Warm-up" changes nothing about how a
 run unfolds, so it shouldn't invalidate the tapes recorded on it, the ghosts racing
 on it or the leaderboard attached to it. Everything that *does* affect a run is in:
-the seed (cannonballs in Step 3 will depend on it), spawn, finish, kill plane, every
-body parameter and every piece. The test says exactly this:
+the seed (the cannonballs of Step 3 depend on it, Chapter 12), spawn, finish, kill
+plane, every body parameter and every piece. The test says exactly this:
 
 ```rust
 {{#include ../../crates/cc-sim/src/course.rs:fingerprint_test}}
@@ -424,7 +442,7 @@ disagree. Here the training course's golden tape is replayed on the flat course
 tape out of a golden file):
 
 ```text
-error: tape was recorded on course 1453dfb0c647c3a9, not b0315c5d62b3c170
+error: tape was recorded on course c8b53158f0d63f35, not 0de57e6590864f56
 ```
 
 > [!NOTE]
@@ -485,7 +503,8 @@ is `Track`, and everything that asks `Track` its two questions will follow.
   tick of `DT = 1/120` s.
 - `Params` holds every ability as a number, with Earth defaults and a plausibility
   test. Reach is a parameter, never a mesh.
-- Courses are RON files of `Ground`, `Wall` and `LowBeam` pieces; gaps are absences.
+- Courses are RON files of `Ground`, `Wall` and `LowBeam` pieces (Step 3 adds five
+  more kinds); gaps are absences.
 - `Course::parse_with` takes any deserializer, and validation rejects non-finite
   numbers, empty pieces, misplaced finishes, and spawns that float or overlap.
 - `Track` compiles a course into sorted solid boxes once, and answers the two

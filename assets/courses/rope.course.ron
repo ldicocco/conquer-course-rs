@@ -1,0 +1,13 @@
+// Step 3: a rope over a pit. Jump to the rope and press E; the run starts the swing.
+// Keep E held, pump with D, and let go on the way up to fly to the far side. The far
+// side is 9.5 m from the edge: too far to jump.
+(
+    name: "Rope",
+    spawn: (1.0, 0.0),
+    finish_x: 50.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 20.0, top: 0.0),
+        Rope(x: 23.0, top: 7.5, length: 4.5),
+        Ground(x0: 29.5, x1: 60.0, top: 0.0),
+    ],
+)

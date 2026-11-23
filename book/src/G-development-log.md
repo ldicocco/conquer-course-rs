@@ -4,7 +4,7 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–2, the start of this book and the review that followed.
+> Steps 0–3, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -201,3 +201,90 @@ byte, and the output of `cc-cli params`, `table` and `run --trace` is identical.
   plus a lookup that returned `Option`, `spawn_box` takes an `Aabb` instead of
   needing `#[allow(clippy::too_many_arguments)]`, and `cc-cli params` builds its rows
   with a macro that takes each field's name from its identifier.
+
+## 2026-11-23 · Step 3: obstacles
+
+All 21 planned cells of the primitives table built and tested: 35 implemented, 0
+planned, 28 not applicable. Chapters 10–12 tell the story; the record:
+
+- **Structure first.** Five pieces (`WarpedWall`, `Bars`, `Rope`, `Trampoline`,
+  `Cannon`), each validated by `Piece::check`; typed solids (`Surface`: firm, warped,
+  bed); ledges, holds and cannons computed once in `Track::new`; eleven `Params`
+  fields; three modes (`WallRun`, `Hanging`, `Ledge`) whose data lives in the
+  variants; a per-hand `grab_buffer` in `SimState`. `SimState` grew from 32 to 48
+  bytes, `Mode` from 4 to 16. `libm` added to `cc-sim` for `sinf`, `cosf`, `atan2f`.
+- **`step` split** into a free path (`fly`, Step 1's five phases moved verbatim) and an
+  attached path (`hang`, `climb`), followed by grabs, hits, the kill plane and the
+  finish.
+- **Old runs unchanged, proved by traces.** The previous commit was built in a
+  temporary worktree, and the three golden tapes were traced on every tick with the old
+  and the new binary (the new run with each tape's fingerprint patched): 541, 1,193 and
+  1,408 lines, no difference. Only then were the golden files rewritten: new
+  fingerprints (the `Params` fields) and new final hashes (`grab_buffer`), with the same
+  `changes` lists. The autopilot, extended below, still makes the same decisions on
+  those courses.
+- **Warped wall:** rise $((k v_x)^2 + v_y^2)/2g$ with $k = 0.8$; 1.622 m measured at
+  7 m/s against 1.598 m by the formula. A minimum speed of 3 m/s, so a body falling down
+  the face while holding RIGHT isn't turned upward a little every tick. The HUD shows
+  the speed a lip needs; its first wording ("lip needs out of reach running, 5.5 m/s
+  with a jump") was read on a screenshot and rewritten.
+- **Ledges:** one rule for walls, gap edges and warped walls (facing and touching the
+  face, corner above the shoulder and within `arm_reach`, room to pull up). "Above the
+  shoulder" keeps the training course's 0.7 m wall a jump.
+- **Swing tuning,** measured by a probe (amplitude every 2 s over 14 s, farthest
+  release): pump 2.5 with linear damping 0.1 hit the 80° stop in 8 s and threw a rope
+  rider 13 m; pump 1.6 with damping 0.3 took 14 s to reach 0.9 rad. An energy balance
+  showed that linear damping can't both cap a swing and let it build quickly; quadratic
+  drag can, with a cap $\sqrt{3a/(4cg)}$ independent of length. Shipped: pump 2.0,
+  drag 0.2 (0.87 rad by the formula, about 1.0 measured).
+- **Reach from a swing.** The free hand reaches the next bar when $d \le 2r\sin\theta$,
+  a consequence of "reach from the shoulder" that nobody coded; the probe found the
+  first reach at 0.414 rad for $d = 0.8$, and the monkey-bar test checks the formula on
+  573 ticks.
+- **Grab and release placement, three versions.** Keeping the shoulder fixed on a grab
+  turned a body that caught a bar beside its shoulder nearly horizontal (−1.51 rad, feet
+  moved 2.2 m in a tick). Measuring the angle to the feet fixed that and exposed the
+  release, which stood the body up on its feet and moved the shoulder 1.2 m forward at
+  the top of a swing. Both now keep the center of mass continuous (0.9 m above the
+  feet upright, `overhead_reach − swing_length`). Both bugs were found by the lache
+  test.
+- **A grip holds at most a swing to `max_swing_angle`**: added when the bars course
+  showed that a catch at 7 m/s made a swing big enough to skip the second lache bar.
+- **Test bugs, not referee bugs:** `run_until` checks before stepping (two tests ended
+  at once); its `done` became `FnMut`; two rope tests needed more than its 10-second
+  limit; a release test compared a release with D held against a pump without; the
+  lache test let releases fly off the start of the ground, and classified them by the
+  angular speed before the tick.
+- **Autopilot:** `base_input` takes the track and holds on, takes holds ahead, switches
+  hands on monkey bars and catches a lip at the top of a wall run; it doesn't brace
+  above a bed. Decisions are a `Choice` enum (JUMP, DOWN, a grab, let go). A rollout
+  fails on a hit too, and catching a hold ahead counts as success, so a lache is two
+  one-decision steps.
+- **The last-moment bug.** The autopilot waits while a decision still works one tick
+  later, judged from the state after one base step; when that step was the hit, the
+  rollout from the already-hit state looked fine and the autopilot waited through it.
+  Found on the cannons course by printing every candidate; fixed by refusing to wait
+  when the waited-for tick is `BLOCKED` or `HIT`. Same decisions on the old courses.
+- **Courses** (each with a golden tape): `warped` (12.725 s), `bars` (12.850 s, six
+  versions: landing too far, look-ahead spanning two obstacles, a jump that skipped the
+  lache, bars out of reach, a swing that skipped the second bar, final), `rope`
+  (8.633 s), `bounce` (6.633 s), `cannons` (11.000 s, four versions; a ball every
+  1.25 s meant 24 hits, two balls per look-ahead).
+- **Cannonballs** are a formula of the tick and the seed: SplitMix64 as a counter-based
+  generator gives ball $k$'s firing tick directly; a hit counts on the first tick of
+  contact, judged against the previous tick recomputed. No state.
+- **The view.** Screenshots showed the 4.3 m warped wall floating 1.3 m above the pit
+  (walls were drawn 3 m deep) and hiding the runner against its face (the camera leads
+  the runner, so it sees the wall's near face at an angle). Walls are now drawn down to
+  the pit floor and only 0.2 m toward the camera. The bars, seen almost end-on, got
+  thicker and orange.
+- **Black screenshots.** Many unattended screenshots came out entirely black (a
+  15,057-byte PNG), in no pattern: the same command failed several times in a row and
+  then succeeded, with no change to the code. The previous commit, built in a worktree
+  to check, rendered its one test shot correctly. Retrying works; the cause (perhaps
+  the new window not being presented while another app's window covers it) was not
+  confirmed, and an always-on-top window for `--screenshot` was drafted and dropped
+  rather than shipped unverified.
+- **Numbers:** 36 cell tests (35 cells and the completeness check), 20 unit tests in
+  `cc-sim`, eight golden courses replayed through Bevy at three frame rates;
+  `cc-cli bench training` 58.6 M steps/s, `bench bars` 58.0 M steps/s.

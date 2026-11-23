@@ -32,6 +32,17 @@ lessons may change it (Chapter 2 explains why reach belongs here and not to a me
 | `hard_landing_speed` | 6.5 | m/s |
 | `stumble_ticks` | 48 | ticks |
 | `stumble_speed_factor` | 0.4 |  |
+| `grab_buffer_ticks` | 15 | ticks |
+| `climb_speed` | 2 | m/s |
+| `wall_run_factor` | 0.8 |  |
+| `wall_run_min_speed` | 3 | m/s |
+| `swing_length` | 1.5 | m |
+| `pump_accel` | 2 | m/s² |
+| `swing_drag` | 0.2 | 1/rad |
+| `max_swing_angle` | 1.4 | rad |
+| `bounce_min_speed` | 2 | m/s |
+| `bounce_max_speed` | 9 | m/s |
+| `knockback_speed` | 3 | m/s |
 
 | Derived quantity | Value | Unit |
 |---|---|---|
@@ -44,6 +55,12 @@ lessons may change it (Chapter 2 explains why reach belongs here and not to a me
 | slide duration | 0.60 | s |
 | coyote time | 67 | ms |
 | jump buffer | 67 | ms |
+| grab buffer | 125 | ms |
+| wall run rise at run_speed, (k·v)²/2g | 1.60 | m |
+| warped-wall lip in reach, running | 4.00 | m |
+| warped-wall lip in reach, with a jump | 4.90 | m |
+| bar swing period (small), 2π√(L/g) | 2.46 | s |
+| swing amplitude pumping sustains | 0.87 | rad |
 
 Derived quantities use the continuous formulas. The simulator's stepped values differ
 slightly, for reasons Chapter 5 explains. For example, the measured range of a running
@@ -102,6 +119,33 @@ pub struct Params {
     pub stumble_ticks: u16,
     /// Horizontal speed kept after a hard landing, as a fraction.
     pub stumble_speed_factor: f32,
+
+    /// A press of Q or E grabs if a hold comes within reach less than this many ticks
+    /// later, like the jump buffer. Keeping the key held keeps the grip.
+    pub grab_buffer_ticks: u8,
+    /// Speed of the pull-up from a ledge, m/s.
+    pub climb_speed: f32,
+    /// Fraction of the horizontal speed turned upward at the base of a warped wall.
+    pub wall_run_factor: f32,
+    /// Slower than this (m/s), a warped wall is just a wall.
+    pub wall_run_min_speed: f32,
+    /// Distance from the hands to the body's center of mass while hanging, m: the
+    /// length of the pendulum on a bar (on a rope, the grip is added).
+    pub swing_length: f32,
+    /// Tangential acceleration from pumping (A/D) while hanging, m/s². It only acts
+    /// when the body already moves the way you push.
+    pub pump_accel: f32,
+    /// Air drag on a swing: an angular deceleration of swing_drag × ω², 1/rad. It
+    /// caps the swing that pumping can build at about √(0.75·pump_accel / (drag·g)).
+    pub swing_drag: f32,
+    /// Largest swing angle from straight down, radians.
+    pub max_swing_angle: f32,
+    /// Slowest bounce off a trampoline bed, m/s: walking onto it still bounces.
+    pub bounce_min_speed: f32,
+    /// Fastest bounce off a trampoline bed, m/s.
+    pub bounce_max_speed: f32,
+    /// Horizontal speed a cannonball gives the body, m/s (toward the start).
+    pub knockback_speed: f32,
 }
 ```
 
@@ -120,7 +164,7 @@ fn body_numbers_are_plausible() {
         p.jump_apex()
     );
     // Hands overhead reach about 2.4 m standing, like a 1.7 m teenager.
-    let overhead = p.shoulder_height + p.arm_reach;
+    let overhead = p.overhead_reach();
     assert!((2.2..=2.5).contains(&overhead), "overhead reach {overhead}");
     // Dropping off a wall top of about 2 m is fine; higher needs a brace.
     assert!((1.8..=2.5).contains(&p.safe_drop_height()));

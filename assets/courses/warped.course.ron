@@ -1,0 +1,14 @@
+// Step 3: walls and ledges. A 4.3 m warped wall: the run alone brings the hands to
+// about 4.0 m, so jump at the base and grab the lip (E). Then a 4.3 m drop (brace),
+// and a 2.2 m wall to pull up from standing.
+(
+    name: "Warped Wall",
+    spawn: (1.0, 0.0),
+    finish_x: 62.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 30.0, top: 0.0),
+        WarpedWall(x0: 30.0, x1: 33.0, top: 4.3),
+        Ground(x0: 33.0, x1: 70.0, top: 0.0),
+        Wall(x0: 48.0, x1: 50.0, top: 2.2),
+    ],
+)

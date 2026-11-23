@@ -3,10 +3,10 @@
     expected: (
         outcome: Finished,
         ticks: 539,
-        final_hash: 11506968412957661171,
+        final_hash: 10378209150046540275,
     ),
     tape: (
-        course: 12696030380691800432,
+        course: 1001345466841321302,
         changes: [(0, 2)],
     ),
 )

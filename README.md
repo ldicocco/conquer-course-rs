@@ -23,8 +23,9 @@ the project works and how it was developed; it grows with every step.
 | 0 | Moves × obstacles table | done: `cc-sim/src/primitives.rs`, `cc-cli table` |
 | 1 | Headless simulator | done: run, jump (coyote time, jump buffer), slide, crawl, brace and stumble; gaps, walls, low beams; tapes; golden tests |
 | 2 | Bevy shell | done: `cc-game` plays courses at 120 Hz from the keyboard or a tape; interpolated 3D view, follow camera, debug view with predicted paths, HUD |
-| 3 | Obstacles: warped wall, monkey bars, rope, lache, trampoline, cannonballs | next |
-| 4–10 | Ghosts and sharing, solver, editor, labs, animation, server | planned |
+| 3 | Obstacles | done: warped wall, ledges (walls, gap edges), monkey bars, rope, lache, trampoline, cannonballs; all 35 meaningful cells of the table implemented and tested; 8 courses with golden tapes |
+| 4 | Runs, ghosts and sharing | next |
+| 5–10 | Solver, editor, labs, animation, server | planned |
 
 ## Layout
 
@@ -37,11 +38,12 @@ book/                 the book: src/ (Markdown), generated chapters and PDF
 tools/                build_book.py (the book), anchor.py (code anchors for it)
 assets/courses/       courses in RON
 crates/
-  cc-sim/             the simulator: pure Rust, depends only on serde
+  cc-sim/             the simulator: pure Rust, depends only on serde and libm
     src/primitives.rs   Step 0: the moves × obstacles table
     src/params.rs       the body's numbers (reach, speeds, jump)
     src/course.rs       Course (what you write) and Track (what is stepped)
     src/sim.rs          SimState and step(): one tick of 1/120 s
+    src/cannon.rs       cannonballs as a formula of the tick and the seed (SplitMix64)
     src/tape.rs         input tapes, replay, golden files
     src/hash.rs         stable FNV-1a hash of states and courses
     tests/cells.rs      one test per implemented cell of the primitives table

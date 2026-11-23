@@ -7,7 +7,9 @@ ahead, the tests call it in loops, and the server will call it to replay submitt
 runs. None of them can tell the others apart, which is the point.
 
 This chapter reads that function, `step` in `crates/cc-sim/src/sim.rs`, from top to
-bottom. It is about two hundred lines. They hold the whole of Step 1's game:
+bottom as Step 1 wrote it: about two hundred lines. (Step 3 moved its five phases,
+unchanged, into a private function `fly` and added a path for bodies that hang from
+their hands; Chapter 10 shows the split.) They hold the whole of Step 1's game:
 running, jumping with the two forgiveness rules every platform game needs, sliding
 under beams, crawling when a slide ends in the wrong place, and landing well or badly.
 On the way you will see why the order inside a tick is fixed and written down, why
@@ -48,16 +50,21 @@ pub struct SimState {
     pub coyote: u8,
     /// Ticks left in which a pressed jump is still waiting to happen.
     pub jump_buffer: u8,
+    /// Ticks left in which a press of Q (left) or E (right) can still grab, indexed by
+    /// [`Hand::index`].
+    pub grab_buffer: [u8; 2],
     /// DOWN was held in the air during the last tick.
     pub bracing: bool,
     pub events: Events,
 }
 ```
 
-Twelve fields, 32 bytes (`std::mem::size_of::<SimState>()`), no heap allocation. That
-size is a design constraint, not an accident: the autopilot in Chapter 6 clones this
-struct for every candidate it considers, and the solver of Step 5 will clone it at every
-branch of its search. A state that owned a `Vec` would make every clone an allocation.
+In Step 1 it had twelve fields and took 32 bytes (`std::mem::size_of::<SimState>()`),
+with no heap allocation. Step 3 added `grab_buffer` and larger modes, for 48 bytes
+(Chapter 10). That size is a design constraint, not an accident: the autopilot in
+Chapter 6 clones this struct for every candidate it considers, and the solver of Step 5
+will clone it at every branch of its search. A state that owned a `Vec` would make every
+clone an allocation.
 
 The fields fall into four groups:
 
@@ -66,7 +73,8 @@ The fields fall into four groups:
 - **Mode**: the discrete state of the body, below.
 - **Memory of the input**: `prev_input`, the buttons held during the previous tick,
   from which presses are derived; and three small timers and flags that implement the
-  forgiveness rules (`coyote`, `jump_buffer`) and the landing rule (`bracing`).
+  forgiveness rules (`coyote`, `jump_buffer`) and the landing rule (`bracing`). Step 3
+  added a fourth, `grab_buffer`, the jump buffer's twin for the hands.
 - **Output**: `tick`, the number of ticks stepped so far, and `events`, what happened
   during the last tick.
 
@@ -85,6 +93,7 @@ pub fn spawn(track: &Track) -> SimState {
         prev_input: Input::NONE,
         coyote: track.params.coyote_ticks,
         jump_buffer: 0,
+        grab_buffer: [0, 0],
         bracing: false,
         events: Events::default(),
     }
@@ -100,7 +109,7 @@ the lip of an edge gets the same grace as any other run-off.
 The body is always in exactly one mode:
 
 ```rust
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Mode {
     /// On the ground, standing or running.
     Running,
@@ -108,7 +117,7 @@ pub enum Mode {
     Sliding {
         ticks_left: u16,
     },
-    /// After a hard landing: slowed, no control.
+    /// After a hard landing or a cannonball: slowed, no control.
     Stumbling {
         ticks_left: u16,
     },
@@ -116,13 +125,38 @@ pub enum Mode {
     Fallen,
     /// Crossed the finish line. Final.
     Finished,
+    /// Running up a warped wall: no control; gravity slows the climb.
+    WallRun,
+    /// Hanging by one hand from a bar or a rope: a pendulum about the hold.
+    Hanging {
+        /// Index into [`Track::holds`].
+        hold: u16,
+        hand: Hand,
+        /// Distance from the hold's anchor to the hands, m (0 on a bar).
+        grip: f32,
+        /// Angle of the body from straight down, radians; positive with the feet
+        /// toward +x.
+        angle: f32,
+        /// Angular speed, rad/s.
+        omega: f32,
+    },
+    /// Hanging from the ledge at (`x`, `top`) and pulling up onto it. `face` is the
+    /// direction of the climb, as in [`Ledge`].
+    Ledge {
+        hand: Hand,
+        x: f32,
+        top: f32,
+        face: i8,
+    },
 }
 ```
 
-Two modes carry a counter, which makes the state machine's timing part of the mode
-itself: you can't be sliding without knowing for how much longer. Two modes are final.
-Once a run has fallen or finished, `step` returns immediately, and nothing about the
-state changes again. Two helpers name the groupings the rest of the code needs:
+The last three, `WallRun`, `Hanging` and `Ledge`, came with Step 3 (Chapters 10 and
+11); this chapter is about the first six. Two modes carry a counter, which makes the
+state machine's timing part of the mode itself: you can't be sliding without knowing
+for how much longer. Two modes are final. Once a run has fallen or finished, `step`
+returns immediately, and nothing about the state changes again. Helpers name the
+groupings the rest of the code needs (`is_attached` came with Step 3):
 
 ```rust
 pub const fn is_final(self) -> bool {
@@ -134,6 +168,11 @@ pub const fn is_grounded(self) -> bool {
         self,
         Mode::Running | Mode::Sliding { .. } | Mode::Stumbling { .. }
     )
+}
+
+/// Held in place by the hands: the mode, not gravity, moves the body.
+pub const fn is_attached(self) -> bool {
+    matches!(self, Mode::Hanging { .. } | Mode::Ledge { .. })
 }
 ```
 
@@ -173,13 +212,16 @@ pub const FELL: Events = Events(1 << 7);
 pub const FINISHED: Events = Events(1 << 8);
 ```
 
-The simulator never uses its own events to make decisions. They exist for everyone
-downstream: the HUD prints "land, braced" (Chapter 9), the debug view's prediction
-marks the ticks where a landing happens, the autopilot treats `BLOCKED` as failure,
-tests assert on them, and sound and animation will react to them. Because `events` is
-cleared at the start of every step, it describes exactly one tick. A consumer that
-runs less often than the simulator, like a game frame that covers two or three ticks,
-must collect them as they happen; Chapter 7 shows how the game does that.
+Step 3 added six more flags, from `WALL_RUN` to `HIT` (Chapter 10). In Step 1 the
+simulator never used its own events to make decisions, and Step 3 made only one
+exception, inside a single tick: a body that let go of a hold this tick can't grab again
+until the next. Events exist for everyone downstream: the HUD prints "land, braced"
+(Chapter 9), the debug view's prediction marks the ticks where a landing happens, the
+autopilot treats `BLOCKED` (and, since Step 3, `HIT`) as failure, tests assert on them,
+and sound and animation will react to them. Because `events` is cleared at the start of
+every step, it describes exactly one tick. A consumer that runs less often than the
+simulator, like a game frame that covers two or three ticks, must collect them as they
+happen; Chapter 7 shows how the game does that.
 
 ### Input
 
@@ -206,8 +248,8 @@ pub const GRAB_R: Input = Input(1 << 5);
 ```
 
 The game maps keys to buttons (Chapter 7); the simulator never sees a key code. The
-two hand buttons are already defined though Step 1 doesn't use them, so tapes recorded
-today keep their meaning when monkey bars arrive.
+two hand buttons were defined in Step 1, although nothing used them until Step 3, so
+the tapes recorded then kept their meaning when monkey bars arrived.
 
 Three small operations do all the work:
 
@@ -280,7 +322,8 @@ fn edges_and_direction() {
 
 ## The order inside a tick
 
-`step` does five things, always in the same order:
+For a body that isn't holding on with its hands, `step` does five things, always in
+the same order (since Step 3 they are in `fly`, which `step` calls for such a body):
 
 ![Inside one tick: presses are derived from the held mask, then velocity, gravity, horizontal movement, vertical movement and mode changes follow in a fixed order.](../images/ch04-tick.svg)
 
@@ -298,10 +341,12 @@ Here is the head of the function:
 ```rust
 /// Advance the run by one tick (1/120 s) with the buttons held during that tick.
 ///
-/// The order inside a tick is fixed: read the input, update the velocity for the
-/// current mode, apply gravity, move along x and resolve collisions, move along y and
-/// resolve collisions, then change mode (landing, falling off, finishing).
-/// Velocity is updated before position: semi-implicit Euler.
+/// A free body (running, in the air, sliding, stumbling, running up a wall) follows
+/// a fixed order: read the input, update the velocity for the current mode, apply
+/// gravity, move along x and resolve collisions, move along y and resolve collisions,
+/// then change mode (landing, bouncing, falling off). Velocity is updated before
+/// position: semi-implicit Euler. A body held by its hands is moved by its mode
+/// instead. Then, for every body: grabs, cannonballs, the kill plane and the finish.
 pub fn step(track: &Track, s: &mut SimState, input: Input) {
     s.events = Events::default();
     if s.mode.is_final() {
@@ -317,21 +362,29 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
     if pressed.has(Input::JUMP) {
         s.jump_buffer = p.jump_buffer_ticks;
     }
+    for hand in Hand::BOTH {
+        if pressed.has(hand.key()) {
+            s.grab_buffer[hand.index()] = p.grab_buffer_ticks;
+        }
+    }
 ```
 
 Final modes return before anything is touched, including `tick`. A finished run
 stays exactly as it was when it crossed the line, so its hash is stable no matter how
 many more times something calls `step` on it.
 
-`pressed` holds the buttons that went down this tick. `dir` is -1, 0 or +1, and
-`facing` follows it whenever a direction is held. A JUMP press doesn't jump directly:
-it loads the **jump buffer**, which the mode logic consumes. That indirection is what
-makes the buffer rule, below, a one-liner.
+`pressed` holds the buttons that went down this tick. `dir` is -1, 0 or +1, and `facing`
+follows it whenever a direction is held. A JUMP press doesn't jump directly: it loads
+the **jump buffer**, which the mode logic consumes. That indirection is what makes the
+buffer rule, below, a one-liner. The loop over `Hand::BOTH` does the same for Q and E;
+it came with Step 3's grabs (Chapter 10).
 
 ## Phase 1: velocity by mode
 
 The first phase is a `match` on the mode. It is the state machine: each arm decides
-how the velocity changes and which mode comes next.
+how the velocity changes and which mode comes next. Step 3 added the `WallRun` arm,
+the arm for modes that never reach this path, and the `on_bed` condition that keeps a
+slide off a trampoline (Chapters 10 and 12).
 
 ```rust
 // 1. Velocity, by mode.
@@ -346,7 +399,10 @@ match s.mode {
         s.vx = approach(s.vx, target, rate);
         if s.jump_buffer > 0 {
             jump(track, s);
-        } else if pressed.has(Input::DOWN) && s.vx.abs() >= p.slide_min_speed {
+        } else if pressed.has(Input::DOWN)
+            && s.vx.abs() >= p.slide_min_speed
+            && !track.on_bed(s.x, s.y)
+        {
             s.mode = Mode::Sliding {
                 ticks_left: p.slide_ticks,
             };
@@ -388,7 +444,11 @@ match s.mode {
             Mode::Stumbling { ticks_left }
         };
     }
-    Mode::Fallen | Mode::Finished => unreachable!(),
+    // Pressed against the wall; gravity alone slows the climb.
+    Mode::WallRun => s.vx = 0.0,
+    Mode::Hanging { .. } | Mode::Ledge { .. } | Mode::Fallen | Mode::Finished => {
+        unreachable!("not a free body")
+    }
 }
 s.jump_buffer = s.jump_buffer.saturating_sub(1);
 s.bracing = s.mode == Mode::Airborne && input.has(Input::DOWN);
@@ -637,12 +697,18 @@ let height = s.height(track);
 let (bottom, top) = (s.y + EPS, s.y + height - EPS);
 let mut nx = s.x + s.vx * DT;
 let mut blocked = false;
+// The surface of the nearest face that stops a body moving toward +x.
+let mut front = Surface::Firm;
 for b in &track.solids {
     if b.y1 <= bottom || b.y0 >= top {
         continue;
     }
     if s.vx > 0.0 && s.x + half <= b.x0 + EPS && nx + half > b.x0 {
-        nx = nx.min(b.x0 - half);
+        let stop = b.x0 - half;
+        if stop <= nx {
+            front = b.surface;
+        }
+        nx = nx.min(stop);
         blocked = true;
     } else if s.vx < 0.0 && s.x - half >= b.x1 - EPS && nx - half < b.x1 {
         nx = nx.max(b.x1 + half);
@@ -650,13 +716,22 @@ for b in &track.solids {
     }
 }
 if blocked {
-    s.vx = 0.0;
-    s.events |= Events::BLOCKED;
+    let runs_up = front == Surface::Warped
+        && s.vx >= p.wall_run_min_speed
+        && matches!(s.mode, Mode::Running | Mode::Airborne);
+    if runs_up {
+        wall_run(p, s);
+    } else {
+        s.vx = 0.0;
+        s.events |= Events::BLOCKED;
+    }
 }
 s.x = nx;
 ```
 
-Collision is resolved one axis at a time against the track's boxes, x first.
+Collision is resolved one axis at a time against the track's boxes, x first. The
+`front` variable and the `wall_run` branch are Step 3's warped wall (Chapter 10); for
+every other face the code is Step 1's.
 
 The vertical extent used for the horizontal test is the body's box shrunk by `EPS`, the
 0.1 mm tolerance from Chapter 3. A box is relevant only if it overlaps that extent:
@@ -680,8 +755,8 @@ make this robust:
   `vx = 0` and a `BLOCKED` event every tick.
 
 The speed in one tick is at most 7 m/s × 1/120 s ≈ 6 cm, much less than the thinnest
-box, so a body can't tunnel through a wall between two ticks. A future obstacle that
-moves fast, such as a cannonball, will need the same check, or a sweep.
+box, so a body can't tunnel through a wall between two ticks. Cannonballs, the fast
+obstacles of Step 3, are judged separately, after the free path (Chapter 12).
 
 ## Phase 4: moving along y
 
@@ -692,6 +767,8 @@ let impact = -s.vy;
 let mut ny = s.y + s.vy * DT;
 let mut landed = false;
 let mut bumped = false;
+// A trampoline bed under the middle of the feet, and its height.
+let mut bed = None;
 for b in &track.solids {
     if b.x1 <= left || b.x0 >= right {
         continue;
@@ -699,6 +776,11 @@ for b in &track.solids {
     if s.vy <= 0.0 && s.y >= b.y1 - EPS && ny < b.y1 {
         ny = ny.max(b.y1);
         landed = true;
+        if let Surface::Bed { restitution } = b.surface
+            && (b.x0..=b.x1).contains(&s.x)
+        {
+            bed = Some((restitution, b.y1));
+        }
     } else if s.vy > 0.0 && s.y + height <= b.y0 + EPS && ny + height > b.y0 {
         ny = ny.min(b.y0 - height);
         bumped = true;
@@ -711,10 +793,12 @@ if bumped {
 }
 ```
 
-The vertical pass uses the body's *new* x, shrunk by `EPS`. Moving down, a box lands the
-body if its feet were at or above the box's top and would go below it. Moving up, a box
-bumps the head if the head was at or below the box's underside and would go above it.
-Landing is resolved with `max` (the highest top wins), bumping with `min`.
+The `bed` variable is Step 3's: it remembers a trampoline under the middle of the feet
+(Chapter 12). The vertical pass uses the body's *new* x, shrunk by `EPS`. Moving down, a
+box lands the body if its feet were at or above the box's top and would go below it.
+Moving up, a box bumps the head if the head was at or below the box's underside and
+would go above it. Landing is resolved with `max` (the highest top wins), bumping with
+`min`.
 
 `impact` records the downward speed *before* the landing zeroes it. Phase 5 needs it to
 decide whether the landing was hard.
@@ -730,7 +814,12 @@ when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Ex
 
 ```rust
     // 5. Mode changes.
-    if landed {
+    let bed = bed
+        .filter(|&(_, top)| top == ny)
+        .map(|(restitution, _)| restitution);
+    if let Some(restitution) = bed {
+        bounce(p, s, input, impact, restitution);
+    } else if landed {
         s.vy = 0.0;
         if s.mode == Mode::Airborne {
             s.events |= Events::LANDED;
@@ -760,7 +849,31 @@ when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Ex
         }
         s.mode = Mode::Airborne;
     }
+    if s.mode == Mode::WallRun && s.vy <= 0.0 {
+        // The top of the wall run: from here the body falls, unless a hand grabs.
+        s.mode = Mode::Airborne;
+    }
+}
+```
 
+The bounce at the top and the wall-run rule at the bottom are Step 3's (Chapters 10
+and 12). Otherwise, if the body landed this tick:
+
+- From the air, it lands. The landing is **hard** if `impact` exceeds 6.5 m/s, which
+  corresponds to a free fall of about 2.15 m. A hard landing while bracing is fine
+  (`BRACED`); a hard landing without a brace becomes a stumble, and the horizontal
+  speed drops to 40%.
+- In every grounded mode, a landing refreshes the coyote counter if the runner is
+  running.
+
+If it did *not* land and was in a grounded mode, the ground has ended: the mode becomes
+`Airborne`. Only running keeps its coyote ticks; sliding or stumbling off an edge does
+not grant a late jump.
+
+Finally the run can end. In Step 1 this check closed phase 5; since Step 3 it closes
+`step` itself, after grabs and cannonballs, so that it applies to every body:
+
+```rust
     if s.y < track.kill_y {
         s.mode = Mode::Fallen;
         s.events |= Events::FELL;
@@ -774,22 +887,9 @@ when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Ex
 }
 ```
 
-If the body landed this tick:
-
-- From the air, it lands. The landing is **hard** if `impact` exceeds 6.5 m/s, which
-  corresponds to a free fall of about 2.15 m. A hard landing while bracing is fine
-  (`BRACED`); a hard landing without a brace becomes a stumble, and the horizontal
-  speed drops to 40%.
-- In every grounded mode, a landing refreshes the coyote counter if the runner is
-  running.
-
-If it did *not* land and was in a grounded mode, the ground has ended: the mode becomes
-`Airborne`. Only running keeps its coyote ticks; sliding or stumbling off an edge does
-not grant a late jump.
-
-Finally the run can end. Falling below the kill plane is checked first, so a body that
-crosses the finish line while falling into a pit has fallen, not finished. Crossing
-`finish_x` finishes the run, wherever the body is vertically.
+Falling below the kill plane is checked first, so a body that crosses the finish line
+while falling into a pit has fallen, not finished. Crossing `finish_x` finishes the
+run, wherever the body is vertically.
 
 The test for the landing rule runs the same drop twice, once holding DOWN in the air and
 once not:
@@ -843,7 +943,7 @@ and stumbles:
 ```text
   1160    9.667  65.684  -2.500   2.800   0.000  Stumbling { ticks_left: 48 } RIGHT          LANDED|HARD_LANDING
   1491   12.425  80.040  -2.500   7.000   0.000  Finished                 RIGHT          FINISHED
-RunSummary { outcome: Finished, ticks: 1491, final_hash: 137539355825469252 }  (12.425 s, 8 presses)
+RunSummary { outcome: Finished, ticks: 1491, final_hash: 6246158627750863580 }  (12.425 s, 8 presses)
 ```
 
 Speed drops from 7.0 to 2.8 m/s, the stumble lasts 0.4 s, and then the runner has to
@@ -852,12 +952,15 @@ run, enough to matter on a leaderboard and small enough not to end the run.
 
 ## Determinism inside the tick
 
-Everything in `step` is arithmetic on `f32` with `+`, `-`, `*`, `/`, comparisons and
-`min`/`max`. There is no `sin`, no `sqrt`, no random number, no clock, no iteration over
-a hash map. The loops over `track.solids` go in a fixed order, and their results don't
-depend on it anyway. That is why the state can be hashed after any tick and compared
-across runs, machines and, eventually, the browser. Chapter 5 is about making that
-property hold and keep holding; the last unit test of `sim.rs` is its simplest form:
+In Step 1, everything in `step` was arithmetic on `f32` with `+`, `-`, `*`, `/`,
+comparisons and `min`/`max`. There was no `sin`, no `sqrt`, no random number, no clock,
+no iteration over a hash map. Step 3 added square roots, which IEEE 754 rounds exactly,
+the pendulum's `sinf`, `cosf` and `atan2f` from the `libm` crate, and seeded cannonballs
+(Chapters 5, 11 and 12); there is still no clock and no hash map. The loops over
+`track.solids` go in a fixed order, and their results don't depend on it anyway. That is
+why the state can be hashed after any tick and compared across runs, machines and,
+eventually, the browser. Chapter 5 is about making that property hold and keep holding;
+the last unit test of `sim.rs` is its simplest form:
 
 ```rust
 fn clone_and_continue_matches() {
@@ -962,8 +1065,8 @@ Chapter 8.
 
 ## Summary
 
-- A run is a 32-byte `SimState`; `step` advances it by one tick and is the only place
-  where rules live.
+- A run is a `SimState` of 32 bytes in Step 1 (48 since Step 3); `step` advances it
+  by one tick and is the only place where rules live.
 - The order inside a tick is fixed: presses, velocity by mode, gravity, x, y, mode
   changes.
 - Integration is semi-implicit Euler: velocity first, then position with the new
@@ -972,7 +1075,8 @@ Chapter 8.
   touching apart from overlapping; landing and running off an edge come from the same
   code.
 - The modes form a small state machine: running, airborne, sliding (and crawling),
-  stumbling, and the final fallen and finished.
+  stumbling, and the final fallen and finished. Step 3 adds wall runs, hanging and
+  ledges.
 - Coyote time and the jump buffer, eight ticks each, forgive the presses players
   actually make; opposite directions cancel.
 - Inputs are held buttons; presses are derived inside, so replays reproduce them

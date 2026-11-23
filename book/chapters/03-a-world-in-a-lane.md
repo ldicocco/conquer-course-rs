@@ -115,18 +115,47 @@ pub struct Params {
     pub stumble_ticks: u16,
     /// Horizontal speed kept after a hard landing, as a fraction.
     pub stumble_speed_factor: f32,
+
+    /// A press of Q or E grabs if a hold comes within reach less than this many ticks
+    /// later, like the jump buffer. Keeping the key held keeps the grip.
+    pub grab_buffer_ticks: u8,
+    /// Speed of the pull-up from a ledge, m/s.
+    pub climb_speed: f32,
+    /// Fraction of the horizontal speed turned upward at the base of a warped wall.
+    pub wall_run_factor: f32,
+    /// Slower than this (m/s), a warped wall is just a wall.
+    pub wall_run_min_speed: f32,
+    /// Distance from the hands to the body's center of mass while hanging, m: the
+    /// length of the pendulum on a bar (on a rope, the grip is added).
+    pub swing_length: f32,
+    /// Tangential acceleration from pumping (A/D) while hanging, m/s². It only acts
+    /// when the body already moves the way you push.
+    pub pump_accel: f32,
+    /// Air drag on a swing: an angular deceleration of swing_drag × ω², 1/rad. It
+    /// caps the swing that pumping can build at about √(0.75·pump_accel / (drag·g)).
+    pub swing_drag: f32,
+    /// Largest swing angle from straight down, radians.
+    pub max_swing_angle: f32,
+    /// Slowest bounce off a trampoline bed, m/s: walking onto it still bounces.
+    pub bounce_min_speed: f32,
+    /// Fastest bounce off a trampoline bed, m/s.
+    pub bounce_max_speed: f32,
+    /// Horizontal speed a cannonball gives the body, m/s (toward the start).
+    pub knockback_speed: f32,
 }
 ```
 
-Three design choices are visible in it.
+The last eleven fields, from `grab_buffer_ticks` on, came with Step 3's obstacles;
+Chapters 10 to 12 introduce them. Three design choices are visible in the struct.
 
 **Every ability is a number.** How high a jump goes, how far a hand reaches, how hard
 a landing may be before the knees give: all of these are fields. Nothing about the
 character's ability lives in an animation, a mesh or a collider shape. The original
 game learned this the hard way. Its simulator let a hand grab a ledge 2.4 m from the
 hips while a real arm reaches about 1 m, and the animation had to cheat by blending.
-Here `arm_reach` is 1.0 m, and when the ledge grab arrives in Step 3, the animation
-will have to follow the referee, not the other way around.
+Here `arm_reach` is 1.0 m. The ledge grab of Step 3 measures reach with exactly that
+number (Chapter 10), and the animation of Step 8 will have to follow the referee, not
+the other way around.
 
 **Durations are counted in ticks where the rule is about ticks.** `coyote_ticks`,
 `jump_buffer_ticks`, `slide_ticks` and `stumble_ticks` are integers. They are
@@ -160,11 +189,22 @@ pub const EARTH: Params = Params {
     hard_landing_speed: 6.5,
     stumble_ticks: 48,
     stumble_speed_factor: 0.4,
+    grab_buffer_ticks: 15,
+    climb_speed: 2.0,
+    wall_run_factor: 0.8,
+    wall_run_min_speed: 3.0,
+    swing_length: 1.5,
+    pump_accel: 2.0,
+    swing_drag: 0.2,
+    max_swing_angle: 1.4,
+    bounce_min_speed: 2.0,
+    bounce_max_speed: 9.0,
+    knockback_speed: 3.0,
 };
 ```
 
-Two derived quantities are computed from the continuous formulas, and are used by the
-tests and by `cc-cli params`:
+Derived quantities are computed from the continuous formulas, and are used by the
+tests and by `cc-cli params` (the third, `overhead_reach`, was added in Step 3):
 
 ```rust
 /// Highest point of a jump above take-off, m (continuous formula).
@@ -175,6 +215,11 @@ pub fn jump_apex(&self) -> f32 {
 /// Height of a drop that lands exactly at `hard_landing_speed`, m.
 pub fn safe_drop_height(&self) -> f32 {
     self.hard_landing_speed * self.hard_landing_speed / (2.0 * self.gravity)
+}
+
+/// Height of the hands above the feet, standing with arms up, m.
+pub fn overhead_reach(&self) -> f32 {
+    self.shoulder_height + self.arm_reach
 }
 ```
 
@@ -206,7 +251,7 @@ fn body_numbers_are_plausible() {
         p.jump_apex()
     );
     // Hands overhead reach about 2.4 m standing, like a 1.7 m teenager.
-    let overhead = p.shoulder_height + p.arm_reach;
+    let overhead = p.overhead_reach();
     assert!((2.2..=2.5).contains(&overhead), "overhead reach {overhead}");
     // Dropping off a wall top of about 2 m is fine; higher needs a brace.
     assert!((1.8..=2.5).contains(&p.safe_drop_height()));
@@ -216,8 +261,9 @@ fn body_numbers_are_plausible() {
 
 ## Pieces: what a course is made of
 
-A course is a list of pieces. Step 1 has three kinds, defined in
-`crates/cc-sim/src/course.rs`:
+A course is a list of pieces. Step 1 had three kinds, defined in
+`crates/cc-sim/src/course.rs`. Step 3 added the five at the end of the enum, which
+Chapters 10 to 12 describe:
 
 ```rust
 /// One piece of a course. Gaps are not pieces: a gap is where there is no ground.
@@ -226,9 +272,9 @@ pub enum Piece {
     /// Solid ground from `x0` to `x1` with its surface at `top`; solid all the way
     /// down.
     Ground { x0: f32, x1: f32, top: f32 },
-    /// A wall: like ground, but narrow and meant to be jumped over (or, from Step 3,
-    /// climbed). A separate kind so that editors, lessons and the primitives table can
-    /// tell them apart.
+    /// A wall: like ground, but narrow and meant to be jumped over or climbed. A
+    /// separate kind so that editors, lessons and the primitives table can tell them
+    /// apart.
     Wall { x0: f32, x1: f32, top: f32 },
     /// A beam across the lane with its underside at `bottom`: slide under it.
     LowBeam {
@@ -237,15 +283,47 @@ pub enum Piece {
         bottom: f32,
         thickness: f32,
     },
+    /// A wall whose face at `x0` curves into the ground: running into it turns speed
+    /// into height (Step 3). From the other side it is an ordinary wall.
+    WarpedWall { x0: f32, x1: f32, top: f32 },
+    /// `count` bars across the lane at height `y`, `spacing` apart from `x0` on: monkey
+    /// bars, or a single bar to swing from.
+    Bars {
+        x0: f32,
+        y: f32,
+        spacing: f32,
+        count: u16,
+    },
+    /// A rope hanging from (`x`, `top`), `length` m long.
+    Rope { x: f32, top: f32, length: f32 },
+    /// A trampoline whose bed, at `top`, returns `restitution` of the landing speed.
+    Trampoline {
+        x0: f32,
+        x1: f32,
+        top: f32,
+        restitution: f32,
+    },
+    /// A cannon at (`x`, `y`) that fires balls of `radius` toward the start at `speed`
+    /// m/s, about every `every_ticks` ticks; each ball flies `range` m. The exact
+    /// times come from the course's seed. The cannon itself stands beside the lane.
+    Cannon {
+        x: f32,
+        y: f32,
+        radius: f32,
+        speed: f32,
+        every_ticks: u16,
+        range: f32,
+    },
 }
 ```
 
 `Ground` and `Wall` are the same shape to the referee: a solid that reaches from its
 `top` all the way down. A `Wall` is a separate variant only so that the people and
 programs who reason about courses can tell them apart: the editor (Chapter 16) draws
-them differently, the primitives table has a `Wall` column with its own rules, and
-Step 3 will let a ledge grab catch the top of a wall but not the edge of a long
-stretch of ground. `kind()` maps each variant to its column of the primitives table.
+them differently, and the primitives table has a `Wall` column with its own rules.
+(Step 3 found no rule that needed the difference: a ledge grab catches the top corner
+of a wall and the edge of ground at a gap alike, Chapter 10.) `kind()` maps each
+variant to its column of the primitives table.
 
 A `LowBeam` is the only piece with an underside: a solid box from `bottom` to `bottom
 + thickness`. Standing bodies hit it; sliding bodies (0.8 m tall) pass under it if
@@ -420,29 +498,7 @@ pub fn validate(&self) -> Result<(), CourseError> {
     }
     self.params.check()?;
     for (index, piece) in self.pieces.iter().enumerate() {
-        let finite = match *piece {
-            Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => {
-                [x0, x1, top].into_iter().all(f32::is_finite)
-            }
-            Piece::LowBeam {
-                x0,
-                x1,
-                bottom,
-                thickness,
-            } => [x0, x1, bottom, thickness].into_iter().all(f32::is_finite),
-        };
-        if !finite {
-            return Err(CourseError::NotFinite { index });
-        }
-        let (x0, x1) = piece.x_range();
-        if x1 <= x0 {
-            return Err(CourseError::EmptyPiece { index });
-        }
-        if let Piece::LowBeam { thickness, .. } = *piece
-            && thickness <= 0.0
-        {
-            return Err(CourseError::BadBeam { index });
-        }
+        piece.check(index)?;
     }
     if self.finish_x <= self.spawn.0 {
         return Err(CourseError::FinishBeforeSpawn);
@@ -451,6 +507,9 @@ pub fn validate(&self) -> Result<(), CourseError> {
         return Err(CourseError::KillAboveSpawn);
     }
     let track = Track::new(self);
+    if track.holds.len() > usize::from(u16::MAX) {
+        return Err(CourseError::TooManyHolds);
+    }
     let (x, y) = self.spawn;
     if track.overlaps(x, y, self.params.body_height) {
         return Err(CourseError::SpawnInsideSolid);
@@ -477,6 +536,10 @@ The checks, in order:
 6. **The spawn stands on a surface.** A spawn in mid-air would start the run with a
    fall, which is legal physics but almost certainly a typo.
 
+Step 3 moved the per-piece parts of checks 1 and 3 into `Piece::check`, with a rule
+for each new kind of piece (Chapter 10), and added one check before the fifth: a course
+may have at most 65,535 bars and ropes, the most a hold index can count.
+
 A course may override any field of `Params`, so the parameters are checked too:
 
 ```rust
@@ -497,6 +560,11 @@ pub fn check(&self) -> Result<(), BadParam> {
         ("jump_speed", self.jump_speed),
         ("crawl_speed", self.crawl_speed),
         ("hard_landing_speed", self.hard_landing_speed),
+        ("climb_speed", self.climb_speed),
+        ("wall_run_factor", self.wall_run_factor),
+        ("swing_length", self.swing_length),
+        ("max_swing_angle", self.max_swing_angle),
+        ("bounce_max_speed", self.bounce_max_speed),
     ];
     for (field, v) in positive {
         if !(v.is_finite() && v > 0.0) {
@@ -509,6 +577,11 @@ pub fn check(&self) -> Result<(), BadParam> {
         ("slide_min_speed", self.slide_min_speed),
         ("slide_decel", self.slide_decel),
         ("stumble_speed_factor", self.stumble_speed_factor),
+        ("wall_run_min_speed", self.wall_run_min_speed),
+        ("pump_accel", self.pump_accel),
+        ("swing_drag", self.swing_drag),
+        ("bounce_min_speed", self.bounce_min_speed),
+        ("knockback_speed", self.knockback_speed),
     ];
     for (field, v) in non_negative {
         if !(v.is_finite() && v >= 0.0) {
@@ -521,11 +594,19 @@ pub fn check(&self) -> Result<(), BadParam> {
     if self.stumble_speed_factor > 1.0 {
         return bad("stumble_speed_factor", "must be between 0 and 1");
     }
+    // Past a quarter turn the body would swing above the bar.
+    if self.max_swing_angle >= std::f32::consts::FRAC_PI_2 {
+        return bad("max_swing_angle", "must be less than a quarter turn");
+    }
+    if self.bounce_min_speed > self.bounce_max_speed {
+        return bad("bounce_min_speed", "must not exceed bounce_max_speed");
+    }
     // A buffer of 0 ticks would make every jump press expire unused.
     let ticks = [
         ("jump_buffer_ticks", u16::from(self.jump_buffer_ticks)),
         ("slide_ticks", self.slide_ticks),
         ("stumble_ticks", self.stumble_ticks),
+        ("grab_buffer_ticks", u16::from(self.grab_buffer_ticks)),
     ];
     for (field, v) in ticks {
         if v == 0 {
@@ -537,7 +618,9 @@ pub fn check(&self) -> Result<(), BadParam> {
 ```
 
 Lengths, speeds and gravity must be positive, the rest zero or more, the slide no
-taller than the body, and every duration at least one tick. These are not limits on
+taller than the body, and every duration at least one tick. Step 3 added two rules for
+its own fields: a swing must stay below a quarter turn, and the slowest bounce can't be
+faster than the fastest. These are not limits on
 how hard a course may be. A course with lower gravity or a slower runner is still a
 course. They rule out numbers that break the rules themselves: a stumble of zero ticks
 used to underflow its counter and stop the referee with a panic, and a jump buffer of
@@ -556,7 +639,7 @@ error: the body at the spawn point overlaps a piece
 And here are two parse errors, a misspelled piece kind and a misspelled field:
 
 ```text
-error: cannot parse course: 7:9-7:15: Unexpected variant named `Gruond` in enum `Piece`, expected one of `Ground`, `Wall`, or `LowBeam` instead
+error: cannot parse course: 7:9-7:15: Unexpected variant named `Gruond` in enum `Piece`, expected one of `Ground`, `Wall`, `LowBeam`, `WarpedWall`, `Bars`, `Rope`, `Trampoline`, or `Cannon` instead
 error: cannot parse course: 7:43: Unexpected missing field named `top` in `Ground`
 ```
 
@@ -608,17 +691,25 @@ defaults, a name for the menu. The simulator wants something else: a flat list o
 boxes, sorted, with the constants it needs at hand. That is `Track`:
 
 ```rust
-/// A course compiled for stepping: solid boxes sorted by `x0`, plus the constants.
+/// A course compiled for stepping: solid boxes sorted by `x0`, the ledges, holds and
+/// cannons found in it, plus the constants.
 #[derive(Clone, Debug)]
 pub struct Track {
     pub params: Params,
-    pub solids: Vec<Aabb>,
+    pub solids: Vec<Solid>,
+    pub ledges: Vec<Ledge>,
+    pub holds: Vec<Hold>,
+    pub cannons: Vec<Cannon>,
     pub spawn: (f32, f32),
     pub finish_x: f32,
     pub kill_y: f32,
     pub fingerprint: u64,
 }
 ```
+
+In Step 1 `solids` was a `Vec<Aabb>` and the last three lists didn't exist. Step 3 gave
+each solid a surface and added the ledges, holds and cannons (Chapter 10); what this
+chapter says about the boxes holds for both versions.
 
 ![A course travels from a RON file through parsing and validation to the compiled Track that step() reads 120 times a second.](../images/ch03-course-to-track.svg)
 
@@ -628,44 +719,65 @@ The compilation is one pass over the pieces:
 pub fn new(course: &Course) -> Track {
     // Ground and walls are solid down to below the kill plane.
     let floor = course.kill_y - 1.0;
-    let mut solids: Vec<Aabb> = course
+    let column = |x0, x1, top, surface| Solid {
+        x0,
+        x1,
+        y0: floor,
+        y1: top,
+        surface,
+    };
+    let mut solids: Vec<Solid> = course
         .pieces
         .iter()
-        .map(|piece| match *piece {
-            Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => Aabb {
+        .filter_map(|piece| match *piece {
+            Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => {
+                Some(column(x0, x1, top, Surface::Firm))
+            }
+            Piece::WarpedWall { x0, x1, top } => {
+                Some(column(x0, x1, top, Surface::Warped))
+            }
+            Piece::Trampoline {
                 x0,
                 x1,
-                y0: floor,
-                y1: top,
-            },
+                top,
+                restitution,
+            } => Some(column(x0, x1, top, Surface::Bed { restitution })),
             Piece::LowBeam {
                 x0,
                 x1,
                 bottom,
                 thickness,
-            } => Aabb {
+            } => Some(Solid {
                 x0,
                 x1,
                 y0: bottom,
                 y1: bottom + thickness,
-            },
+                surface: Surface::Firm,
+            }),
+            Piece::Bars { .. } | Piece::Rope { .. } | Piece::Cannon { .. } => None,
         })
         .collect();
     // A stable order (sort_by is stable) so that the same course always gives the
     // same track.
     solids.sort_by(|a, b| a.x0.total_cmp(&b.x0));
-    Track {
+    let mut track = Track {
         params: course.params,
         solids,
+        ledges: Vec::new(),
+        holds: holds(course),
+        cannons: cannons(course),
         spawn: course.spawn,
         finish_x: course.finish_x,
         kill_y: course.kill_y,
         fingerprint: course.fingerprint(),
-    }
+    };
+    track.ledges = ledges(course, &track);
+    track
 }
 ```
 
-Ground and walls become boxes that reach one meter below the kill plane. Making them
+Ground and walls (and, since Step 3, warped walls and trampolines) become boxes that
+reach one meter below the kill plane; bars, ropes and cannons are not solid. Making them
 deep, instead of thin slabs, matters for collisions: a body that comes in fast from the
 side hits a full-height face, so there is no thin edge to slip past, and a body below
 the top of a piece is always inside a solid, never under it.
@@ -691,10 +803,11 @@ Why compile at all? Three reasons:
   once and stores it, so `replay` (Chapter 5) can reject a tape recorded on another
   course without rehashing the course every time.
 
-`Aabb` is a plain box, and `EPS` is the contact tolerance:
+`Aabb` is a plain box (the track's solids were `Aabb`s until Step 3; the view still
+uses the type), and `EPS` is the contact tolerance:
 
 ```rust
-/// An axis-aligned solid box.
+/// An axis-aligned box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aabb {
     pub x0: f32,
@@ -717,14 +830,22 @@ pub(crate) const EPS: f32 = 1e-4;
 /// Does a body with feet at (x, y) and the given height overlap any solid?
 pub fn overlaps(&self, x: f32, y: f32, height: f32) -> bool {
     let half = self.params.body_width * 0.5;
-    let (l, r, b, t) = (x - half + EPS, x + half - EPS, y + EPS, y + height - EPS);
-    self.solids
+    !self.free(x - half, x + half, y, y + height)
+}
+
+/// Is the box from (x0, y0) to (x1, y1) clear of every solid? Touching is clear.
+pub fn free(&self, x0: f32, x1: f32, y0: f32, y1: f32) -> bool {
+    let (l, r, b, t) = (x0 + EPS, x1 - EPS, y0 + EPS, y1 - EPS);
+    !self
+        .solids
         .iter()
         .any(|s| s.x0 < r && s.x1 > l && s.y0 < t && s.y1 > b)
 }
 ```
 
-The body's box is shrunk by `EPS` on every side before testing. Without that, a body
+Since Step 3 the test itself lives in `Track::free`, which asks the same question of
+any box; the new rules use it to check, for example, that there is room to pull up onto
+a ledge. The box is shrunk by `EPS` on every side before testing. Without that, a body
 standing exactly on the ground (`y == top`) would overlap the ground box along a line of
 zero thickness and count as "inside" it, and a body pressed flush against a wall after
 a collision would count as overlapping the wall. With the shrink, touching is not
@@ -786,6 +907,35 @@ pub fn fingerprint(&self) -> u64 {
                 bottom,
                 thickness,
             } => h.u8(2).f32(x0).f32(x1).f32(bottom).f32(thickness),
+            Piece::WarpedWall { x0, x1, top } => h.u8(3).f32(x0).f32(x1).f32(top),
+            Piece::Bars {
+                x0,
+                y,
+                spacing,
+                count,
+            } => h.u8(4).f32(x0).f32(y).f32(spacing).u16(count),
+            Piece::Rope { x, top, length } => h.u8(5).f32(x).f32(top).f32(length),
+            Piece::Trampoline {
+                x0,
+                x1,
+                top,
+                restitution,
+            } => h.u8(6).f32(x0).f32(x1).f32(top).f32(restitution),
+            Piece::Cannon {
+                x,
+                y,
+                radius,
+                speed,
+                every_ticks,
+                range,
+            } => h
+                .u8(7)
+                .f32(x)
+                .f32(y)
+                .f32(radius)
+                .f32(speed)
+                .u16(every_ticks)
+                .f32(range),
         };
     }
     h.finish()
@@ -796,15 +946,15 @@ It uses `StableHasher`, the FNV-1a hasher described in Chapter 5, so the same co
 gives the same fingerprint on every platform and with every Rust version. Floats are
 hashed by their bit patterns, so moving the finish by one centimeter changes the
 fingerprint, and so does changing gravity in `params`. Each piece is prefixed with a
-tag byte (0, 1, 2) so that a wall and a ground with the same numbers hash differently,
-and the number of pieces is hashed first so that lists of different lengths can't
-collide by concatenation.
+tag byte (0 to 7, one per kind) so that a wall and a ground with the same numbers hash
+differently, and the number of pieces is hashed first so that lists of different
+lengths can't collide by concatenation.
 
 **The name is left out.** Renaming "Training" to "Warm-up" changes nothing about how a
 run unfolds, so it shouldn't invalidate the tapes recorded on it, the ghosts racing
 on it or the leaderboard attached to it. Everything that *does* affect a run is in:
-the seed (cannonballs in Step 3 will depend on it), spawn, finish, kill plane, every
-body parameter and every piece. The test says exactly this:
+the seed (the cannonballs of Step 3 depend on it, Chapter 12), spawn, finish, kill
+plane, every body parameter and every piece. The test says exactly this:
 
 ```rust
 fn fingerprint_ignores_name_only() {
@@ -823,7 +973,7 @@ disagree. Here the training course's golden tape is replayed on the flat course
 tape out of a golden file):
 
 ```text
-error: tape was recorded on course 1453dfb0c647c3a9, not b0315c5d62b3c170
+error: tape was recorded on course c8b53158f0d63f35, not 0de57e6590864f56
 ```
 
 > [!NOTE]
@@ -884,7 +1034,8 @@ is `Track`, and everything that asks `Track` its two questions will follow.
   tick of `DT = 1/120` s.
 - `Params` holds every ability as a number, with Earth defaults and a plausibility
   test. Reach is a parameter, never a mesh.
-- Courses are RON files of `Ground`, `Wall` and `LowBeam` pieces; gaps are absences.
+- Courses are RON files of `Ground`, `Wall` and `LowBeam` pieces (Step 3 adds five
+  more kinds); gaps are absences.
 - `Course::parse_with` takes any deserializer, and validation rejects non-finite
   numbers, empty pieces, misplaced finishes, and spawns that float or overlap.
 - `Track` compiles a course into sorted solid boxes once, and answers the two

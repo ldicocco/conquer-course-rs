@@ -11,6 +11,7 @@
 //! - no `HashMap` iteration, no wall clock, no unseeded randomness;
 //! - the state hash is computed field by field ([`hash::StableHasher`]).
 
+pub mod cannon;
 pub mod course;
 pub mod hash;
 pub mod input;
@@ -19,10 +20,11 @@ pub mod primitives;
 pub mod sim;
 pub mod tape;
 
+pub use cannon::{Ball, balls};
 pub use course::{Course, CourseError, Piece, Track};
 pub use input::Input;
 pub use params::{BadParam, Params};
-pub use sim::{Events, Mode, SimState, step};
+pub use sim::{Events, Hand, Mode, SimState, hold_in_reach, ledge_in_reach, step};
 pub use tape::{Golden, Outcome, RunSummary, Tape, replay, summarize};
 
 // ANCHOR: constants
