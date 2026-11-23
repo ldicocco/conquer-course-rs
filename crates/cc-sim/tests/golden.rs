@@ -16,7 +16,7 @@ fn golden_tapes_replay_exactly() {
     let mut checked = 0;
     let mut entries: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(Result::ok)
         .collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {

@@ -173,8 +173,9 @@ In order:
 1. If the run is over, copy `current` into `prev` and return. A finished or fallen run
    stays still on screen instead of being interpolated forever between its last two
    states.
-2. Choose the input: the held mask for a live run, the tape's input at the current
-   tick for a replay. `tape.input_at(tick)` is the same lookup the command-line
+2. Choose the input with `InputSource::input_at`: the held mask for a live run, the
+   tape's input at the current tick for a replay. `tape.input_at(tick)` is the same
+   lookup the command-line
    replay uses, so a replay inside Bevy and a replay in `cc-cli` read the same
    inputs.
 3. Record the input on the run's own tape, at the tick it applies to. For a replay this
@@ -273,8 +274,8 @@ and observers. The actions are an enum:
 ```
 
 Six actions hold a simulator button; two (`Restart`, `ToggleDebug`) are commands for
-the shell and never reach the simulator. `button` maps one to the other, and `BUTTONS`
-lists the six that do. The list is explicit because leafwing 0.22's `Actionlike` no
+the shell and never reach the simulator. `BUTTONS` pairs each of the six with the
+button it holds. The list is explicit because leafwing 0.22's `Actionlike` no
 longer provides a way to enumerate variants (see "How it was built" below), and an
 explicit list is clearer anyway: it says which actions are part of the simulator's
 input.
@@ -317,8 +318,9 @@ The reading system builds the mask:
 {{#include ../../crates/cc-game/src/keyboard.rs:read_keys}}
 ```
 
-For each button action, if leafwing says it is pressed (held), its bit goes into the
-mask. Then the mask is written to `HeldInput` with a plain assignment. This system
+The buttons of the actions leafwing says are pressed (held) are OR-ed into one mask,
+starting from `Input::NONE`, and the mask is written to `HeldInput` with a plain
+assignment. This system
 runs once per frame in `PreUpdate`, so every fixed tick in the frame's `FixedUpdate`
 sees the same mask. That is the definition of "held during the tick" for a live run.
 

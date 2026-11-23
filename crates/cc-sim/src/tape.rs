@@ -1,6 +1,9 @@
 //! Tapes: a run as the list of input changes. A ghost, a share link, a golden test and
 //! a ranked run on the server are all a tape replayed through [`crate::step`].
 
+use std::fmt;
+use std::iter;
+
 use serde::{Deserialize, Serialize};
 
 use crate::course::Track;
@@ -29,12 +32,10 @@ impl Tape {
 
     /// Append the input held at `tick`. Ticks must be recorded in order.
     pub fn record(&mut self, tick: u32, input: Input) {
-        match self.changes.last() {
-            Some(&(_, last)) if last == input => {}
-            Some(&(t, _)) if t == tick => {
-                self.changes.last_mut().expect("non-empty").1 = input;
-            }
-            Some(&(t, _)) => {
+        match self.changes.last_mut() {
+            Some((_, last)) if *last == input => {}
+            Some((t, last)) if *t == tick => *last = input,
+            Some(&mut (t, _)) => {
                 assert!(tick > t, "tape ticks must increase: {tick} after {t}");
                 self.changes.push((tick, input));
             }
@@ -54,13 +55,11 @@ impl Tape {
     /// Number of presses of any button (rising edges): a rough measure of how busy a
     /// run is.
     pub fn presses(&self) -> usize {
-        let mut prev = Input::NONE;
-        let mut n = 0;
-        for &(_, input) in &self.changes {
-            n += input.pressed_since(prev).0.count_ones() as usize;
-            prev = input;
-        }
-        n
+        let held = self.changes.iter().map(|&(_, input)| input);
+        let before = iter::once(Input::NONE).chain(held.clone());
+        held.zip(before)
+            .map(|(now, prev)| now.pressed_since(prev).0.count_ones() as usize)
+            .sum()
     }
 }
 // ANCHOR_END: tape_impl
@@ -101,8 +100,8 @@ pub struct WrongCourse {
     pub course: u64,
 }
 
-impl std::fmt::Display for WrongCourse {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for WrongCourse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "tape was recorded on course {:016x}, not {:016x}",
@@ -144,13 +143,12 @@ pub fn replay(
         });
     }
     let mut s = SimState::spawn(track);
-    let mut next = 0;
+    let mut changes = tape.changes.iter().peekable();
     let mut input = Input::NONE;
     while !s.mode.is_final() && s.tick < max_ticks {
         // Walk the changes with a cursor instead of a binary search per tick.
-        while next < tape.changes.len() && tape.changes[next].0 <= s.tick {
-            input = tape.changes[next].1;
-            next += 1;
+        while let Some(&(_, held)) = changes.next_if(|&&(t, _)| t <= s.tick) {
+            input = held;
         }
         step(track, &mut s, input);
     }

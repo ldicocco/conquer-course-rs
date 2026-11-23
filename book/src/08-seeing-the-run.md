@@ -92,7 +92,8 @@ Each beam gets four gray posts outside the lane: pure decoration, since the simu
 knows nothing about them, and placed outside the lane so they never look like something
 the runner could hit.
 
-`spawn_box` is the one helper, a cuboid with a material at the right place:
+`spawn_box` is the one helper, a cuboid with a material at the right place. It takes
+the box as the simulator's own `Aabb`, the type `Track` stores its solids in:
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:spawn_box}}

@@ -31,3 +31,8 @@ pub const TICK_HZ: u32 = 120;
 /// Length of one tick in seconds.
 pub const DT: f32 = 1.0 / TICK_HZ as f32;
 // ANCHOR_END: constants
+
+/// A tick count in seconds, for display. The simulator itself counts ticks.
+pub const fn seconds(ticks: u32) -> f32 {
+    ticks as f32 / TICK_HZ as f32
+}

@@ -58,11 +58,8 @@ fn predict(track: &Track, start: &SimState, first: Input, held: Input) -> Predic
         if s.events.has(Events::LANDED) {
             landings.push(Vec3::new(s.x, s.y, Z));
         }
-        if s.events.has(Events::BLOCKED) && s.mode == Mode::Running {
-            ok = false;
-            break;
-        }
-        if s.mode == Mode::Fallen {
+        let stopped = s.events.has(Events::BLOCKED) && s.mode == Mode::Running;
+        if stopped || s.mode == Mode::Fallen {
             ok = false;
             break;
         }
@@ -112,10 +109,7 @@ fn draw_debug(
         return;
     }
     // ANCHOR: draw_futures
-    let held = match &*source {
-        InputSource::Live => held.0,
-        InputSource::Replay(tape) => tape.input_at(s.tick),
-    };
+    let held = source.input_at(s.tick, held.0);
     let keep = predict(track, s, held, held);
     let good = Color::srgb(0.1, 0.75, 0.3);
     let bad = Color::srgb(0.95, 0.2, 0.15);
@@ -126,9 +120,9 @@ fn draw_debug(
 
     // "Jump now": only meaningful when a press would start a jump.
     let can_jump =
-        matches!(s.mode, Mode::Running) || (s.mode == Mode::Airborne && s.coyote > 0);
+        s.mode == Mode::Running || (s.mode == Mode::Airborne && s.coyote > 0);
     if can_jump && !held.has(Input::JUMP) {
-        let jump = predict(track, s, held.with(Input::JUMP), held);
+        let jump = predict(track, s, held | Input::JUMP, held);
         let color = if jump.ok {
             Color::srgb(1.0, 0.85, 0.2)
         } else {

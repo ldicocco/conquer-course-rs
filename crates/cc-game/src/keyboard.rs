@@ -28,28 +28,15 @@ pub enum Action {
 }
 
 impl Action {
-    /// The actions that hold a simulator button.
-    const BUTTONS: [Action; 6] = [
-        Action::Left,
-        Action::Right,
-        Action::Jump,
-        Action::Down,
-        Action::GrabLeft,
-        Action::GrabRight,
+    /// The actions that hold a simulator button, and the button each one holds.
+    const BUTTONS: [(Action, Input); 6] = [
+        (Action::Left, Input::LEFT),
+        (Action::Right, Input::RIGHT),
+        (Action::Jump, Input::JUMP),
+        (Action::Down, Input::DOWN),
+        (Action::GrabLeft, Input::GRAB_L),
+        (Action::GrabRight, Input::GRAB_R),
     ];
-
-    /// The simulator button an action holds, if any.
-    fn button(self) -> Option<Input> {
-        match self {
-            Action::Left => Some(Input::LEFT),
-            Action::Right => Some(Input::RIGHT),
-            Action::Jump => Some(Input::JUMP),
-            Action::Down => Some(Input::DOWN),
-            Action::GrabLeft => Some(Input::GRAB_L),
-            Action::GrabRight => Some(Input::GRAB_R),
-            Action::Restart | Action::ToggleDebug => None,
-        }
-    }
 }
 // ANCHOR_END: action
 
@@ -104,15 +91,10 @@ fn read_keys(
     mut restart: MessageWriter<RestartRun>,
     mut debug: ResMut<DebugView>,
 ) {
-    let mut mask = Input::NONE;
-    for action in Action::BUTTONS {
-        if let Some(button) = action.button()
-            && actions.pressed(&action)
-        {
-            mask = mask.with(button);
-        }
-    }
-    held.0 = mask;
+    held.0 = Action::BUTTONS
+        .iter()
+        .filter(|(action, _)| actions.pressed(action))
+        .fold(Input::NONE, |mask, &(_, button)| mask | button);
     if actions.just_pressed(&Action::Restart) {
         restart.write(RestartRun);
     }

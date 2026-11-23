@@ -22,6 +22,7 @@ pub mod keyboard;
 pub mod run;
 pub mod view;
 
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
 use cc_sim::{Course, Golden, Tape};
@@ -29,6 +30,11 @@ use cc_sim::{Course, Golden, Tape};
 /// `assets/courses/` of the workspace.
 pub fn courses_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/courses")
+}
+
+/// An error message prefixed with the path it came from.
+fn at(path: &Path, e: impl Display) -> String {
+    format!("{}: {e}", path.display())
 }
 
 // ANCHOR: loaders
@@ -40,21 +46,18 @@ pub fn load_course(name: &str) -> Result<Course, String> {
     } else {
         courses_dir().join(format!("{name}.course.ron"))
     };
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    Course::parse_with(&text, ron::from_str)
-        .map_err(|e| format!("{}: {e}", path.display()))
+    let text = std::fs::read_to_string(&path).map_err(|e| at(&path, e))?;
+    Course::parse_with(&text, ron::from_str).map_err(|e| at(&path, e))
 }
 // ANCHOR_END: loaders
 
 // ANCHOR: load_tape
 /// Load a tape from a `.tape.ron` file or from a golden file.
 pub fn load_tape(path: &Path) -> Result<Tape, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| at(path, e))?;
     if let Ok(golden) = ron::from_str::<Golden>(&text) {
         return Ok(golden.tape);
     }
-    ron::from_str::<Tape>(&text).map_err(|e| format!("{}: {e}", path.display()))
+    ron::from_str::<Tape>(&text).map_err(|e| at(path, e))
 }
 // ANCHOR_END: load_tape

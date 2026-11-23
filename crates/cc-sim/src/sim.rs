@@ -1,5 +1,8 @@
 //! The state of a run and the step that advances it by one tick.
 
+use std::fmt;
+use std::ops::{BitOr, BitOrAssign};
+
 use serde::{Deserialize, Serialize};
 
 use crate::DT;
@@ -29,11 +32,11 @@ pub enum Mode {
 
 impl Mode {
     // ANCHOR: mode_impl
-    pub fn is_final(self) -> bool {
+    pub const fn is_final(self) -> bool {
         matches!(self, Mode::Fallen | Mode::Finished)
     }
 
-    pub fn is_grounded(self) -> bool {
+    pub const fn is_grounded(self) -> bool {
         matches!(
             self,
             Mode::Running | Mode::Sliding { .. } | Mode::Stumbling { .. }
@@ -86,26 +89,42 @@ impl Events {
         (Events::FINISHED, "FINISHED"),
     ];
 
-    pub fn has(self, e: Events) -> bool {
+    pub const fn has(self, e: Events) -> bool {
         self.0 & e.0 != 0
     }
 
-    fn add(&mut self, e: Events) {
-        self.0 |= e.0;
+    /// Nothing happened.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
     }
 }
 
-impl std::fmt::Debug for Events {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let names: Vec<&str> = Events::NAMES
+impl BitOr for Events {
+    type Output = Events;
+
+    fn bitor(self, rhs: Events) -> Events {
+        Events(self.0 | rhs.0)
+    }
+}
+
+impl BitOrAssign for Events {
+    fn bitor_assign(&mut self, rhs: Events) {
+        self.0 |= rhs.0;
+    }
+}
+
+impl fmt::Debug for Events {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut names = Events::NAMES
             .iter()
-            .filter(|(e, _)| self.has(*e))
-            .map(|(_, n)| *n)
-            .collect();
-        if names.is_empty() {
-            f.write_str("-")
-        } else {
-            f.write_str(&names.join("|"))
+            .filter(|&&(e, _)| self.has(e))
+            .map(|&(_, name)| name);
+        match names.next() {
+            None => f.write_str("-"),
+            Some(first) => {
+                f.write_str(first)?;
+                names.try_for_each(|name| write!(f, "|{name}"))
+            }
         }
     }
 }
@@ -174,12 +193,12 @@ impl SimState {
             .f32(self.y)
             .f32(self.vx)
             .f32(self.vy)
-            .u8(self.facing as u8);
+            .u8(self.facing.cast_unsigned());
         self.mode.hash_into(&mut h);
         h.u16(self.prev_input.0)
             .u8(self.coyote)
             .u8(self.jump_buffer)
-            .u8(self.bracing as u8)
+            .u8(u8::from(self.bracing))
             .u16(self.events.0);
         h.finish()
     }
@@ -239,7 +258,7 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
                 s.mode = Mode::Sliding {
                     ticks_left: p.slide_ticks,
                 };
-                s.events.add(Events::SLID);
+                s.events |= Events::SLID;
             }
         }
         Mode::Airborne => {
@@ -309,7 +328,7 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
     }
     if blocked {
         s.vx = 0.0;
-        s.events.add(Events::BLOCKED);
+        s.events |= Events::BLOCKED;
     }
     s.x = nx;
     // ANCHOR_END: step_move_x
@@ -336,7 +355,7 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
     s.y = ny;
     if bumped {
         s.vy = 0.0;
-        s.events.add(Events::HEAD_BUMP);
+        s.events |= Events::HEAD_BUMP;
     }
     // ANCHOR_END: step_move_y
 
@@ -345,14 +364,14 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
     if landed {
         s.vy = 0.0;
         if s.mode == Mode::Airborne {
-            s.events.add(Events::LANDED);
+            s.events |= Events::LANDED;
             let hard = impact > p.hard_landing_speed;
             // `bracing` was set from this tick's input before the landing.
             if hard && s.bracing {
-                s.events.add(Events::BRACED);
+                s.events |= Events::BRACED;
                 s.mode = Mode::Running;
             } else if hard {
-                s.events.add(Events::HARD_LANDING);
+                s.events |= Events::HARD_LANDING;
                 s.vx *= p.stumble_speed_factor;
                 s.mode = Mode::Stumbling {
                     ticks_left: p.stumble_ticks,
@@ -375,10 +394,10 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
 
     if s.y < track.kill_y {
         s.mode = Mode::Fallen;
-        s.events.add(Events::FELL);
+        s.events |= Events::FELL;
     } else if s.x >= track.finish_x {
         s.mode = Mode::Finished;
-        s.events.add(Events::FINISHED);
+        s.events |= Events::FINISHED;
     }
 
     s.prev_input = input;
@@ -392,7 +411,7 @@ fn jump(track: &Track, s: &mut SimState) {
     s.mode = Mode::Airborne;
     s.jump_buffer = 0;
     s.coyote = 0;
-    s.events.add(Events::JUMPED);
+    s.events |= Events::JUMPED;
 }
 // ANCHOR_END: jump_fn
 
@@ -428,7 +447,7 @@ mod tests {
         let mut all = Events::default();
         for _ in 0..ticks {
             step(track, s, input);
-            all.0 |= s.events.0;
+            all |= s.events;
         }
         all
     }
@@ -492,7 +511,7 @@ mod tests {
             step(&t, &mut s, Input::RIGHT);
         }
         run_for(&t, &mut s, Input::RIGHT, 3);
-        step(&t, &mut s, Input::RIGHT.with(Input::JUMP));
+        step(&t, &mut s, Input::RIGHT | Input::JUMP);
         assert!(s.events.has(Events::JUMPED));
     }
     // ANCHOR_END: test_buffer_coyote
@@ -545,7 +564,7 @@ mod tests {
         while s.x < 10.0 {
             step(&t, &mut s, Input::RIGHT);
         }
-        step(&t, &mut s, Input::RIGHT.with(Input::DOWN));
+        step(&t, &mut s, Input::RIGHT | Input::DOWN);
         assert!(s.events.has(Events::SLID));
         let mut crawled = false;
         while s.x < 23.0 && s.tick < 2000 {
@@ -581,12 +600,12 @@ mod tests {
             while s.tick < 400 {
                 let air = s.mode == Mode::Airborne;
                 let input = if brace && air {
-                    Input::RIGHT.with(Input::DOWN)
+                    Input::RIGHT | Input::DOWN
                 } else {
                     Input::RIGHT
                 };
                 step(&t, &mut s, input);
-                all.0 |= s.events.0;
+                all |= s.events;
             }
             assert!(all.has(expect), "brace={brace}: {all:?}");
         }
@@ -609,8 +628,8 @@ mod tests {
             },
         ]);
         let script = |tick: u32| match tick {
-            200 => Input::RIGHT.with(Input::JUMP),
-            400..=410 => Input::RIGHT.with(Input::DOWN),
+            200 => Input::RIGHT | Input::JUMP,
+            400..=410 => Input::RIGHT | Input::DOWN,
             _ => Input::RIGHT,
         };
         let mut a = SimState::spawn(&t);

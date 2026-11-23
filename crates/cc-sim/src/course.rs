@@ -4,6 +4,8 @@
 //! The world is a lane: x runs along the course, y is up, both in meters. The game
 //! draws it in 3D, but the referee only needs the lane.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::hash::StableHasher;
@@ -98,8 +100,8 @@ pub enum CourseError {
     BadParam(BadParam),
 }
 
-impl std::fmt::Display for CourseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for CourseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CourseError::Parse(e) => write!(f, "cannot parse course: {e}"),
             CourseError::EmptyPiece { index } => {
@@ -135,12 +137,18 @@ impl std::fmt::Display for CourseError {
 
 impl std::error::Error for CourseError {}
 
+impl From<BadParam> for CourseError {
+    fn from(bad: BadParam) -> Self {
+        CourseError::BadParam(bad)
+    }
+}
+
 impl Course {
     // ANCHOR: parse_with
     /// Parse with any deserializer, e.g. `Course::parse_with(text, ron::from_str)`, then
     /// validate. The crate itself depends on no format: the game, the CLI and the tests
     /// use `ron`; the server may use JSON.
-    pub fn parse_with<'a, E: std::fmt::Display>(
+    pub fn parse_with<'a, E: fmt::Display>(
         text: &'a str,
         parse: impl FnOnce(&'a str) -> Result<Course, E>,
     ) -> Result<Course, CourseError> {
@@ -163,18 +171,18 @@ impl Course {
                 return Err(CourseError::NotFiniteField { field });
             }
         }
-        self.params.check().map_err(CourseError::BadParam)?;
+        self.params.check()?;
         for (index, piece) in self.pieces.iter().enumerate() {
             let finite = match *piece {
                 Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => {
-                    [x0, x1, top].iter().all(|v| v.is_finite())
+                    [x0, x1, top].into_iter().all(f32::is_finite)
                 }
                 Piece::LowBeam {
                     x0,
                     x1,
                     bottom,
                     thickness,
-                } => [x0, x1, bottom, thickness].iter().all(|v| v.is_finite()),
+                } => [x0, x1, bottom, thickness].into_iter().all(f32::is_finite),
             };
             if !finite {
                 return Err(CourseError::NotFinite { index });

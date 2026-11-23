@@ -5,6 +5,9 @@
 //! the game never has to read `just_pressed` inside a fixed step, where a press can be
 //! missed or counted twice.
 
+use std::fmt;
+use std::ops::{BitOr, BitOrAssign};
+
 use serde::{Deserialize, Serialize};
 
 // ANCHOR: input_struct
@@ -42,6 +45,7 @@ impl Input {
         self.0 & buttons.0 == buttons.0 && buttons.0 != 0
     }
 
+    /// `self | buttons`, usable in `const` items (trait operators are not `const`).
     pub const fn with(self, buttons: Input) -> Input {
         Input(self.0 | buttons.0)
     }
@@ -74,20 +78,32 @@ impl Input {
     // ANCHOR_END: direction
 }
 
-impl std::fmt::Debug for Input {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == 0 {
+impl BitOr for Input {
+    type Output = Input;
+
+    fn bitor(self, rhs: Input) -> Input {
+        self.with(rhs)
+    }
+}
+
+impl BitOrAssign for Input {
+    fn bitor_assign(&mut self, rhs: Input) {
+        *self = self.with(rhs);
+    }
+}
+
+impl fmt::Debug for Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self == Input::NONE {
             return f.write_str("NONE");
         }
-        let mut first = true;
-        for (button, name) in Input::NAMES {
-            if self.has(button) {
-                if !first {
-                    f.write_str("|")?;
-                }
-                f.write_str(name)?;
-                first = false;
-            }
+        let mut names = Input::NAMES
+            .iter()
+            .filter(|&&(button, _)| self.has(button))
+            .map(|&(_, name)| name);
+        if let Some(first) = names.next() {
+            f.write_str(first)?;
+            names.try_for_each(|name| write!(f, "|{name}"))?;
         }
         Ok(())
     }
@@ -101,10 +117,10 @@ mod tests {
     // ANCHOR: input_test
     fn edges_and_direction() {
         let prev = Input::RIGHT;
-        let now = Input::RIGHT.with(Input::JUMP);
+        let now = Input::RIGHT | Input::JUMP;
         assert_eq!(now.pressed_since(prev), Input::JUMP);
         assert_eq!(prev.pressed_since(now), Input::NONE);
-        assert_eq!(Input::LEFT.with(Input::RIGHT).direction(), 0);
+        assert_eq!((Input::LEFT | Input::RIGHT).direction(), 0);
         assert_eq!(Input::LEFT.direction(), -1);
         assert_eq!(format!("{:?}", now), "RIGHT|JUMP");
     }

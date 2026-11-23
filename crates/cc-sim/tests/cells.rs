@@ -97,7 +97,7 @@ fn run_until(
         }
         let held = input(s);
         step(track, s, held);
-        all.0 |= s.events.0;
+        all |= s.events;
     }
     panic!("not done after 10 s: {s:?}");
 }
@@ -147,7 +147,7 @@ fn run_on_ground() {
     step(&t, &mut top, Input::RIGHT);
     assert_eq!(top.vx, p.run_speed, "top speed holds");
     let to_stop = (p.run_speed / p.ground_decel * TICK_HZ as f32).round() as u32;
-    for held in [Input::NONE, Input::LEFT.with(Input::RIGHT)] {
+    for held in [Input::NONE, Input::LEFT | Input::RIGHT] {
         let ticks = ticks_until(&t, &top, held, |vx| vx == 0.0);
         assert!(
             (to_stop..=to_stop + 1).contains(&ticks),

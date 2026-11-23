@@ -1,7 +1,9 @@
 //! The simulator against the textbook. These numbers are also the first Dojo lesson:
 //! a stepped simulation is close to the formula, and the difference can be explained.
 
-use cc_sim::{Course, Events, Input, Params, Piece, SimState, TICK_HZ, Track, step};
+use cc_sim::{
+    Course, DT, Events, Input, Params, Piece, SimState, TICK_HZ, Track, step,
+};
 
 fn flat_track(params: Params) -> Track {
     let course = Course {
@@ -28,7 +30,7 @@ fn running_jump(track: &Track) -> (f32, f32, u32) {
     while s.vx < track.params.run_speed {
         step(track, &mut s, Input::RIGHT);
     }
-    step(track, &mut s, Input::RIGHT.with(Input::JUMP));
+    step(track, &mut s, Input::RIGHT | Input::JUMP);
     assert!(s.events.has(Events::JUMPED));
     // Take-off is measured from the start of the jump tick.
     let x0 = s.x - s.vx / TICK_HZ as f32;
@@ -57,7 +59,7 @@ fn running_jump_matches_projectile_formula() {
 
     // Semi-implicit Euler with dt = 1/120 lands within a tick or so of the formula, and
     // its apex is lower by about v·dt/2. Both errors shrink as dt does.
-    let dt = 1.0 / TICK_HZ as f32;
+    let dt = DT;
     assert!(
         (range - exact_range).abs() <= 1.5 * p.run_speed * dt,
         "range {range} vs {exact_range}"
@@ -95,8 +97,8 @@ fn the_same_inputs_give_the_same_bits() {
     let track = flat_track(Params::EARTH);
     let script = |tick: u32| -> Input {
         match tick % 97 {
-            0 => Input::RIGHT.with(Input::JUMP),
-            40..=45 => Input::RIGHT.with(Input::DOWN),
+            0 => Input::RIGHT | Input::JUMP,
+            40..=45 => Input::RIGHT | Input::DOWN,
             60..=70 => Input::NONE,
             _ => Input::RIGHT,
         }

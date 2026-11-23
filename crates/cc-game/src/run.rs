@@ -4,6 +4,8 @@
 //! `MinimalPlugins` (see `tests/replay.rs`). Rendering and input are separate plugins
 //! that only read [`Run`] or write [`HeldInput`].
 
+use std::collections::VecDeque;
+
 use bevy::prelude::*;
 use cc_sim::{
     Course, Events, Input, RunSummary, SimState, TICK_HZ, Tape, Track, step, summarize,
@@ -56,6 +58,16 @@ pub enum InputSource {
     Replay(Tape),
 }
 
+impl InputSource {
+    /// The input for `tick`: the `live` mask, or the tape's input at that tick.
+    pub fn input_at(&self, tick: u32, live: Input) -> Input {
+        match self {
+            InputSource::Live => live,
+            InputSource::Replay(tape) => tape.input_at(tick),
+        }
+    }
+}
+
 /// The buttons held right now. The simulator derives presses itself, so this is all
 /// the fixed step needs from the keyboard: no `just_pressed` inside `FixedUpdate`.
 #[derive(Resource, Default, Clone, Copy, Debug)]
@@ -65,7 +77,7 @@ pub struct HeldInput(pub Input);
 // ANCHOR: messages
 /// Recent simulator events, newest last, for the HUD.
 #[derive(Resource, Default)]
-pub struct EventLog(pub Vec<(u32, Events)>);
+pub struct EventLog(pub VecDeque<(u32, Events)>);
 
 /// Sent once when a run finishes or falls.
 #[derive(Message, Clone, Copy, Debug)]
@@ -129,18 +141,15 @@ fn step_run(
         run.prev = run.current.clone();
         return;
     }
-    let input = match &*source {
-        InputSource::Live => held.0,
-        InputSource::Replay(tape) => tape.input_at(run.current.tick),
-    };
+    let input = source.input_at(run.current.tick, held.0);
     run.tape.record(run.current.tick, input);
     run.prev = run.current.clone();
     step(&active.track, &mut run.current, input);
 
-    if run.current.events.0 != 0 {
-        log.0.push((run.current.tick, run.current.events));
+    if !run.current.events.is_empty() {
+        log.0.push_back((run.current.tick, run.current.events));
         if log.0.len() > LOG_LEN {
-            log.0.remove(0);
+            log.0.pop_front();
         }
     }
     if run.current.mode.is_final() {
@@ -158,7 +167,8 @@ fn restart_run(
     mut run: ResMut<Run>,
     mut log: ResMut<EventLog>,
 ) {
-    if requests.read().count() > 0 {
+    if !requests.is_empty() {
+        requests.clear();
         *run = Run::new(&active.track);
         log.0.clear();
     }

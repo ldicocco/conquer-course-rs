@@ -413,7 +413,7 @@ again for the book with the same commands.
 
 1. Add a third prediction, "slide now", drawn only when a slide could start (running at
    `slide_min_speed` or faster and DOWN not held).
-   *Hint:* `predict(track, s, held.with(Input::DOWN), held)`; choose a color that is
+   *Hint:* `predict(track, s, held | Input::DOWN, held)`; choose a color that is
    easy to tell from the other two.
 2. Show the timing window of the next jump in the HUD: how many ticks earlier or later
    than now a jump would still succeed.

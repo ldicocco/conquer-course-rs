@@ -1,10 +1,13 @@
 //! Unattended runs: record the tape, take a screenshot, exit. Used to check the game
 //! from scripts (and later to film demos, Step 10).
 
-use std::path::PathBuf;
+use std::error::Error;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+
+use cc_sim::Tape;
 
 use crate::run::{Run, RunEnded};
 
@@ -53,20 +56,14 @@ fn on_run_ended(
             "run ended: {:?} after {} ticks ({:.3} s), hash {:016x}, {} presses",
             summary.outcome,
             summary.ticks,
-            summary.ticks as f32 / cc_sim::TICK_HZ as f32,
+            cc_sim::seconds(summary.ticks),
             summary.final_hash,
             run.tape.presses()
         );
         if let Some(path) = &settings.record {
-            match ron::ser::to_string_pretty(
-                &run.tape,
-                ron::ser::PrettyConfig::new().depth_limit(2),
-            ) {
-                Ok(text) => match std::fs::write(path, text + "\n") {
-                    Ok(()) => println!("tape written to {}", path.display()),
-                    Err(e) => eprintln!("cannot write {}: {e}", path.display()),
-                },
-                Err(e) => eprintln!("cannot serialize the tape: {e}"),
+            match write_tape(path, &run.tape) {
+                Ok(()) => println!("tape written to {}", path.display()),
+                Err(e) => eprintln!("cannot write {}: {e}", path.display()),
             }
         }
         if settings.exit_on_end
@@ -78,6 +75,12 @@ fn on_run_ended(
     }
 }
 // ANCHOR_END: on_run_ended
+
+fn write_tape(path: &Path, tape: &Tape) -> Result<(), Box<dyn Error>> {
+    let pretty = ron::ser::PrettyConfig::new().depth_limit(2);
+    std::fs::write(path, ron::ser::to_string_pretty(tape, pretty)? + "\n")?;
+    Ok(())
+}
 
 // ANCHOR: take_screenshot
 fn take_screenshot(
@@ -116,7 +119,7 @@ fn take_screenshot(
 
 // ANCHOR: count_down
 fn count_down(mut state: ResMut<CaptureState>, mut exit: MessageWriter<AppExit>) {
-    if let Some(frames) = state.exit_in.as_mut() {
+    if let Some(frames) = &mut state.exit_in {
         if *frames == 0 {
             exit.write(AppExit::Success);
         } else {

@@ -1,7 +1,7 @@
 //! Text on screen: time, speed and state; recent events; how to play; the result.
 
 use bevy::prelude::*;
-use cc_sim::{Events, Mode, Outcome, TICK_HZ};
+use cc_sim::{Events, Mode, Outcome, seconds};
 
 use crate::keyboard::HELP;
 use crate::run::{ActiveCourse, EventLog, InputSource, Run};
@@ -79,10 +79,6 @@ fn spawn_hud(mut commands: Commands) {
 }
 // ANCHOR_END: spawn_hud
 
-fn seconds(ticks: u32) -> f32 {
-    ticks as f32 / TICK_HZ as f32
-}
-
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::Running => "running",
@@ -108,8 +104,8 @@ fn event_names(e: Events) -> String {
         (Events::FINISHED, "finish"),
     ];
     all.iter()
-        .filter(|(f, _)| e.has(*f))
-        .map(|(_, n)| *n)
+        .filter(|&&(flag, _)| e.has(flag))
+        .map(|&(_, name)| name)
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -127,9 +123,9 @@ fn update_hud(
     let p = &active.track.params;
     let speed = s.vx.abs();
     let bar_len = 20;
-    let filled = ((speed / p.run_speed) * bar_len as f32).round() as usize;
-    let bar: String =
-        "#".repeat(filled.min(bar_len)) + &"-".repeat(bar_len - filled.min(bar_len));
+    let filled =
+        (((speed / p.run_speed) * bar_len as f32).round() as usize).min(bar_len);
+    let bar = "#".repeat(filled) + &"-".repeat(bar_len - filled);
     // How far a jump started now would carry, by the formula (the debug view shows the
     // simulator's answer).
     let reach = if s.mode == Mode::Running {
@@ -150,7 +146,7 @@ fn update_hud(
         .iter()
         .rev()
         .take(4)
-        .map(|(tick, e)| format!("  {:>6.2} s  {}", seconds(*tick), event_names(*e)))
+        .map(|&(tick, e)| format!("  {:>6.2} s  {}", seconds(tick), event_names(e)))
         .collect();
     stats.0 = format!(
         "{}{replay}\n\

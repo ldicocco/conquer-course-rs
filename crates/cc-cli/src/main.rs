@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use cc_sim::primitives::{Move, ObstacleKind, Status, TABLE, cell};
-use cc_sim::{Course, Golden, Outcome, SimState, Tape, Track, replay, step};
+use cc_sim::{Course, Golden, Outcome, SimState, Tape, Track, replay, seconds, step};
 use clap::{Parser, Subcommand};
 
 /// Longest run any tool simulates: 10 minutes.
@@ -174,8 +174,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 result.tape.presses(),
                 result.steps
             );
-            for (tick, input) in &result.tape.changes {
-                println!("  {tick:>5}  {:>7.3} s  {input:?}", seconds(*tick));
+            for &(tick, input) in &result.tape.changes {
+                println!("  {tick:>5}  {:>7.3} s  {input:?}", seconds(tick));
             }
             if let Some(out) = out {
                 std::fs::write(
@@ -210,10 +210,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn seconds(ticks: u32) -> f32 {
-    ticks as f32 / cc_sim::TICK_HZ as f32
-}
-
 // ANCHOR: trace_run
 fn trace_run(track: &Track, tape: &Tape, every: u32) {
     println!(
@@ -224,7 +220,7 @@ fn trace_run(track: &Track, tape: &Tape, every: u32) {
     while !s.mode.is_final() && s.tick < MAX_TICKS {
         let input = tape.input_at(s.tick);
         step(track, &mut s, input);
-        if s.tick.is_multiple_of(every) || s.events.0 != 0 {
+        if s.tick.is_multiple_of(every) || !s.events.is_empty() {
             println!(
                 "{:>6} {:>8.3} {:>7.3} {:>7.3} {:>7.3} {:>7.3}  {:<24} {:<14} {:?}",
                 s.tick,
@@ -241,6 +237,11 @@ fn trace_run(track: &Track, tape: &Tape, every: u32) {
     }
 }
 // ANCHOR_END: trace_run
+
+/// Number of cells of the primitives table with this status.
+fn count(status: Status) -> usize {
+    TABLE.iter().filter(|c| c.status == status).count()
+}
 
 fn print_table(rules: bool) {
     let short = |o: ObstacleKind| format!("{o:?}");
@@ -261,7 +262,6 @@ fn print_table(rules: bool) {
         }
         println!();
     }
-    let count = |st: Status| TABLE.iter().filter(|c| c.status == st).count();
     println!(
         "\n{} implemented, {} planned, {} not applicable",
         count(Status::Implemented),
@@ -297,7 +297,6 @@ fn print_table_markdown() {
             .collect();
         println!("| {m:?} | {} |", row.join(" | "));
     }
-    let count = |st: Status| TABLE.iter().filter(|c| c.status == st).count();
     println!(
         "\n{} implemented, {} planned, {} not applicable.\n",
         count(Status::Implemented),
@@ -320,42 +319,36 @@ fn print_table_markdown() {
 fn print_params(markdown: bool) {
     let p = cc_sim::Params::EARTH;
     let g = p.gravity;
-    let rows: Vec<(&str, String, &str)> = vec![
-        ("gravity", format!("{}", p.gravity), "m/s²"),
-        ("body_width", format!("{}", p.body_width), "m"),
-        ("body_height", format!("{}", p.body_height), "m"),
-        ("slide_height", format!("{}", p.slide_height), "m"),
-        ("shoulder_height", format!("{}", p.shoulder_height), "m"),
-        ("arm_reach", format!("{}", p.arm_reach), "m"),
-        ("run_speed", format!("{}", p.run_speed), "m/s"),
-        ("run_accel", format!("{}", p.run_accel), "m/s²"),
-        ("ground_decel", format!("{}", p.ground_decel), "m/s²"),
-        ("air_accel", format!("{}", p.air_accel), "m/s²"),
-        ("jump_speed", format!("{}", p.jump_speed), "m/s"),
-        ("coyote_ticks", format!("{}", p.coyote_ticks), "ticks"),
-        (
-            "jump_buffer_ticks",
-            format!("{}", p.jump_buffer_ticks),
-            "ticks",
-        ),
-        ("slide_min_speed", format!("{}", p.slide_min_speed), "m/s"),
-        ("slide_ticks", format!("{}", p.slide_ticks), "ticks"),
-        ("slide_decel", format!("{}", p.slide_decel), "m/s²"),
-        ("crawl_speed", format!("{}", p.crawl_speed), "m/s"),
-        (
-            "hard_landing_speed",
-            format!("{}", p.hard_landing_speed),
-            "m/s",
-        ),
-        ("stumble_ticks", format!("{}", p.stumble_ticks), "ticks"),
-        (
-            "stumble_speed_factor",
-            format!("{}", p.stumble_speed_factor),
-            "",
-        ),
+    // One row per field; the name comes from the identifier itself.
+    macro_rules! rows {
+        ($($field:ident $unit:literal),+ $(,)?) => {
+            [$((stringify!($field), p.$field.to_string(), $unit)),+]
+        };
+    }
+    let rows = rows![
+        gravity "m/s²",
+        body_width "m",
+        body_height "m",
+        slide_height "m",
+        shoulder_height "m",
+        arm_reach "m",
+        run_speed "m/s",
+        run_accel "m/s²",
+        ground_decel "m/s²",
+        air_accel "m/s²",
+        jump_speed "m/s",
+        coyote_ticks "ticks",
+        jump_buffer_ticks "ticks",
+        slide_min_speed "m/s",
+        slide_ticks "ticks",
+        slide_decel "m/s²",
+        crawl_speed "m/s",
+        hard_landing_speed "m/s",
+        stumble_ticks "ticks",
+        stumble_speed_factor "",
     ];
     let airtime = 2.0 * p.jump_speed / g;
-    let derived: Vec<(&str, String, &str)> = vec![
+    let derived = [
         ("jump apex, v²/2g", format!("{:.3}", p.jump_apex()), "m"),
         (
             "airtime of a jump on flat ground, 2v/g",
@@ -384,7 +377,7 @@ fn print_params(markdown: bool) {
         ),
         (
             "slide duration",
-            format!("{:.2}", f32::from(p.slide_ticks) / cc_sim::TICK_HZ as f32),
+            format!("{:.2}", seconds(u32::from(p.slide_ticks))),
             "s",
         ),
         (
@@ -423,7 +416,7 @@ fn print_params(markdown: bool) {
 // ANCHOR: golden_cmd
 fn golden(write: bool) -> Result<ExitCode> {
     let mut names: Vec<String> = std::fs::read_dir(courses_dir())?
-        .filter_map(|e| e.ok())
+        .flatten()
         .filter_map(|e| {
             e.file_name()
                 .to_str()?
