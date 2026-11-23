@@ -128,7 +128,7 @@ fn trace_run(track: &Track, tape: &Tape, every: u32) {
     while !s.mode.is_final() && s.tick < MAX_TICKS {
         let input = tape.input_at(s.tick);
         step(track, &mut s, input);
-        if s.tick.is_multiple_of(every) || s.events.0 != 0 {
+        if s.tick.is_multiple_of(every) || !s.events.is_empty() {
             println!(
                 "{:>6} {:>8.3} {:>7.3} {:>7.3} {:>7.3} {:>7.3}  {:<24} {:<14} {:?}",
                 s.tick,
@@ -515,7 +515,7 @@ The base input braces while falling:
 /// falling.
 fn base_input(s: &SimState) -> Input {
     if s.mode == Mode::Airborne && s.vy < 0.0 {
-        Input::RIGHT.with(Input::DOWN)
+        Input::RIGHT | Input::DOWN
     } else {
         Input::RIGHT
     }
@@ -536,7 +536,7 @@ pub fn autopilot(track: &Track, max_ticks: u32) -> AutopilotResult {
         let base_run = rollout(track, &s, base, &mut steps);
         if !base_run.ok {
             for extra in [Input::JUMP, Input::DOWN] {
-                let candidate = base.with(extra);
+                let candidate = base | extra;
                 // Only a fresh press does anything.
                 if !candidate.pressed_since(s.prev_input).has(extra)
                     || !worth_it(track, &s, candidate, &base_run, &mut steps)
@@ -550,7 +550,7 @@ pub fn autopilot(track: &Track, max_ticks: u32) -> AutopilotResult {
                 let mut later = s.clone();
                 step(track, &mut later, base);
                 steps += 1;
-                let later_candidate = base_input(&later).with(extra);
+                let later_candidate = base_input(&later) | extra;
                 let can_wait = s.vx.abs() >= MIN_WAIT_SPEED
                     && !later.mode.is_final()
                     && later_candidate.pressed_since(later.prev_input).has(extra)

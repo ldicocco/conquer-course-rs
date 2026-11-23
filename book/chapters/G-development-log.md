@@ -177,3 +177,27 @@ of which changes a run on the existing courses (the golden hashes are unchanged)
   written by `--out` and `--record` now end with a newline, like golden files.
 - PLAN.md's contract and Step 0 now describe what was built, with a note on the first
   draft.
+
+## 2026-11-23 · Idiomatic Rust
+
+A refactoring pass with no change in behavior: the golden files regenerate byte for
+byte, and the output of `cc-cli params`, `table` and `run --trace` is identical.
+
+- **Flag types use the standard operators.** `Input` and `Events` implement `BitOr`
+  and `BitOrAssign`, so code writes `Input::RIGHT | Input::JUMP` and
+  `all |= s.events` instead of reaching into the bits. `Input::with` stays for `const`
+  items, where trait operators can't be used. `Events::is_empty` replaces
+  `events.0 != 0`, and their `Debug` output no longer allocates.
+- **Errors convert with `From`.** `CourseError` implements `From<BadParam>`, so
+  `validate` calls `self.params.check()?`.
+- **Iterators instead of counters.** `replay` walks the tape with `Peekable::next_if`,
+  `Tape::presses` zips each input with the one before it, and `Tape::record` matches on
+  `last_mut` instead of calling `expect` on a state it had just checked.
+- **One helper, not three copies.** `cc_sim::seconds` converts ticks for display in
+  the CLI, the HUD and the capture plugin, and `InputSource::input_at` chooses the
+  input for both the step and the debug view.
+- **The game shell:** `EventLog` is a `VecDeque` (it dropped its oldest entry with
+  `Vec::remove(0)`), `BUTTONS` pairs each action with its button instead of a list
+  plus a lookup that returned `Option`, `spawn_box` takes an `Aabb` instead of
+  needing `#[allow(clippy::too_many_arguments)]`, and `cc-cli params` builds its rows
+  with a macro that takes each field's name from its identifier.

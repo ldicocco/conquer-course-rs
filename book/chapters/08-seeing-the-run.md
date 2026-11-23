@@ -141,28 +141,30 @@ anonymous solid boxes:
 for piece in &active.course.pieces {
     match *piece {
         Piece::Ground { x0, x1, top } => {
+            let y0 = top - GROUND_DEPTH;
+            let solid = Aabb {
+                x0,
+                x1,
+                y0,
+                y1: top,
+            };
             spawn_box(
                 &mut commands,
                 &mut meshes,
                 ground.clone(),
-                x0,
-                x1,
-                top - GROUND_DEPTH,
-                top,
+                solid,
                 LANE_DEPTH,
             );
         }
         Piece::Wall { x0, x1, top } => {
-            spawn_box(
-                &mut commands,
-                &mut meshes,
-                wall.clone(),
+            let y0 = top - GROUND_DEPTH;
+            let solid = Aabb {
                 x0,
                 x1,
-                top - GROUND_DEPTH,
-                top,
-                LANE_DEPTH,
-            );
+                y0,
+                y1: top,
+            };
+            spawn_box(&mut commands, &mut meshes, wall.clone(), solid, LANE_DEPTH);
         }
         Piece::LowBeam {
             x0,
@@ -170,14 +172,13 @@ for piece in &active.course.pieces {
             bottom,
             thickness,
         } => {
+            let (y0, y1) = (bottom, bottom + thickness);
+            let solid = Aabb { x0, x1, y0, y1 };
             spawn_box(
                 &mut commands,
                 &mut meshes,
                 beam.clone(),
-                x0,
-                x1,
-                bottom,
-                bottom + thickness,
+                solid,
                 LANE_DEPTH + 0.6,
             );
             // Posts at both ends, behind and in front of the lane: decoration only.
@@ -207,20 +208,19 @@ Each beam gets four gray posts outside the lane: pure decoration, since the simu
 knows nothing about them, and placed outside the lane so they never look like something
 the runner could hit.
 
-`spawn_box` is the one helper, a cuboid with a material at the right place:
+`spawn_box` is the one helper, a cuboid with a material at the right place. It takes
+the box as the simulator's own `Aabb`, the type `Track` stores its solids in:
 
 ```rust
-#[allow(clippy::too_many_arguments)]
+/// A box covering `solid` in the lane, `depth` deep across it.
 fn spawn_box(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     material: Handle<StandardMaterial>,
-    x0: f32,
-    x1: f32,
-    y0: f32,
-    y1: f32,
+    solid: Aabb,
     depth: f32,
 ) {
+    let Aabb { x0, x1, y0, y1 } = solid;
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::new(x1 - x0, y1 - y0, depth))),
         MeshMaterial3d(material),
@@ -460,8 +460,7 @@ fn pose_player(
         // Lying back so the figure is about slide_height tall.
         Mode::Sliding { .. } => (1.1, 1.0),
         Mode::Stumbling { .. } => (-0.55, 0.85),
-        Mode::Fallen => (0.0, 1.0),
-        Mode::Finished => (0.0, 1.0),
+        Mode::Fallen | Mode::Finished => (0.0, 1.0),
     };
     let target = Quat::from_rotation_y(facing) * Quat::from_rotation_z(lean);
     let k = 1.0 - (-18.0 * time.delta_secs()).exp();

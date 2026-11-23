@@ -143,6 +143,16 @@ pub enum InputSource {
     Replay(Tape),
 }
 
+impl InputSource {
+    /// The input for `tick`: the `live` mask, or the tape's input at that tick.
+    pub fn input_at(&self, tick: u32, live: Input) -> Input {
+        match self {
+            InputSource::Live => live,
+            InputSource::Replay(tape) => tape.input_at(tick),
+        }
+    }
+}
+
 /// The buttons held right now. The simulator derives presses itself, so this is all
 /// the fixed step needs from the keyboard: no `just_pressed` inside `FixedUpdate`.
 #[derive(Resource, Default, Clone, Copy, Debug)]
@@ -163,7 +173,7 @@ The remaining types are the messages and the event log:
 ```rust
 /// Recent simulator events, newest last, for the HUD.
 #[derive(Resource, Default)]
-pub struct EventLog(pub Vec<(u32, Events)>);
+pub struct EventLog(pub VecDeque<(u32, Events)>);
 
 /// Sent once when a run finishes or falls.
 #[derive(Message, Clone, Copy, Debug)]
@@ -261,18 +271,15 @@ fn step_run(
         run.prev = run.current.clone();
         return;
     }
-    let input = match &*source {
-        InputSource::Live => held.0,
-        InputSource::Replay(tape) => tape.input_at(run.current.tick),
-    };
+    let input = source.input_at(run.current.tick, held.0);
     run.tape.record(run.current.tick, input);
     run.prev = run.current.clone();
     step(&active.track, &mut run.current, input);
 
-    if run.current.events.0 != 0 {
-        log.0.push((run.current.tick, run.current.events));
+    if !run.current.events.is_empty() {
+        log.0.push_back((run.current.tick, run.current.events));
         if log.0.len() > LOG_LEN {
-            log.0.remove(0);
+            log.0.pop_front();
         }
     }
     if run.current.mode.is_final() {
@@ -288,8 +295,9 @@ In order:
 1. If the run is over, copy `current` into `prev` and return. A finished or fallen run
    stays still on screen instead of being interpolated forever between its last two
    states.
-2. Choose the input: the held mask for a live run, the tape's input at the current
-   tick for a replay. `tape.input_at(tick)` is the same lookup the command-line
+2. Choose the input with `InputSource::input_at`: the held mask for a live run, the
+   tape's input at the current tick for a replay. `tape.input_at(tick)` is the same
+   lookup the command-line
    replay uses, so a replay inside Bevy and a replay in `cc-cli` read the same
    inputs.
 3. Record the input on the run's own tape, at the tick it applies to. For a replay this
@@ -319,7 +327,8 @@ fn restart_run(
     mut run: ResMut<Run>,
     mut log: ResMut<EventLog>,
 ) {
-    if requests.read().count() > 0 {
+    if !requests.is_empty() {
+        requests.clear();
         *run = Run::new(&active.track);
         log.0.clear();
     }
@@ -410,34 +419,21 @@ pub enum Action {
 }
 
 impl Action {
-    /// The actions that hold a simulator button.
-    const BUTTONS: [Action; 6] = [
-        Action::Left,
-        Action::Right,
-        Action::Jump,
-        Action::Down,
-        Action::GrabLeft,
-        Action::GrabRight,
+    /// The actions that hold a simulator button, and the button each one holds.
+    const BUTTONS: [(Action, Input); 6] = [
+        (Action::Left, Input::LEFT),
+        (Action::Right, Input::RIGHT),
+        (Action::Jump, Input::JUMP),
+        (Action::Down, Input::DOWN),
+        (Action::GrabLeft, Input::GRAB_L),
+        (Action::GrabRight, Input::GRAB_R),
     ];
-
-    /// The simulator button an action holds, if any.
-    fn button(self) -> Option<Input> {
-        match self {
-            Action::Left => Some(Input::LEFT),
-            Action::Right => Some(Input::RIGHT),
-            Action::Jump => Some(Input::JUMP),
-            Action::Down => Some(Input::DOWN),
-            Action::GrabLeft => Some(Input::GRAB_L),
-            Action::GrabRight => Some(Input::GRAB_R),
-            Action::Restart | Action::ToggleDebug => None,
-        }
-    }
 }
 ```
 
 Six actions hold a simulator button; two (`Restart`, `ToggleDebug`) are commands for
-the shell and never reach the simulator. `button` maps one to the other, and `BUTTONS`
-lists the six that do. The list is explicit because leafwing 0.22's `Actionlike` no
+the shell and never reach the simulator. `BUTTONS` pairs each of the six with the
+button it holds. The list is explicit because leafwing 0.22's `Actionlike` no
 longer provides a way to enumerate variants (see "How it was built" below), and an
 explicit list is clearer anyway: it says which actions are part of the simulator's
 input.
@@ -515,15 +511,10 @@ fn read_keys(
     mut restart: MessageWriter<RestartRun>,
     mut debug: ResMut<DebugView>,
 ) {
-    let mut mask = Input::NONE;
-    for action in Action::BUTTONS {
-        if let Some(button) = action.button()
-            && actions.pressed(&action)
-        {
-            mask = mask.with(button);
-        }
-    }
-    held.0 = mask;
+    held.0 = Action::BUTTONS
+        .iter()
+        .filter(|(action, _)| actions.pressed(action))
+        .fold(Input::NONE, |mask, &(_, button)| mask | button);
     if actions.just_pressed(&Action::Restart) {
         restart.write(RestartRun);
     }
@@ -533,8 +524,9 @@ fn read_keys(
 }
 ```
 
-For each button action, if leafwing says it is pressed (held), its bit goes into the
-mask. Then the mask is written to `HeldInput` with a plain assignment. This system
+The buttons of the actions leafwing says are pressed (held) are OR-ed into one mask,
+starting from `Input::NONE`, and the mask is written to `HeldInput` with a plain
+assignment. This system
 runs once per frame in `PreUpdate`, so every fixed tick in the frame's `FixedUpdate`
 sees the same mask. That is the definition of "held during the tick" for a live run.
 

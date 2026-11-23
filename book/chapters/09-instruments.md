@@ -132,11 +132,8 @@ fn predict(track: &Track, start: &SimState, first: Input, held: Input) -> Predic
         if s.events.has(Events::LANDED) {
             landings.push(Vec3::new(s.x, s.y, Z));
         }
-        if s.events.has(Events::BLOCKED) && s.mode == Mode::Running {
-            ok = false;
-            break;
-        }
-        if s.mode == Mode::Fallen {
+        let stopped = s.events.has(Events::BLOCKED) && s.mode == Mode::Running;
+        if stopped || s.mode == Mode::Fallen {
             ok = false;
             break;
         }
@@ -168,10 +165,7 @@ holding what the player holds.
 The drawing code uses two predictions:
 
 ```rust
-let held = match &*source {
-    InputSource::Live => held.0,
-    InputSource::Replay(tape) => tape.input_at(s.tick),
-};
+let held = source.input_at(s.tick, held.0);
 let keep = predict(track, s, held, held);
 let good = Color::srgb(0.1, 0.75, 0.3);
 let bad = Color::srgb(0.95, 0.2, 0.15);
@@ -182,9 +176,9 @@ for l in keep.landings {
 
 // "Jump now": only meaningful when a press would start a jump.
 let can_jump =
-    matches!(s.mode, Mode::Running) || (s.mode == Mode::Airborne && s.coyote > 0);
+    s.mode == Mode::Running || (s.mode == Mode::Airborne && s.coyote > 0);
 if can_jump && !held.has(Input::JUMP) {
-    let jump = predict(track, s, held.with(Input::JUMP), held);
+    let jump = predict(track, s, held | Input::JUMP, held);
     let color = if jump.ok {
         Color::srgb(1.0, 0.85, 0.2)
     } else {
@@ -334,9 +328,9 @@ fn update_hud(
     let p = &active.track.params;
     let speed = s.vx.abs();
     let bar_len = 20;
-    let filled = ((speed / p.run_speed) * bar_len as f32).round() as usize;
-    let bar: String =
-        "#".repeat(filled.min(bar_len)) + &"-".repeat(bar_len - filled.min(bar_len));
+    let filled =
+        (((speed / p.run_speed) * bar_len as f32).round() as usize).min(bar_len);
+    let bar = "#".repeat(filled) + &"-".repeat(bar_len - filled);
     // How far a jump started now would carry, by the formula (the debug view shows the
     // simulator's answer).
     let reach = if s.mode == Mode::Running {
@@ -357,7 +351,7 @@ fn update_hud(
         .iter()
         .rev()
         .take(4)
-        .map(|(tick, e)| format!("  {:>6.2} s  {}", seconds(*tick), event_names(*e)))
+        .map(|&(tick, e)| format!("  {:>6.2} s  {}", seconds(tick), event_names(e)))
         .collect();
     stats.0 = format!(
         "{}{replay}\n\
@@ -470,12 +464,11 @@ loaders are in `lib.rs`:
 ```rust
 /// Load a tape from a `.tape.ron` file or from a golden file.
 pub fn load_tape(path: &Path) -> Result<Tape, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| at(path, e))?;
     if let Ok(golden) = ron::from_str::<Golden>(&text) {
         return Ok(golden.tape);
     }
-    ron::from_str::<Tape>(&text).map_err(|e| format!("{}: {e}", path.display()))
+    ron::from_str::<Tape>(&text).map_err(|e| at(path, e))
 }
 ```
 
@@ -604,20 +597,14 @@ fn on_run_ended(
             "run ended: {:?} after {} ticks ({:.3} s), hash {:016x}, {} presses",
             summary.outcome,
             summary.ticks,
-            summary.ticks as f32 / cc_sim::TICK_HZ as f32,
+            cc_sim::seconds(summary.ticks),
             summary.final_hash,
             run.tape.presses()
         );
         if let Some(path) = &settings.record {
-            match ron::ser::to_string_pretty(
-                &run.tape,
-                ron::ser::PrettyConfig::new().depth_limit(2),
-            ) {
-                Ok(text) => match std::fs::write(path, text + "\n") {
-                    Ok(()) => println!("tape written to {}", path.display()),
-                    Err(e) => eprintln!("cannot write {}: {e}", path.display()),
-                },
-                Err(e) => eprintln!("cannot serialize the tape: {e}"),
+            match write_tape(path, &run.tape) {
+                Ok(()) => println!("tape written to {}", path.display()),
+                Err(e) => eprintln!("cannot write {}: {e}", path.display()),
             }
         }
         if settings.exit_on_end
@@ -687,7 +674,7 @@ The third exits:
 
 ```rust
 fn count_down(mut state: ResMut<CaptureState>, mut exit: MessageWriter<AppExit>) {
-    if let Some(frames) = state.exit_in.as_mut() {
+    if let Some(frames) = &mut state.exit_in {
         if *frames == 0 {
             exit.write(AppExit::Success);
         } else {
@@ -790,7 +777,7 @@ again for the book with the same commands.
 
 1. Add a third prediction, "slide now", drawn only when a slide could start (running at
    `slide_min_speed` or faster and DOWN not held).
-   *Hint:* `predict(track, s, held.with(Input::DOWN), held)`; choose a color that is
+   *Hint:* `predict(track, s, held | Input::DOWN, held)`; choose a color that is
    easy to tell from the other two.
 2. Show the timing window of the next jump in the HUD: how many ticks earlier or later
    than now a jump would still succeed.

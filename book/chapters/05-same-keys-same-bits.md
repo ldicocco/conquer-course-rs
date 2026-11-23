@@ -230,12 +230,12 @@ pub fn hash(&self) -> u64 {
         .f32(self.y)
         .f32(self.vx)
         .f32(self.vy)
-        .u8(self.facing as u8);
+        .u8(self.facing.cast_unsigned());
     self.mode.hash_into(&mut h);
     h.u16(self.prev_input.0)
         .u8(self.coyote)
         .u8(self.jump_buffer)
-        .u8(self.bracing as u8)
+        .u8(u8::from(self.bracing))
         .u16(self.events.0);
     h.finish()
 }
@@ -279,12 +279,10 @@ impl Tape {
 
     /// Append the input held at `tick`. Ticks must be recorded in order.
     pub fn record(&mut self, tick: u32, input: Input) {
-        match self.changes.last() {
-            Some(&(_, last)) if last == input => {}
-            Some(&(t, _)) if t == tick => {
-                self.changes.last_mut().expect("non-empty").1 = input;
-            }
-            Some(&(t, _)) => {
+        match self.changes.last_mut() {
+            Some((_, last)) if *last == input => {}
+            Some((t, last)) if *t == tick => *last = input,
+            Some(&mut (t, _)) => {
                 assert!(tick > t, "tape ticks must increase: {tick} after {t}");
                 self.changes.push((tick, input));
             }
@@ -304,13 +302,11 @@ impl Tape {
     /// Number of presses of any button (rising edges): a rough measure of how busy a
     /// run is.
     pub fn presses(&self) -> usize {
-        let mut prev = Input::NONE;
-        let mut n = 0;
-        for &(_, input) in &self.changes {
-            n += input.pressed_since(prev).0.count_ones() as usize;
-            prev = input;
-        }
-        n
+        let held = self.changes.iter().map(|&(_, input)| input);
+        let before = iter::once(Input::NONE).chain(held.clone());
+        held.zip(before)
+            .map(|(now, prev)| now.pressed_since(prev).0.count_ones() as usize)
+            .sum()
     }
 }
 ```
@@ -369,13 +365,12 @@ pub fn replay(
         });
     }
     let mut s = SimState::spawn(track);
-    let mut next = 0;
+    let mut changes = tape.changes.iter().peekable();
     let mut input = Input::NONE;
     while !s.mode.is_final() && s.tick < max_ticks {
         // Walk the changes with a cursor instead of a binary search per tick.
-        while next < tape.changes.len() && tape.changes[next].0 <= s.tick {
-            input = tape.changes[next].1;
-            next += 1;
+        while let Some(&(_, held)) = changes.next_if(|&&(t, _)| t <= s.tick) {
+            input = held;
         }
         step(track, &mut s, input);
     }
@@ -457,7 +452,7 @@ fn golden_tapes_replay_exactly() {
     let mut checked = 0;
     let mut entries: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(Result::ok)
         .collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -517,7 +512,7 @@ course the autopilot can't finish:
 ```rust
 fn golden(write: bool) -> Result<ExitCode> {
     let mut names: Vec<String> = std::fs::read_dir(courses_dir())?
-        .filter_map(|e| e.ok())
+        .flatten()
         .filter_map(|e| {
             e.file_name()
                 .to_str()?
@@ -623,7 +618,7 @@ fn running_jump(track: &Track) -> (f32, f32, u32) {
     while s.vx < track.params.run_speed {
         step(track, &mut s, Input::RIGHT);
     }
-    step(track, &mut s, Input::RIGHT.with(Input::JUMP));
+    step(track, &mut s, Input::RIGHT | Input::JUMP);
     assert!(s.events.has(Events::JUMPED));
     // Take-off is measured from the start of the jump tick.
     let x0 = s.x - s.vx / TICK_HZ as f32;
@@ -655,7 +650,7 @@ fn running_jump_matches_projectile_formula() {
 
     // Semi-implicit Euler with dt = 1/120 lands within a tick or so of the formula, and
     // its apex is lower by about v·dt/2. Both errors shrink as dt does.
-    let dt = 1.0 / TICK_HZ as f32;
+    let dt = DT;
     assert!(
         (range - exact_range).abs() <= 1.5 * p.run_speed * dt,
         "range {range} vs {exact_range}"
@@ -756,8 +751,8 @@ fn the_same_inputs_give_the_same_bits() {
     let track = flat_track(Params::EARTH);
     let script = |tick: u32| -> Input {
         match tick % 97 {
-            0 => Input::RIGHT.with(Input::JUMP),
-            40..=45 => Input::RIGHT.with(Input::DOWN),
+            0 => Input::RIGHT | Input::JUMP,
+            40..=45 => Input::RIGHT | Input::DOWN,
             60..=70 => Input::NONE,
             _ => Input::RIGHT,
         }

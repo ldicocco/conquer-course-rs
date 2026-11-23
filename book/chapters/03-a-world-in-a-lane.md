@@ -357,7 +357,7 @@ takes the deserializer as a function:
 /// Parse with any deserializer, e.g. `Course::parse_with(text, ron::from_str)`, then
 /// validate. The crate itself depends on no format: the game, the CLI and the tests
 /// use `ron`; the server may use JSON.
-pub fn parse_with<'a, E: std::fmt::Display>(
+pub fn parse_with<'a, E: fmt::Display>(
     text: &'a str,
     parse: impl FnOnce(&'a str) -> Result<Course, E>,
 ) -> Result<Course, CourseError> {
@@ -418,18 +418,18 @@ pub fn validate(&self) -> Result<(), CourseError> {
             return Err(CourseError::NotFiniteField { field });
         }
     }
-    self.params.check().map_err(CourseError::BadParam)?;
+    self.params.check()?;
     for (index, piece) in self.pieces.iter().enumerate() {
         let finite = match *piece {
             Piece::Ground { x0, x1, top } | Piece::Wall { x0, x1, top } => {
-                [x0, x1, top].iter().all(|v| v.is_finite())
+                [x0, x1, top].into_iter().all(f32::is_finite)
             }
             Piece::LowBeam {
                 x0,
                 x1,
                 bottom,
                 thickness,
-            } => [x0, x1, bottom, thickness].iter().all(|v| v.is_finite()),
+            } => [x0, x1, bottom, thickness].into_iter().all(f32::is_finite),
         };
         if !finite {
             return Err(CourseError::NotFinite { index });

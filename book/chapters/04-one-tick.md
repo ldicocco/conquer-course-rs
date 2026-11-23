@@ -125,11 +125,11 @@ Once a run has fallen or finished, `step` returns immediately, and nothing about
 state changes again. Two helpers name the groupings the rest of the code needs:
 
 ```rust
-pub fn is_final(self) -> bool {
+pub const fn is_final(self) -> bool {
     matches!(self, Mode::Fallen | Mode::Finished)
 }
 
-pub fn is_grounded(self) -> bool {
+pub const fn is_grounded(self) -> bool {
     matches!(
         self,
         Mode::Running | Mode::Sliding { .. } | Mode::Stumbling { .. }
@@ -216,6 +216,7 @@ pub const fn has(self, buttons: Input) -> bool {
     self.0 & buttons.0 == buttons.0 && buttons.0 != 0
 }
 
+/// `self | buttons`, usable in `const` items (trait operators are not `const`).
 pub const fn with(self, buttons: Input) -> Input {
     Input(self.0 | buttons.0)
 }
@@ -268,10 +269,10 @@ The input test checks all three operations and the debug format:
 ```rust
 fn edges_and_direction() {
     let prev = Input::RIGHT;
-    let now = Input::RIGHT.with(Input::JUMP);
+    let now = Input::RIGHT | Input::JUMP;
     assert_eq!(now.pressed_since(prev), Input::JUMP);
     assert_eq!(prev.pressed_since(now), Input::NONE);
-    assert_eq!(Input::LEFT.with(Input::RIGHT).direction(), 0);
+    assert_eq!((Input::LEFT | Input::RIGHT).direction(), 0);
     assert_eq!(Input::LEFT.direction(), -1);
     assert_eq!(format!("{:?}", now), "RIGHT|JUMP");
 }
@@ -349,7 +350,7 @@ match s.mode {
             s.mode = Mode::Sliding {
                 ticks_left: p.slide_ticks,
             };
-            s.events.add(Events::SLID);
+            s.events |= Events::SLID;
         }
     }
     Mode::Airborne => {
@@ -430,7 +431,7 @@ priority order:
        s.mode = Mode::Airborne;
        s.jump_buffer = 0;
        s.coyote = 0;
-       s.events.add(Events::JUMPED);
+       s.events |= Events::JUMPED;
    }
    ```
 
@@ -494,7 +495,7 @@ fn jump_buffer_and_coyote() {
         step(&t, &mut s, Input::RIGHT);
     }
     run_for(&t, &mut s, Input::RIGHT, 3);
-    step(&t, &mut s, Input::RIGHT.with(Input::JUMP));
+    step(&t, &mut s, Input::RIGHT | Input::JUMP);
     assert!(s.events.has(Events::JUMPED));
 }
 ```
@@ -565,7 +566,7 @@ fn slide_passes_under_a_beam_and_crawls_if_needed() {
     while s.x < 10.0 {
         step(&t, &mut s, Input::RIGHT);
     }
-    step(&t, &mut s, Input::RIGHT.with(Input::DOWN));
+    step(&t, &mut s, Input::RIGHT | Input::DOWN);
     assert!(s.events.has(Events::SLID));
     let mut crawled = false;
     while s.x < 23.0 && s.tick < 2000 {
@@ -650,7 +651,7 @@ for b in &track.solids {
 }
 if blocked {
     s.vx = 0.0;
-    s.events.add(Events::BLOCKED);
+    s.events |= Events::BLOCKED;
 }
 s.x = nx;
 ```
@@ -706,7 +707,7 @@ for b in &track.solids {
 s.y = ny;
 if bumped {
     s.vy = 0.0;
-    s.events.add(Events::HEAD_BUMP);
+    s.events |= Events::HEAD_BUMP;
 }
 ```
 
@@ -732,14 +733,14 @@ when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Ex
     if landed {
         s.vy = 0.0;
         if s.mode == Mode::Airborne {
-            s.events.add(Events::LANDED);
+            s.events |= Events::LANDED;
             let hard = impact > p.hard_landing_speed;
             // `bracing` was set from this tick's input before the landing.
             if hard && s.bracing {
-                s.events.add(Events::BRACED);
+                s.events |= Events::BRACED;
                 s.mode = Mode::Running;
             } else if hard {
-                s.events.add(Events::HARD_LANDING);
+                s.events |= Events::HARD_LANDING;
                 s.vx *= p.stumble_speed_factor;
                 s.mode = Mode::Stumbling {
                     ticks_left: p.stumble_ticks,
@@ -762,10 +763,10 @@ when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Ex
 
     if s.y < track.kill_y {
         s.mode = Mode::Fallen;
-        s.events.add(Events::FELL);
+        s.events |= Events::FELL;
     } else if s.x >= track.finish_x {
         s.mode = Mode::Finished;
-        s.events.add(Events::FINISHED);
+        s.events |= Events::FINISHED;
     }
 
     s.prev_input = input;
@@ -816,12 +817,12 @@ fn hard_landing_needs_a_brace() {
         while s.tick < 400 {
             let air = s.mode == Mode::Airborne;
             let input = if brace && air {
-                Input::RIGHT.with(Input::DOWN)
+                Input::RIGHT | Input::DOWN
             } else {
                 Input::RIGHT
             };
             step(&t, &mut s, input);
-            all.0 |= s.events.0;
+            all |= s.events;
         }
         assert!(all.has(expect), "brace={brace}: {all:?}");
     }
@@ -873,8 +874,8 @@ fn clone_and_continue_matches() {
         },
     ]);
     let script = |tick: u32| match tick {
-        200 => Input::RIGHT.with(Input::JUMP),
-        400..=410 => Input::RIGHT.with(Input::DOWN),
+        200 => Input::RIGHT | Input::JUMP,
+        400..=410 => Input::RIGHT | Input::DOWN,
         _ => Input::RIGHT,
     };
     let mut a = SimState::spawn(&t);
