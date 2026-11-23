@@ -1,0 +1,12 @@
+(
+    course_file: "flat.course.ron",
+    expected: (
+        outcome: Finished,
+        ticks: 539,
+        final_hash: 11506968412957661171,
+    ),
+    tape: (
+        course: 12696030380691800432,
+        changes: [(0, 2)],
+    ),
+)

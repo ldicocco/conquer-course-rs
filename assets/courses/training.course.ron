@@ -1,0 +1,16 @@
+// Every Step 1 move once: gap, low wall, beam to slide under, step up, and a
+// 3.1 m drop that needs a brace (hold S/↓ before landing).
+(
+    name: "Training",
+    spawn: (1.0, 0.0),
+    finish_x: 80.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 20.0, top: 0.0),
+        // gap 20.0 .. 22.5
+        Ground(x0: 22.5, x1: 50.0, top: 0.0),
+        Wall(x0: 30.0, x1: 30.6, top: 0.7),
+        LowBeam(x0: 38.0, x1: 40.5, bottom: 1.0, thickness: 0.4),
+        Ground(x0: 50.0, x1: 60.0, top: 0.6),
+        Ground(x0: 60.0, x1: 85.0, top: -2.5),
+    ],
+)

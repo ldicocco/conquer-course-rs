@@ -1,0 +1,490 @@
+//! `cc-cli`: headless tools around the simulator.
+//!
+//! ```sh
+//! cargo run -p cc-cli -- table                       # the moves × obstacles table
+//! cargo run -p cc-cli -- autopilot training --out /tmp/t.tape.ron
+//! cargo run -p cc-cli -- run training /tmp/t.tape.ron --trace 12
+//! cargo run -p cc-cli -- golden                      # verify golden files
+//! cargo run -p cc-cli -- golden --write              # regenerate them (after a deliberate change)
+//! cargo run -p cc-cli --release -- bench training
+//! ```
+
+mod autopilot;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use cc_sim::primitives::{Move, ObstacleKind, Status, TABLE, cell};
+use cc_sim::{Course, Golden, Outcome, SimState, Tape, Track, replay, step};
+use clap::{Parser, Subcommand};
+
+/// Longest run any tool simulates: 10 minutes.
+const MAX_TICKS: u32 = 10 * 60 * cc_sim::TICK_HZ;
+
+#[derive(Parser)]
+#[command(about = "Headless tools for the ConquerCourse simulator")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+// ANCHOR: commands
+#[derive(Subcommand)]
+enum Command {
+    /// Print the moves × obstacles table (Step 0).
+    Table {
+        /// Also list every cell's rule.
+        #[arg(long)]
+        rules: bool,
+        /// Print Markdown (the book's Appendix D is generated with this).
+        #[arg(long)]
+        markdown: bool,
+    },
+    /// Print the body's numbers (`Params::EARTH`) and the quantities derived from them.
+    Params {
+        /// Print Markdown (the book's Appendix C is generated with this).
+        #[arg(long)]
+        markdown: bool,
+    },
+    /// Replay a tape on a course and print the result.
+    Run {
+        /// Course name in assets/courses/ (e.g. `training`) or a path.
+        course: String,
+        /// A tape (`.tape.ron`) or a golden file.
+        tape: PathBuf,
+        /// Print the state every N ticks.
+        #[arg(long)]
+        trace: Option<u32>,
+    },
+    /// Make a tape with the greedy rollout policy.
+    Autopilot {
+        course: String,
+        /// Write the tape here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Check the golden files against the current simulator, or rewrite them.
+    Golden {
+        #[arg(long)]
+        write: bool,
+    },
+    /// Measure simulator steps per second.
+    Bench {
+        course: String,
+        #[arg(long, default_value_t = 2000)]
+        runs: u32,
+    },
+}
+// ANCHOR_END: commands
+
+fn workspace_root() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    root.canonicalize().unwrap_or(root)
+}
+
+fn courses_dir() -> PathBuf {
+    workspace_root().join("assets/courses")
+}
+
+fn golden_dir() -> PathBuf {
+    workspace_root().join("crates/cc-sim/tests/golden")
+}
+
+fn course_path(name: &str) -> PathBuf {
+    let p = PathBuf::from(name);
+    if p.exists() {
+        p
+    } else {
+        courses_dir().join(format!("{name}.course.ron"))
+    }
+}
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+// ANCHOR: load_course
+fn load_course(name: &str) -> Result<Course> {
+    let path = course_path(name);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Course::parse_with(&text, ron::from_str)?)
+}
+// ANCHOR_END: load_course
+
+// ANCHOR: load_tape
+/// Read a tape from a `.tape.ron` file, or the tape of a golden file.
+fn load_tape(path: &Path) -> Result<Tape> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Ok(golden) = ron::from_str::<Golden>(&text) {
+        return Ok(golden.tape);
+    }
+    Ok(ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?)
+}
+// ANCHOR_END: load_tape
+
+fn pretty() -> ron::ser::PrettyConfig {
+    ron::ser::PrettyConfig::new().depth_limit(2)
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
+    match cli.command {
+        Command::Table { rules, markdown } => {
+            if markdown {
+                print_table_markdown();
+            } else {
+                print_table(rules);
+            }
+        }
+        Command::Params { markdown } => print_params(markdown),
+        Command::Run {
+            course,
+            tape,
+            trace,
+        } => {
+            let track = Track::new(&load_course(&course)?);
+            let tape = load_tape(&tape)?;
+            if let Some(every) = trace {
+                trace_run(&track, &tape, every.max(1));
+            }
+            let (_, summary) = replay(&track, &tape, MAX_TICKS)?;
+            println!(
+                "{summary:?}  ({:.3} s, {} presses)",
+                seconds(summary.ticks),
+                tape.presses()
+            );
+        }
+        Command::Autopilot { course, out } => {
+            let track = Track::new(&load_course(&course)?);
+            let result = autopilot::autopilot(&track, MAX_TICKS);
+            let (_, summary) = replay(&track, &result.tape, MAX_TICKS)?;
+            println!(
+                "{summary:?}  ({:.3} s, {} presses, {} steps of look-ahead)",
+                seconds(summary.ticks),
+                result.tape.presses(),
+                result.steps
+            );
+            for (tick, input) in &result.tape.changes {
+                println!("  {tick:>5}  {:>7.3} s  {input:?}", seconds(*tick));
+            }
+            if let Some(out) = out {
+                std::fs::write(
+                    &out,
+                    ron::ser::to_string_pretty(&result.tape, pretty())? + "\n",
+                )?;
+                println!("wrote {}", out.display());
+            }
+        }
+        Command::Golden { write } => return golden(write),
+        Command::Bench { course, runs } => {
+            // ANCHOR: bench
+            let track = Track::new(&load_course(&course)?);
+            let tape = autopilot::autopilot(&track, MAX_TICKS).tape;
+            let start = Instant::now();
+            let mut ticks = 0u64;
+            let mut check = 0u64;
+            for _ in 0..runs {
+                let (_, s) = replay(&track, &tape, MAX_TICKS)?;
+                ticks += u64::from(s.ticks);
+                check = check.wrapping_add(s.final_hash);
+            }
+            let secs = start.elapsed().as_secs_f64();
+            println!(
+                "{runs} replays, {ticks} steps in {secs:.3} s: \
+                 {:.1} M steps/s on one core (check {check:016x})",
+                ticks as f64 / secs / 1e6
+            );
+            // ANCHOR_END: bench
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn seconds(ticks: u32) -> f32 {
+    ticks as f32 / cc_sim::TICK_HZ as f32
+}
+
+// ANCHOR: trace_run
+fn trace_run(track: &Track, tape: &Tape, every: u32) {
+    println!(
+        "{:>6} {:>8} {:>7} {:>7} {:>7} {:>7}  {:<24} {:<14} events",
+        "tick", "t (s)", "x", "y", "vx", "vy", "mode", "input"
+    );
+    let mut s = SimState::spawn(track);
+    while !s.mode.is_final() && s.tick < MAX_TICKS {
+        let input = tape.input_at(s.tick);
+        step(track, &mut s, input);
+        if s.tick.is_multiple_of(every) || s.events.0 != 0 {
+            println!(
+                "{:>6} {:>8.3} {:>7.3} {:>7.3} {:>7.3} {:>7.3}  {:<24} {:<14} {:?}",
+                s.tick,
+                seconds(s.tick),
+                s.x,
+                s.y,
+                s.vx,
+                s.vy,
+                format!("{:?}", s.mode),
+                format!("{input:?}"),
+                s.events
+            );
+        }
+    }
+}
+// ANCHOR_END: trace_run
+
+fn print_table(rules: bool) {
+    let short = |o: ObstacleKind| format!("{o:?}");
+    print!("{:<10}", "");
+    for &o in ObstacleKind::ALL {
+        print!(" {:>10}", short(o));
+    }
+    println!();
+    for &m in Move::ALL {
+        print!("{:<10}", format!("{m:?}"));
+        for &o in ObstacleKind::ALL {
+            let mark = match cell(m, o).status {
+                Status::Implemented => "done",
+                Status::Planned => "planned",
+                Status::NotApplicable => "·",
+            };
+            print!(" {mark:>10}");
+        }
+        println!();
+    }
+    let count = |st: Status| TABLE.iter().filter(|c| c.status == st).count();
+    println!(
+        "\n{} implemented, {} planned, {} not applicable",
+        count(Status::Implemented),
+        count(Status::Planned),
+        count(Status::NotApplicable)
+    );
+    if rules {
+        println!();
+        for c in TABLE {
+            let keys = if c.keys.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", c.keys)
+            };
+            println!("{:?} × {:?} ({:?}){keys}: {}", c.mv, c.on, c.status, c.rule);
+        }
+    }
+}
+
+fn print_table_markdown() {
+    let header: Vec<String> =
+        ObstacleKind::ALL.iter().map(|o| format!("{o:?}")).collect();
+    println!("| Move | {} |", header.join(" | "));
+    println!("|---|{}", "---|".repeat(header.len()));
+    for &m in Move::ALL {
+        let row: Vec<&str> = ObstacleKind::ALL
+            .iter()
+            .map(|&o| match cell(m, o).status {
+                Status::Implemented => "done",
+                Status::Planned => "planned",
+                Status::NotApplicable => "-",
+            })
+            .collect();
+        println!("| {m:?} | {} |", row.join(" | "));
+    }
+    let count = |st: Status| TABLE.iter().filter(|c| c.status == st).count();
+    println!(
+        "\n{} implemented, {} planned, {} not applicable.\n",
+        count(Status::Implemented),
+        count(Status::Planned),
+        count(Status::NotApplicable)
+    );
+    for &m in Move::ALL {
+        println!("**{m:?}**\n");
+        println!("| Obstacle | Status | Keys | Rule |");
+        println!("|---|---|---|---|");
+        for &o in ObstacleKind::ALL {
+            let c = cell(m, o);
+            let keys = if c.keys.is_empty() { "" } else { c.keys };
+            println!("| {o:?} | {:?} | {keys} | {} |", c.status, c.rule);
+        }
+        println!();
+    }
+}
+
+fn print_params(markdown: bool) {
+    let p = cc_sim::Params::EARTH;
+    let g = p.gravity;
+    let rows: Vec<(&str, String, &str)> = vec![
+        ("gravity", format!("{}", p.gravity), "m/s²"),
+        ("body_width", format!("{}", p.body_width), "m"),
+        ("body_height", format!("{}", p.body_height), "m"),
+        ("slide_height", format!("{}", p.slide_height), "m"),
+        ("shoulder_height", format!("{}", p.shoulder_height), "m"),
+        ("arm_reach", format!("{}", p.arm_reach), "m"),
+        ("run_speed", format!("{}", p.run_speed), "m/s"),
+        ("run_accel", format!("{}", p.run_accel), "m/s²"),
+        ("ground_decel", format!("{}", p.ground_decel), "m/s²"),
+        ("air_accel", format!("{}", p.air_accel), "m/s²"),
+        ("jump_speed", format!("{}", p.jump_speed), "m/s"),
+        ("coyote_ticks", format!("{}", p.coyote_ticks), "ticks"),
+        (
+            "jump_buffer_ticks",
+            format!("{}", p.jump_buffer_ticks),
+            "ticks",
+        ),
+        ("slide_min_speed", format!("{}", p.slide_min_speed), "m/s"),
+        ("slide_ticks", format!("{}", p.slide_ticks), "ticks"),
+        ("slide_decel", format!("{}", p.slide_decel), "m/s²"),
+        ("crawl_speed", format!("{}", p.crawl_speed), "m/s"),
+        (
+            "hard_landing_speed",
+            format!("{}", p.hard_landing_speed),
+            "m/s",
+        ),
+        ("stumble_ticks", format!("{}", p.stumble_ticks), "ticks"),
+        (
+            "stumble_speed_factor",
+            format!("{}", p.stumble_speed_factor),
+            "",
+        ),
+    ];
+    let airtime = 2.0 * p.jump_speed / g;
+    let derived: Vec<(&str, String, &str)> = vec![
+        ("jump apex, v²/2g", format!("{:.3}", p.jump_apex()), "m"),
+        (
+            "airtime of a jump on flat ground, 2v/g",
+            format!("{airtime:.3}"),
+            "s",
+        ),
+        (
+            "jump range at run_speed",
+            format!("{:.2}", p.run_speed * airtime),
+            "m",
+        ),
+        (
+            "time to run_speed from rest",
+            format!("{:.2}", p.run_speed / p.run_accel),
+            "s",
+        ),
+        (
+            "overhead reach, shoulder + arm",
+            format!("{:.2}", p.shoulder_height + p.arm_reach),
+            "m",
+        ),
+        (
+            "highest safe drop without a brace",
+            format!("{:.2}", p.safe_drop_height()),
+            "m",
+        ),
+        (
+            "slide duration",
+            format!("{:.2}", f32::from(p.slide_ticks) / cc_sim::TICK_HZ as f32),
+            "s",
+        ),
+        (
+            "coyote time",
+            format!(
+                "{:.0}",
+                f32::from(p.coyote_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
+            ),
+            "ms",
+        ),
+        (
+            "jump buffer",
+            format!(
+                "{:.0}",
+                f32::from(p.jump_buffer_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
+            ),
+            "ms",
+        ),
+    ];
+    if markdown {
+        println!("| Field | Value | Unit |\n|---|---|---|");
+        for (name, value, unit) in &rows {
+            println!("| `{name}` | {value} | {unit} |");
+        }
+        println!("\n| Derived quantity | Value | Unit |\n|---|---|---|");
+        for (name, value, unit) in &derived {
+            println!("| {name} | {value} | {unit} |");
+        }
+    } else {
+        for (name, value, unit) in rows.iter().chain(&derived) {
+            println!("{name:<40} {value:>8} {unit}");
+        }
+    }
+}
+
+// ANCHOR: golden_cmd
+fn golden(write: bool) -> Result<ExitCode> {
+    let mut names: Vec<String> = std::fs::read_dir(courses_dir())?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()?
+                .strip_suffix(".course.ron")
+                .map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    let mut failures = 0;
+    for name in names {
+        let course = load_course(&name)?;
+        let track = Track::new(&course);
+        let path = golden_dir().join(format!("{name}.golden.ron"));
+        if write {
+            let tape = autopilot::autopilot(&track, MAX_TICKS).tape;
+            let (_, expected) = replay(&track, &tape, MAX_TICKS)?;
+            if expected.outcome != Outcome::Finished {
+                eprintln!(
+                    "{name}: the autopilot does not finish ({expected:?}); \
+                     no golden file written"
+                );
+                failures += 1;
+                continue;
+            }
+            let golden = Golden {
+                course_file: format!("{name}.course.ron"),
+                expected,
+                tape,
+            };
+            std::fs::write(
+                &path,
+                ron::ser::to_string_pretty(&golden, pretty())? + "\n",
+            )?;
+            println!(
+                "{name}: wrote {} ({:.3} s)",
+                path.display(),
+                seconds(expected.ticks)
+            );
+        } else {
+            let golden: Golden = ron::from_str(&std::fs::read_to_string(&path)?)?;
+            let (_, got) = replay(&track, &golden.tape, MAX_TICKS)?;
+            if got == golden.expected {
+                println!(
+                    "{name}: ok ({:?} in {:.3} s, hash {:016x})",
+                    got.outcome,
+                    seconds(got.ticks),
+                    got.final_hash
+                );
+            } else {
+                println!(
+                    "{name}: MISMATCH\n  expected {:?}\n  got      {got:?}",
+                    golden.expected
+                );
+                failures += 1;
+            }
+        }
+    }
+    Ok(if failures == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+// ANCHOR_END: golden_cmd

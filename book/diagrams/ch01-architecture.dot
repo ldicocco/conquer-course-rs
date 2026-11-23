@@ -1,0 +1,19 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.35, ranksep=0.5, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  sim    [label="cc-sim\nthe referee\n(serde only)", fillcolor="#dbeafe", color="#1d4ed8", penwidth=1.8];
+  data   [label="assets/courses/*.ron\ngolden tapes", fillcolor="#f3e8ff", color="#7e22ce"];
+  cli    [label="cc-cli\ntable, run, autopilot,\ngolden, bench, params", fillcolor="#dcfce7", color="#15803d"];
+  game   [label="cc-game\nBevy 0.20 shell", fillcolor="#ffedd5", color="#c2410c"];
+  solve  [label="cc-solve\nsearch, timing windows\n(Step 5)", style="rounded,dashed"];
+  server [label="cc-server\nreplays every run\n(Step 9)", style="rounded,dashed"];
+  book   [label="book/\ngenerated appendices", fillcolor="#dcfce7", color="#15803d"];
+
+  cli -> sim; game -> sim; solve -> sim [style=dashed]; server -> sim [style=dashed];
+  game -> solve [style=dashed, label="ghost, hints"];
+  data -> cli [label="read"]; data -> game [label="read"];
+  cli -> book [label="table, params"];
+}

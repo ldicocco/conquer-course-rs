@@ -1,0 +1,432 @@
+# Instruments
+
+A referee you can't see is hard to trust, and a game you can't measure is hard to tune.
+This chapter adds the instruments of the game shell: a debug view that draws what the
+simulator sees and what it predicts, a heads-up display with the numbers of the run,
+and a way to run the game unattended (replay a tape, record a run, take a screenshot,
+exit) so that scripts, tests and this book can check what is on screen.
+
+The original ConquerCourse started its debug view as a speed meter, to show whether a
+player had enough speed for the warped wall, and found that showing where a jump would
+land helped players without spoiling the game. The debug view here goes one step
+further in the same direction. It doesn't compute the landing point with a formula: it
+asks the referee, by running a copy of the simulator ahead of the real one. That is the
+same technique the solver of Step 5 will use to search a whole course, and on screen,
+at the scale of one jump, you can watch it work.
+
+**In this chapter you will learn:**
+
+- how the debug view draws the hitbox and velocity with gizmos, and why it draws the
+  simulator's numbers rather than the figure's;
+- how predictions are computed by cloning `SimState` and stepping it ahead, and why that
+  is cheap enough to do twice per frame;
+- how the HUD is built with `bevy_ui` text nodes, and why it is ASCII only;
+- how `--tape`, `--record`, `--screenshot`, `--shot-tick` and `--exit-on-end` make the
+  game scriptable, and how the capture plugin sequences them;
+- how screenshot reviews found four problems, three of them in the HUD, that no test
+  would have caught.
+
+## The debug view
+
+`crates/cc-game/src/debug.rs` holds the whole debug view. Its settings and plugin are
+short:
+
+```rust
+{{#include ../../crates/cc-game/src/debug.rs:settings}}
+```
+
+`PREDICT_TICKS` sets how far ahead the prediction looks: 180 ticks, 1.5 s, which at full
+speed covers about 10 m, more than a jump. `Z` puts the debug lines 0.9 m in front of
+the lane's center, toward the camera, so the runner's body doesn't hide them. The view
+is on by default (this is a game being built, and the instruments are part of the
+experience), and Tab toggles it through the keyboard plugin of Chapter 7. `--no-debug`
+starts with it off. The drawing system runs only when the view is enabled, through a
+`run_if` with an inline condition; *Bevy Beyond Games*, Volume 1, Chapter 6 covers run
+conditions.
+
+### What the simulator sees
+
+The drawing system starts with the body:
+
+```rust
+{{#include ../../crates/cc-game/src/debug.rs:draw_body}}
+```
+
+The white rectangle is the body as the referee knows it: `body_width` wide and
+`s.height(track)` tall, which is `body_height` standing and `slide_height` sliding
+(Chapter 4). It is drawn at the runner's interpolated position (Chapter 8's
+`place_player` wrote it), so it moves smoothly with the figure. Its size comes from the
+simulator. The figure is an approximation of the body and the rectangle is the body
+itself, so when the two disagree, the rectangle is right. That is how Chapter 8's
+slide-pose problem became visible.
+
+The blue arrow is the velocity, scaled to show where the body will be in a quarter of a
+second at its current speed. At 7 m/s it is 1.75 m long. When the runner is in the air
+it tilts with the vertical speed, and at the apex of a jump it is horizontal.
+
+`gizmos.rect` takes an `Isometry3d` (position and rotation) and a size. `gizmos.arrow`
+takes two points. Gizmos are drawn fresh every frame, which is what you want for an
+overlay whose content changes every frame; *Bevy Beyond Games*, Volume 1, Chapter 19 is
+about gizmos as instruments.
+
+### What the simulator predicts
+
+The prediction is a small function:
+
+```rust
+{{#include ../../crates/cc-game/src/debug.rs:predict}}
+```
+
+It clones the current state and steps the clone with the real `cc_sim::step`, the same
+function `step_run` calls and the same one `cc-cli` and the tests call. Each tick it
+records the body's center, plus a landing point whenever the clone's events include
+`LANDED`. It stops early in three cases:
+
+- the body runs into something while on the ground (`BLOCKED` while `Running`): the
+  prediction is a failure, red;
+- the body falls below the kill plane (`Fallen`): also a failure;
+- the run ends (`Finished`): a success.
+
+Blocked in the *air* doesn't end the prediction, because a jump that grazes a wall's
+side may still land on top or fall past it. The fall decides.
+
+The first input can differ from the rest (`first`, then `held`), which is how the "jump
+now" prediction presses a key for exactly one tick, as a real tap would, and then keeps
+holding what the player holds.
+
+The drawing code uses two predictions:
+
+```rust
+{{#include ../../crates/cc-game/src/debug.rs:draw_futures}}
+```
+
+The first future is "keep holding what you hold now": the held mask of a live run, or
+the tape's input at the current tick for a replay. It is green if it ends well and red
+if it ends in a fall or against a wall, and each predicted landing gets a small circle.
+
+The second future is "jump now". It is drawn only when a press would actually start a
+jump, on the ground or within the coyote time after leaving it (Chapter 4), and only
+when JUMP is not already held, since holding it doesn't jump again. It is yellow if it
+ends well and orange if not, with larger circles at its landings.
+
+![Running toward the 2.5 m gap of the training course at 17.8 m, full speed: the red line shows that holding RIGHT runs off the edge and hits the far wall's face, while the yellow arc shows that a jump pressed now clears the gap and lands about 6 m ahead (yellow circle).](../images/screens/ch09_debug_gap.png)
+
+The screenshot shows the debug view doing its job. The runner is 2.2 m before the edge,
+running at full speed. Holding RIGHT ends in the pit, against the far side of the gap,
+so the line is red. Pressing jump now lands well past the gap. The HUD's line "a jump
+now carries ~6.0 m" gives the textbook figure (Chapter 5's $v_x \cdot 2 v_y / g$), and
+the yellow arc gives the simulator's. The two agree to within the tick-level error
+Chapter 5 measured.
+
+On the gaps course, a tick after the autopilot's jump, only one future remains:
+
+![Mid-jump over the first gap of the gaps course: the green line is the only prediction, because a jump can't be pressed in the air, and it ends on the far platform with a green landing circle; the velocity arrow points up and forward.](../images/screens/ch09_gaps_midjump.png)
+
+The landing circles show only their upper halves. They are centered on the feet at
+ground level, and the ground box hides the lower half. That turned out to be a good
+marker, a half-moon sitting on the surface where the feet will touch.
+
+### Is it cheap enough?
+
+Two predictions of up to 180 ticks each are at most 360 calls to `step` per frame. The
+benchmark of Chapter 6 measured about 60 million steps per second on one core, so 360
+steps take around 6 µs, invisible next to a frame of 8 to 16 ms. The prediction could
+look ahead much further, but 1.5 s already shows one decision ahead, which is what a
+player needs. Looking further would show what the player hasn't decided yet.
+
+This cost is also the first measurement of the method the solver will rely on. Search,
+in Step 5, will be the same loop (clone the state, try an input, step ahead, judge the
+result) applied to every decision point of a course instead of to the next jump.
+
+## The heads-up display
+
+`crates/cc-game/src/hud.rs` puts text on the screen with `bevy_ui`. Two helper functions
+define its look:
+
+```rust
+{{#include ../../crates/cc-game/src/hud.rs:label_panel}}
+```
+
+The comment is the main constraint. Bevy's built-in font covers ASCII only. A character
+outside it, such as `→`, `≈`, `·` or `█`, renders as an empty box. *Bevy Beyond Games*
+gives the same warning, and so does this project's CLAUDE.md, because the mistake was
+made once (see "How it was built"). The alternative is to bundle a font and load it,
+which *Bevy Beyond Games* does for some of its examples. The HUD sticks to ASCII
+instead, which keeps the game free of font assets for now.
+
+The panel is a translucent dark background, so white text stays readable over the light
+sky and the green ground alike.
+
+Three text nodes make up the HUD:
+
+```rust
+{{#include ../../crates/cc-game/src/hud.rs:spawn_hud}}
+```
+
+- **Stats**, top left in a panel: course, time, position, speed, mode and recent events.
+- **Banner**, in the middle of the screen, empty until the run ends.
+- **Help**, bottom left in a panel: the keys.
+
+All three are absolutely positioned `Node`s with a `Text`. Positioning the banner by
+percentages (30% from the left, 32% from the top) keeps it in the middle of the screen
+at any window size and clear of the stats panel, whose height grows with the event
+list. *Bevy Beyond Games*, Volume 1, Chapter 21 explains `Node` layout and units.
+
+The update system rewrites the text every frame:
+
+```rust
+{{#include ../../crates/cc-game/src/hud.rs:update_hud}}
+```
+
+Line by line, the stats panel shows:
+
+- the course name, and `[replay]` when the input comes from a tape;
+- the run's time (ticks divided by 120) and the position against the finish line;
+- the speed as a number and as a 20-character bar of `#` and `-`, full at `run_speed`;
+- while running, how far a jump pressed now would carry, from the formula. It is shown
+  only in `Running`, because in the air a "jump now" makes no sense;
+- the mode in words (`running`, `in the air`, `sliding`, `crawling` for a slide that
+  ended under a beam, `stumbling`, `fell`, `finished`);
+- the last four events from the `EventLog`, newest first, with their times.
+
+The banner reads the run's summary: `Finished in 11.72 s - R to run again`, or
+`Fell - R to try again`.
+
+Rewriting a `String` every frame is not free, but it is a few hundred bytes. The HUD
+does it unconditionally rather than tracking which values changed, because the time
+changes every frame anyway.
+
+![The end of the training course: the banner reads "Finished in 11.72 s - R to run again", the stats show 80.0 of 80 m, and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop.](../images/screens/ch09_finish.png)
+
+## Unattended runs
+
+The last instrument is not on screen. The game can run without a person:
+
+```sh
+cargo run -p cc-game -- --course gaps --tape crates/cc-sim/tests/golden/gaps.golden.ron \
+    --record /tmp/gaps-again.tape.ron --screenshot /tmp/gaps-end.png
+```
+
+This replays the golden tape of the gaps course, records the run's own tape, takes a
+screenshot when the run ends and exits. Every screenshot in Part III was taken this way,
+and Chapter 7 used it to check that the window reproduces the golden hashes. Its output,
+with Bevy's start-up log lines removed and the paths shortened:
+
+```text
+run ended: Finished after 1191 ticks (9.925 s), hash 3884d8169e812844, 13 presses
+tape written to /tmp/scratch/gaps-again.tape.ron
+screenshot at tick 1191 → /tmp/scratch/gaps-end.png
+2026-11-22T21:39:27.473638Z  INFO bevy_render::view::window::screenshot: Screenshot saved to /tmp/scratch/gaps-end.png
+```
+
+Replaying the recorded tape with the command-line tool gives the same result, with the
+hash in decimal (`0x3884d8169e812844` is 4072617554709915716):
+
+```text
+RunSummary { outcome: Finished, ticks: 1191, final_hash: 4072617554709915716 }  (9.925 s, 13 presses)
+```
+
+### The command line
+
+`crates/cc-game/src/main.rs` declares the options with clap:
+
+```rust
+{{#include ../../crates/cc-game/src/main.rs:args}}
+```
+
+Appendix B lists them with the rest of the project's commands. Courses are found by name
+in `assets/courses/` or by path, and tapes can be plain tapes or golden files. The
+loaders are in `lib.rs`:
+
+```rust
+{{#include ../../crates/cc-game/src/lib.rs:load_tape}}
+```
+
+A golden file is a tape plus its expected result (Chapter 5). Accepting both means the
+golden files double as demos.
+
+A tape recorded on one course must not be replayed on another: the inputs would be
+meaningless, and the result would look like a bug. The input source is chosen with that
+check:
+
+```rust
+{{#include ../../crates/cc-game/src/main.rs:source}}
+```
+
+The tape carries the fingerprint of its course (Chapter 3), and the game compares it
+with the loaded course's fingerprint before opening a window:
+
+```text
+error: crates/cc-sim/tests/golden/training.golden.ron was recorded on another course
+```
+
+The rest of `main` assembles the app from the plugins of this part:
+
+```rust
+{{#include ../../crates/cc-game/src/main.rs:app}}
+```
+
+`--no-debug` works by inserting a `DebugView` resource after the plugins are added,
+which replaces the default the debug plugin initialized. The exit code follows the
+app's: a scripted run that fails to start or ends with an error returns failure to the
+shell.
+
+### The capture plugin
+
+`crates/cc-game/src/capture.rs` turns the options into behavior. Its settings mirror the
+flags, and its state tracks what has been done:
+
+```rust
+{{#include ../../crates/cc-game/src/capture.rs:settings}}
+```
+
+The three systems run in a chain every frame:
+
+```rust
+{{#include ../../crates/cc-game/src/capture.rs:plugin}}
+```
+
+The first reacts to the end of a run:
+
+```rust
+{{#include ../../crates/cc-game/src/capture.rs:on_run_ended}}
+```
+
+It reads the `RunEnded` message that `step_run` sends from `FixedUpdate` (Chapter 7) and
+prints the summary, the line you saw above. If `--record` was given, it writes the
+run's tape as RON. If the game should exit at the end and no screenshot is pending, it
+arms a two-frame countdown.
+
+The second takes the screenshot:
+
+```rust
+{{#include ../../crates/cc-game/src/capture.rs:take_screenshot}}
+```
+
+A screenshot is due when the run reaches `--shot-tick` or when the run ends, whichever
+comes first. The end of the run counts even when a tick was given: a run that ends
+before its shot tick never reaches it, and the game would otherwise wait forever. Taking
+it means spawning an entity with `Screenshot::primary_window()` and attaching Bevy's
+`save_to_disk` observer, which writes the PNG when the render world delivers the image
+(*Bevy Beyond Games*, Volume 1, Chapter 24 explains the screenshot pipeline). The tick
+is checked in `Update`, after the frame's fixed ticks have run, so a screenshot
+requested at tick 690 at 60 fps can be taken at tick 691: the fixed loop ran two ticks
+in that frame and passed 690 in between. The printed line reports the actual tick
+(`screenshot at tick 691` for the slide in Chapter 8).
+
+The third exits:
+
+```rust
+{{#include ../../crates/cc-game/src/capture.rs:count_down}}
+```
+
+The countdown exists because the screenshot is not saved immediately. Capturing needs
+the frame to be rendered, read back from the GPU and encoded, which takes some frames.
+Exiting in the same frame would lose the file. Thirty frames is generous. The log
+shows the `Screenshot saved` line before the process exits, every time so far.
+
+## How it was built
+
+The instruments were written with the rest of the shell, and they paid for themselves in
+the first hour. The first two unattended runs, screenshots of the training course at
+ticks 330 and 690, showed everything working (course, runner, predicted paths) and three
+problems, two in the HUD and one in the view, none of which a test could have caught.
+
+The first version of the HUD looked like this:
+
+```rust,ignore
+// The first version of the HUD style and the speed line.
+fn label(size: f32) -> (TextFont, TextColor, TextShadow) {
+    (
+        TextFont { font_size: FontSize::Px(size), ..default() },
+        TextColor(Color::srgb(0.97, 0.97, 0.98)),
+        TextShadow::default(),
+    )
+}
+
+let bar: String =
+    "█".repeat(filled.min(bar_len)) + &"·".repeat(bar_len - filled.min(bar_len));
+// ...
+"speed {:>4.1} m/s {bar}   jump ≈ {:.1} m"
+```
+
+On screen:
+
+1. **Boxes instead of characters.** The speed bar was a row of empty boxes, and the help
+   line's arrows (`←/→`, `↑`, `↓`) and separators (`·`) were boxes too. The built-in
+   font has no glyphs for them. The fix was ASCII everywhere: `#` and `-` for the bar,
+   `~` for "about", the words "arrows", "Up" and "Down" in the help line, and `-` in the
+   banner.
+2. **Doubled text.** The default `TextShadow` is offset enough at this size that every
+   line looked printed twice, slightly out of register. Removing the shadow and putting
+   the text on a translucent panel made it readable over any background.
+3. **The slide pose.** The figure lay behind its hitbox. Chapter 8 tells that story.
+
+The banner moved too, as a precaution rather than a fix: it moved twice. It started at a
+fixed offset from the top, `top: px(190)`, then `px(200)`. With a full event list the
+stats panel is about 175 pixels tall, so a fixed offset that close to it would collide
+with the panel as soon as the panel grew. It moved to the middle of the screen,
+`left: percent(30), top: percent(32)`, which can't collide with the panel.
+
+The fourth problem, the third in the HUD, came from the next screenshot, mid-jump on
+the gaps course. The stats
+line said "jump ≈ 6.0 m" while the runner was already in the air, where a new jump is
+impossible. The line now appears only in `Running`, which is why `update_hud` builds
+`reach` as an empty string in every other mode.
+
+Every fix was confirmed the same way the problems were found: rerun the same tape, take
+the same screenshot, look at it. The screenshots in this part are the final ones, taken
+again for the book with the same commands.
+
+## Common pitfalls
+
+- **Computing predictions with a formula.** A formula is what the textbook says, the
+  clone is what the referee will do. They differ near edges, walls and beams, which is
+  exactly where a player needs the prediction.
+- **Mutating the real state while predicting.** `predict` takes `&SimState` and clones.
+  A prediction that stepped `run.current` would make the debug view a second referee.
+- **Unicode in Bevy's default font.** Anything outside ASCII renders as a box. Use ASCII
+  or load a font.
+- **Positioning by fixed pixels near content that grows.** Use percentages or layout
+  relative to the window.
+- **Exiting right after requesting a screenshot.** The image arrives some frames later.
+  Wait, then exit.
+- **Replaying a tape on the wrong course.** Check the fingerprint before starting.
+
+## Summary
+
+- The debug view draws the referee's body (hitbox) and velocity with gizmos, at the
+  interpolated position, in front of the lane.
+- Two futures are predicted every frame by cloning `SimState` and stepping it with
+  `cc_sim::step`: keep holding (green or red) and jump now (yellow or orange), with
+  landing markers. The cost is microseconds.
+- The HUD is three `bevy_ui` text nodes: stats in a panel, a centered result banner, and
+  a help line. It uses ASCII only, because Bevy's built-in font has no other glyphs.
+- `--tape`, `--record`, `--screenshot`, `--shot-tick`, `--exit-on-end` and `--no-debug`
+  make the game scriptable. Tapes are checked against the course's fingerprint.
+- The capture plugin prints the summary, writes the tape, takes the screenshot when due
+  and waits 30 frames before exiting so the file reaches the disk.
+- Screenshot reviews found four problems: missing glyphs, doubled text and a misleading
+  jump estimate in the HUD, and a misplaced slide pose. Look at the pictures.
+
+## Exercises
+
+1. Add a third prediction, "slide now", drawn only when a slide could start (running at
+   `slide_min_speed` or faster and DOWN not held).
+   *Hint:* `predict(track, s, held.with(Input::DOWN), held)`; choose a color that is
+   easy to tell from the other two.
+2. Show the timing window of the next jump in the HUD: how many ticks earlier or later
+   than now a jump would still succeed.
+   *Hint:* call `predict` with JUMP pressed at offsets −10..=10 ticks (step the clone
+   ahead first for positive offsets) and count the successes. Chapter 15 builds this
+   properly.
+3. Load a bundled font and bring back the arrows in the help line.
+   *Hint:* `TextFont { font: FontSource::Handle(asset_server.load(...)), .. }`, as
+   *Bevy Beyond Games* does for its examples; the font must have the glyphs.
+4. Add `--shot-every N` to take a screenshot every N ticks, with numbered file names.
+   *Hint:* replace `shot_taken` with the next due tick, and only arm the exit countdown
+   after the run ends.
+5. Make the capture plugin write the summary as RON next to the tape, so a script can
+   compare it with a golden file without parsing the printed line.
+   *Hint:* `RunSummary` already implements `Serialize`.
+

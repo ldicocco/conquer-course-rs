@@ -1,0 +1,135 @@
+# conquer-course-rs
+
+A partial equivalent of *ConquerCourse*, a browser game in which you run, jump and
+swing through a ninja-warrior course and every obstacle teaches the physics behind it
+(Han Qi, Level Up Coding, Nov 2026; see [References](#references)). This version is
+written in Rust, with Bevy 0.20 for the game.
+
+The core of the original is one deterministic simulator that runs at a fixed 120 steps
+per second and always gives the same result for the same keys. It decides whether a
+course can be cleared, drives the ghost and the lessons, and checks submitted runs. That
+simulator is the core of this project too. Unlike the original, **no AI runs in the
+game or the server**: suggestions come from search and optimization, characters from
+open assets.
+
+[PLAN.md](PLAN.md) describes the whole project in eleven steps (0–10). The book
+*The Referee* ([book/](book/README.md), PDF in `book/The-Referee.pdf`) explains how
+the project works and how it was developed; it grows with every step.
+
+## Status
+
+| Step | | State |
+|---|---|---|
+| 0 | Moves × obstacles table | done: `cc-sim/src/primitives.rs`, `cc-cli table` |
+| 1 | Headless simulator | done: run, jump (coyote time, jump buffer), slide, crawl, brace and stumble; gaps, walls, low beams; tapes; golden tests |
+| 2 | Bevy shell | done: `cc-game` plays courses at 120 Hz from the keyboard or a tape; interpolated 3D view, follow camera, debug view with predicted paths, HUD |
+| 3 | Obstacles: warped wall, monkey bars, rope, lache, trampoline, cannonballs | next |
+| 4–10 | Ghosts and sharing, solver, editor, labs, animation, server | planned |
+
+## Layout
+
+```text
+Cargo.toml            workspace (Rust 1.100, edition 2024)
+rust-toolchain.toml   pins Rust 1.100
+clippy.toml           bans f32::sin and the like (determinism; use libm)
+rustfmt.toml          max_width = 88 (code fits a printed page in the book)
+book/                 the book: src/ (Markdown), generated chapters and PDF
+tools/                build_book.py (the book), anchor.py (code anchors for it)
+assets/courses/       courses in RON
+crates/
+  cc-sim/             the simulator: pure Rust, depends only on serde
+    src/primitives.rs   Step 0: the moves × obstacles table
+    src/params.rs       the body's numbers (reach, speeds, jump)
+    src/course.rs       Course (what you write) and Track (what is stepped)
+    src/sim.rs          SimState and step(): one tick of 1/120 s
+    src/tape.rs         input tapes, replay, golden files
+    src/hash.rs         stable FNV-1a hash of states and courses
+    tests/cells.rs      one test per implemented cell of the primitives table
+    tests/golden/       committed tapes with the exact result they must reproduce
+  cc-cli/             headless tools: table, params, run, autopilot, golden, bench
+  cc-game/            the Bevy 0.20 app
+    src/run.rs          RunPlugin: cc-sim stepped in FixedUpdate (headless-capable)
+    src/keyboard.rs     leafwing-input-manager: keys → held-button mask
+    src/view.rs         course meshes, placeholder runner, interpolation, camera
+    src/debug.rs        hitbox, velocity, predicted paths (Tab)
+    src/hud.rs          time, speed, state, events, result
+    src/capture.rs      --record, --screenshot, --exit-on-end
+    tests/replay.rs     the game's wiring reproduces the golden hashes
+```
+
+## Playing
+
+```sh
+cargo run -p cc-game                          # the training course
+cargo run -p cc-game -- --course gaps
+cargo run -p cc-game -- --record /tmp/my.tape.ron           # keep your run
+cargo run -p cc-cli -- run training /tmp/my.tape.ron        # verify it headless
+```
+
+Keys: A/D or ←/→ run, W/↑/Space jump, S/↓ slide (hold it in the air to brace for a
+hard landing), R restart, Tab toggles the debug view. The debug view draws the hitbox,
+the velocity, where you go if you keep holding the same keys (green, or red if that
+ends in a fall or against a wall) and where a jump pressed now would land (yellow).
+
+Replay a tape, and capture a screenshot from a script:
+
+```sh
+cargo run -p cc-game -- --tape crates/cc-sim/tests/golden/training.golden.ron
+cargo run -p cc-game -- --tape crates/cc-sim/tests/golden/training.golden.ron \
+    --screenshot /tmp/shot.png --shot-tick 690          # exits after the shot
+```
+
+The first build of `cc-game` compiles Bevy and takes a few minutes. Plain
+`cargo build`/`cargo test` skip the game (`default-members`); use `-p cc-game` or
+`--workspace`.
+
+## Tools and tests
+
+```sh
+cargo test --workspace                          # unit, cell, physics, golden and game-wiring tests
+cargo run -p cc-cli -- table --rules            # the moves × obstacles table
+cargo run -p cc-cli -- params                   # the body's numbers and what follows from them
+cargo run -p cc-cli -- autopilot training --out /tmp/t.tape.ron
+cargo run -p cc-cli -- run training /tmp/t.tape.ron --trace 12
+cargo run -p cc-cli -- golden                   # check golden files
+cargo run -p cc-cli -- golden --write           # regenerate after a deliberate change
+cargo run -p cc-cli --release -- bench training # 50 to 60 M steps/s on one core (M-series Mac)
+cargo clippy --workspace --all-targets
+```
+
+The `autopilot` is a greedy rollout policy that holds RIGHT and presses JUMP or DOWN
+at the last moment that still works. It exists to produce golden tapes. The solver of
+Step 5 will replace it.
+
+## Writing a course
+
+```ron
+(
+    name: "Training",
+    spawn: (1.0, 0.0),          // feet position, m
+    finish_x: 80.0,
+    // optional: seed, kill_y (default -6.0), params (default: Params::EARTH)
+    pieces: [
+        Ground(x0: 0.0, x1: 20.0, top: 0.0),     // solid down to the kill plane
+        Wall(x0: 30.0, x1: 30.6, top: 0.7),
+        LowBeam(x0: 38.0, x1: 40.5, bottom: 1.0, thickness: 0.4),
+    ],
+)
+```
+
+Gaps are not pieces: a gap is a stretch with no ground. A course is validated on load:
+the spawn must stand on a piece and must not overlap one.
+
+## References
+
+- The original article, Han Qi, "ConquerCourse: Building a Physics and Computer
+  Science Ninja game", Level Up Coding, November 2026:
+  <https://levelup.gitconnected.com/conquercourse-building-a-physics-and-computer-science-ninja-game-1b25ba567936>.
+  It is not part of this repository; `references/` is ignored by git, for a local
+  copy.
+- *Bevy Beyond Games* (three volumes, Bevy 0.20), in `../bevy-beyond-games`. PLAN.md
+  links each step to its chapters.
+
+## License
+
+MIT OR Apache-2.0.

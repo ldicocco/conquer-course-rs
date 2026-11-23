@@ -1,0 +1,13 @@
+// Gaps of 2, 3, 4 and 4.5 m. A jump at full speed covers about 6 m.
+(
+    name: "Gaps",
+    spawn: (1.0, 0.0),
+    finish_x: 68.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 15.0, top: 0.0),
+        Ground(x0: 17.0, x1: 27.0, top: 0.0),
+        Ground(x0: 30.0, x1: 40.0, top: 0.0),
+        Ground(x0: 44.0, x1: 55.0, top: 0.0),
+        Ground(x0: 59.5, x1: 75.0, top: 0.0),
+    ],
+)

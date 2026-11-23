@@ -1,0 +1,9 @@
+// The simplest course: run to the finish.
+(
+    name: "Flat",
+    spawn: (1.0, 0.0),
+    finish_x: 30.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 40.0, top: 0.0),
+    ],
+)

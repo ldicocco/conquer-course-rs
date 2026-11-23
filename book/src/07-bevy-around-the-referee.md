@@ -1,0 +1,622 @@
+# Bevy Around the Referee
+
+By the end of Part II the project had a referee and no game. `cc-sim` could step a
+run 60 million times a second, replay a tape bit for bit and judge a course, and
+`cc-cli` could print all of that to a terminal. Nobody could play it. Step 2 of the plan
+adds the game shell: a window, a keyboard, a 3D view, a debug overlay and a HUD, built
+with Bevy 0.20.
+
+The shell has one rule, and every design decision in this part follows from it:
+**the game never decides anything.** It reads the keyboard and draws pictures. Every
+rule of movement, every collision and every verdict lives in `cc-sim`, which doesn't
+know Bevy exists. If the game and the command-line tool ever disagree about a run, the
+game is wrong by definition, and a test should catch it.
+
+This chapter covers the boundary between the two: how a 120 Hz simulator is driven by
+Bevy's fixed clock, how keys become the held-button mask that `step` expects, and how
+a headless test proves that the wiring doesn't change a single bit of a run. Chapter 8
+covers the view, and Chapter 9 the instruments (debug view, HUD and unattended runs).
+
+**In this chapter you will learn:**
+
+- why the game crate (`cc-game`) is a thin shell, and what "never decides anything"
+  means in code;
+- how `RunPlugin` steps the simulator in `FixedUpdate` at exactly 120 Hz, and what it
+  keeps for the view;
+- why the fixed step reads a held mask (`HeldInput`) and not `just_pressed`, and how
+  leafwing-input-manager fills that mask;
+- how a headless Bevy app replays golden tapes at three frame rates and through the
+  live input path, and what it proves;
+- how the workspace keeps Bevy out of the simulator's fast build loop
+  (`default-members`, profiles);
+- how Step 2 was actually built: a background prebuild, one compile error, and tests
+  that passed the first time.
+
+## A shell, not a game engine
+
+Bevy is a game engine, and the obvious way to build a platformer with it is to make the
+runner an entity with a `Transform`, a velocity component and a physics body, and to
+let systems move it. That design would give up everything Part II established. The
+runner's position would be a `Transform`, written by systems whose order Bevy is free
+to choose within the constraints you give it. The physics would run at whatever rate
+the schedule runs it. A replay would need the whole ECS world, and the server of Step 9
+would need Bevy to check a run.
+
+The project inverts the relationship. The simulation state is a plain Rust value,
+`cc_sim::SimState`, owned by a Bevy *resource*. Bevy's job is to call `cc_sim::step`
+at the right moments with the right input, and to draw whatever state results. The
+ECS is used for what it is good at, the scene, the camera, the text and the overlays,
+and not for the thing that has to be exact.
+
+`cc-game` is split into six modules, listed at the top of
+`crates/cc-game/src/lib.rs`:
+
+- `run`: the simulator stepped at 120 Hz in `FixedUpdate`. It needs no window, no
+  renderer and no keyboard, so tests use it alone.
+- `keyboard`: keys to the held-button mask, with leafwing-input-manager.
+- `view`: the course and the runner in 3D, interpolated between ticks, and the camera
+  (Chapter 8).
+- `debug`, `hud` and `capture`: the instruments (Chapter 9).
+
+Only `run` and `keyboard` touch the simulator's inputs, and only `run` calls `step`.
+Everything else reads.
+
+The rule "the game never decides anything" has a precise meaning: no system in
+`cc-game` writes a value that `step` later reads, except `HeldInput`, which is the
+player's hands. Smoothing, camera motion, poses and predictions all happen downstream
+of the state and never flow back into it. That is also what makes it safe to give
+`cc-game` a different lint policy from `cc-sim`, as the last section shows.
+
+## The run as resources
+
+`crates/cc-game/src/run.rs` starts with the data the shell keeps. The course is stored
+twice, as the designer wrote it and as the simulator steps it:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:active_course}}
+```
+
+`Course` is what the HUD needs (the name, the finish line) and `Track` is what `step`
+needs (the solid boxes, the parameters, the fingerprint). Chapter 3 explains why the two
+are separate types. Here it is enough that `Track::new` runs once, when the plugin is
+built, and never again during a run.
+
+The run itself is a second resource:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:run_resource}}
+```
+
+There are two states, not one. `current` is the state after the last tick, the only one
+the referee cares about. `prev` is the state before it, kept for the view: the
+simulator ticks 120 times a second and the screen refreshes at its own rate, so the
+view draws the runner somewhere between `prev` and `current` (Chapter 8). Keeping
+`prev` costs one `clone` per tick, which for a struct of a dozen numbers is nothing.
+
+The `tape` records every input of the run as it happens, in the run-length format of
+Chapter 5. It is what makes a live run reproducible: when the run ends, the tape plus
+the course is a complete description of it, which the command-line tool, a future
+ghost or a future server can replay. `summary` is set once, when the run ends; until
+then it is `None`.
+
+A new run starts from the spawn, with `prev` equal to `current`, so the first frame has
+nothing to interpolate:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:run_new}}
+```
+
+Where the inputs come from is a third resource:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:input_source}}
+```
+
+`InputSource::Live` reads `HeldInput`, which the keyboard plugin writes every frame.
+`InputSource::Replay` reads a tape, which is how `cc-game --tape` plays a golden file
+and how Step 4's ghost will drive a second runner. The fixed step doesn't care which
+one it gets: both produce an `Input` for the current tick.
+
+`HeldInput` is the whole interface between the keyboard and the referee: one `u16`
+bitmask of the buttons held right now. Its doc comment states the design decision this
+chapter spends a section on: no `just_pressed` inside `FixedUpdate`.
+
+The remaining types are the messages and the event log:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:messages}}
+```
+
+`EventLog` keeps the last 32 simulator events with their tick, for the HUD's "recent
+events" list. `RunEnded` is sent once, when the run finishes or falls; Chapter 9's
+capture plugin listens for it to print the summary and write the tape. `RestartRun` is
+the request the R key sends. `SimStep` is a system set around the step, so that later
+steps can order their own fixed-step systems before or after it. *Bevy Beyond Games*,
+Volume 1, Chapter 7 covers messages, and Chapter 6 covers system sets.
+
+## RunPlugin: the referee on Bevy's fixed clock
+
+The plugin ties these together:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:plugin}}
+```
+
+The first line is the one that matters most. `Time::<Fixed>::from_hz(120.0)` sets
+Bevy's fixed timestep to 1/120 s, the simulator's tick (`cc_sim::TICK_HZ`, defined once
+in `cc-sim`):
+
+```rust
+{{#include ../../crates/cc-sim/src/lib.rs:constants}}
+```
+
+Bevy's default fixed rate is 64 Hz. Using the constant from `cc-sim` rather than typing
+`120.0` keeps the two in step if the tick rate ever changes.
+
+Recall how Bevy's fixed timestep works (*Bevy Beyond Games*, Volume 1, Chapter 9
+explains it in depth). Every frame, the main schedule runs `RunFixedMainLoop`, which
+adds the frame's virtual-time delta to an accumulator and then runs the `FixedUpdate`
+schedule as many times as whole timesteps fit in it, zero or more. What is left over is
+the *overstep*. At 60 frames per second each frame adds 16.7 ms, so `FixedUpdate` runs
+twice per frame. At 120 it runs once, and at 37 it runs three or four times. Each run
+of `FixedUpdate` is one tick of the simulator, and the accumulator guarantees that over
+time there are exactly 120 of them per second of virtual time, whatever the frame rate.
+
+The step itself is one system:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:step_run}}
+```
+
+In order:
+
+1. If the run is over, copy `current` into `prev` and return. A finished or fallen run
+   stays still on screen instead of being interpolated forever between its last two
+   states.
+2. Choose the input: the held mask for a live run, the tape's input at the current
+   tick for a replay. `tape.input_at(tick)` is the same lookup the command-line
+   replay uses, so a replay inside Bevy and a replay in `cc-cli` read the same
+   inputs.
+3. Record the input on the run's own tape, at the tick it applies to. For a replay this
+   rebuilds the input tape, and the wiring test below checks that it is identical.
+4. Keep `prev`, then call `cc_sim::step`. This is the only place in the whole game that
+   advances the simulation.
+5. Log any events for the HUD.
+6. If the run just ended, compute the summary with `cc_sim::summarize`, the same
+   function `replay` uses, store it and send `RunEnded`.
+
+Each tick does a little bookkeeping around one call into the referee, and none of the
+bookkeeping feeds back into it.
+
+`let run = &mut *run;` at the top is a small Rust detail worth knowing. `ResMut<Run>`
+dereferences to `Run`, but each access through it goes through `DerefMut`, and the
+borrow checker can't see that `run.prev` and `run.current` are disjoint fields when
+both are reached through the smart pointer. Reborrowing once as a plain `&mut Run`
+lets the rest of the function borrow fields separately, as in
+`step(&active.track, &mut run.current, input)` next to `run.tape.record(...)`.
+
+Restarting is a separate system in `PreUpdate`:
+
+```rust
+{{#include ../../crates/cc-game/src/run.rs:restart}}
+```
+
+It reads `RestartRun` messages and, if there was at least one, replaces the run with a
+fresh one. Restart happens in `PreUpdate`, before the fixed loop, so it never happens
+in the middle of the fixed loop. The keyboard system that sends `RestartRun` also runs
+in `PreUpdate`, and two systems in the same schedule with no ordering between them
+may run in either order. So `restart_run` sits in a public set, `ApplyRestart`, and
+the keyboard plugin orders its system `.before(ApplyRestart)`. Without that, the
+restart could wait one frame while the old run went on ticking. With it, the first
+tick after R is pressed is tick 0 of the new run.
+
+![One frame of cc-game: the keyboard writes a held mask in PreUpdate, the fixed loop calls cc_sim::step zero or more times, and the systems in Update only read the run.](../images/ch07-frame.svg)
+
+## Held buttons, not presses
+
+The design decision with the most consequences in this crate looks like a detail: the
+fixed step reads `HeldInput`, a mask of buttons held *now*, and never asks "was jump
+just pressed?".
+
+The problem it avoids is a classic one. A key press is an event that happens in a
+frame. Bevy's `ButtonInput<KeyCode>` (and leafwing's `ActionState`) report
+`just_pressed` for exactly one frame. `FixedUpdate`, though, does not run once per
+frame: it runs zero, one or several times. Read `just_pressed` inside a fixed system
+naively and two things go wrong:
+
+- In a frame where the accumulator holds less than one timestep, `FixedUpdate` doesn't
+  run at all, and a press made in that frame is never seen. The jump is lost.
+- In a frame where `FixedUpdate` runs twice, both ticks see the same `just_pressed`, and
+  a single press acts twice.
+
+Both depend on the frame rate, so the same keystrokes give different runs on a fast
+machine and a slow one. That is exactly what Part II's determinism forbids.
+
+leafwing-input-manager 0.22 knows about this problem and has its own answer. Its plugin
+registers systems in `RunFixedMainLoop` (`swap_to_fixed_update` before the fixed loop,
+`swap_to_update` after it) that keep a separate copy of the action state for fixed-step
+systems, so that a press shows up as `just_pressed` in the first fixed tick that runs
+after it. That would solve the lost and doubled presses for a game that reads actions
+inside `FixedUpdate`.
+
+The project still doesn't use it, for a reason that goes beyond correctness. The
+simulator's contract, set in Chapter 4, is that `step` receives the buttons *held*
+during the tick and derives presses itself, from `prev_input`:
+
+```rust
+{{#include ../../crates/cc-sim/src/input.rs:pressed_since}}
+```
+
+A tape stores held masks, a replay feeds held masks, and the autopilot of Chapter 6
+produces held masks. If the game handed the simulator presses computed by an input
+library, there would be two definitions of "a press": leafwing's, for live play, and
+`cc-sim`'s, for everything else. They might agree today and disagree after an update to
+either crate. Passing held masks means there is only one definition, inside the
+referee, and live play is just another source of held masks. The edge detection that
+matters runs in the same code for a player, a tape, a test and, in Step 9, a server.
+
+There is one remaining gap, and the code accepts it knowingly. The keyboard is sampled
+once per frame. A key pressed and released between two frames, faster than about 8 ms
+at 120 fps or 17 ms at 60, never shows up as held, so the simulator never sees it. In
+practice a human tap lasts longer than a frame, and the development log (Appendix G)
+records the gap as an accepted limit, to revisit if it shows up in play.
+
+## Keys to a mask with leafwing-input-manager
+
+`crates/cc-game/src/keyboard.rs` turns keys into that mask. The choice of crate follows
+*Bevy Beyond Games*, Volume 3, Chapter 5: for one context with a fixed set of actions,
+leafwing-input-manager's polling model is simpler than bevy_enhanced_input's contexts
+and observers. The actions are an enum:
+
+```rust
+{{#include ../../crates/cc-game/src/keyboard.rs:action}}
+```
+
+Six actions hold a simulator button; two (`Restart`, `ToggleDebug`) are commands for
+the shell and never reach the simulator. `button` maps one to the other, and `BUTTONS`
+lists the six that do. The list is explicit because leafwing 0.22's `Actionlike` no
+longer provides a way to enumerate variants (see "How it was built" below), and an
+explicit list is clearer anyway: it says which actions are part of the simulator's
+input.
+
+The bindings are a default input map:
+
+```rust
+{{#include ../../crates/cc-game/src/keyboard.rs:map}}
+```
+
+Every direction has two keys, WASD for players who keep a hand on the left of the
+keyboard and the arrows for those who don't. Jump has three. The hands are Q and E,
+next to WASD, so the left hand never crosses to the other side of the keyboard. The
+original game made the same choice for its monkey bars. Q and E don't do anything yet;
+they will in Step 3, and the simulator already has buttons for them (`GRAB_L`,
+`GRAB_R`).
+
+Two keys for the same action raise a question the simulator answers, not the input
+layer: what if LEFT and RIGHT are held together? `Input::direction` returns 0
+("neutral"), the usual rule for simultaneous opposite directions on keyboards (SOCD).
+The rule lives in `cc-sim` (Chapter 4), so it applies identically to tapes.
+
+The plugin adds leafwing's plugin for the action type, spawns one entity with the input
+map, and schedules the reading system:
+
+```rust
+{{#include ../../crates/cc-game/src/keyboard.rs:plugin}}
+```
+
+Spawning an `InputMap<Action>` is enough. leafwing's `ActionState<Action>` is a
+required component of the map and arrives with it. The ordering
+`.after(InputManagerSystem::ManualControl)` puts `read_keys` after leafwing has updated
+the action state for this frame (`ManualControl` is itself ordered after
+`InputManagerSystem::Update` in leafwing's plugin), so the mask reflects the keys of
+the current frame, not the previous one.
+
+The reading system builds the mask:
+
+```rust
+{{#include ../../crates/cc-game/src/keyboard.rs:read_keys}}
+```
+
+For each button action, if leafwing says it is pressed (held), its bit goes into the
+mask. Then the mask is written to `HeldInput` with a plain assignment. This system
+runs once per frame in `PreUpdate`, so every fixed tick in the frame's `FixedUpdate`
+sees the same mask. That is the definition of "held during the tick" for a live run.
+
+`Single<&ActionState<Action>>` is Bevy 0.20's way of saying "exactly one entity has
+this component". If there were none or several, the system would simply not run.
+
+Restart and the debug toggle *do* use `just_pressed`, and that is correct: they run
+in `PreUpdate`, once per frame, where a frame-based event is exactly what you want. The
+rule is not "never use `just_pressed`". It is "never use it for the simulator's
+input".
+
+## Proving the wiring: golden tapes through Bevy
+
+Part II's golden files are tapes with the exact result they must reproduce (Chapter 5).
+They give the shell a strong test: replay each golden tape through `RunPlugin` inside a
+real Bevy app, and require the same final hash. If the fixed-step wiring dropped a tick,
+doubled one, applied an input one tick late or restarted mid-run, the final state
+would differ and so would its hash.
+
+The test is in `crates/cc-game/tests/replay.rs`. Two helpers load a golden file and
+build a headless app around `RunPlugin`:
+
+```rust
+{{#include ../../crates/cc-game/tests/replay.rs:helpers}}
+```
+
+`MinimalPlugins` gives the app a schedule runner, time and task pools, but no window,
+renderer or input (*Bevy Beyond Games*, Volume 1, Chapter 11 builds headless apps this
+way, and Chapter 14 tests them). `RunPlugin` needs nothing else, which is why it was
+kept separate from the keyboard and the view.
+
+The interesting line is
+`TimeUpdateStrategy::ManualDuration(frame)`. Normally Bevy measures how much real time
+passed between frames. With this strategy, every `app.update()` advances time by
+exactly `frame`, so the test controls the frame rate precisely and runs as fast as the
+machine allows.
+
+The first test replays every golden tape at three frame rates:
+
+```rust
+{{#include ../../crates/cc-game/tests/replay.rs:frame_rates}}
+```
+
+The three durations are chosen to exercise the three behaviors of the accumulator:
+
+- 1/120 s per frame: exactly one tick per frame.
+- 1/60 s: two ticks per frame.
+- 27 ms (about 37 fps): a varying number. 27 ms is 3.24 ticks, so most frames run three
+  ticks and some run four, as the fractional overstep builds up.
+
+The varying case is the one a fixed-step bug is most likely to break. A short
+throwaway test that printed the tick count after each of the first eight updates
+confirmed the pattern (it was run once to check this chapter's claims, and deleted):
+
+```text
+8.333333ms: [0, 1, 2, 3, 4, 5, 6, 7]
+16.666667ms: [0, 2, 4, 6, 8, 10, 12, 14]
+27ms: [0, 3, 6, 9, 12, 16, 19, 22]
+```
+
+At 27 ms per frame the steps are 3, 3, 3, 3, 4, 3, 3: the fourth tick appears when the
+accumulated remainder passes a whole timestep. The first entry is 0 at every rate,
+which is the detail the second test depends on.
+
+The second test exercises the live path:
+
+```rust
+{{#include ../../crates/cc-game/tests/replay.rs:live}}
+```
+
+Here the source is `InputSource::Live`, and the test plays the role of the keyboard.
+Before each frame it writes into `HeldInput` the tape's input for the tick about to run,
+exactly as `read_keys` would write the keys held during that frame. At one tick per
+frame this is a faithful simulation of a player holding the right keys at the right
+times. The test checks two things: the summary matches the golden one, and the tape
+that `step_run` recorded is *identical* to the golden tape. So recording a live run is
+lossless.
+
+The first, extra `app.update()` before the loop deserves its explanation, since the
+comment only states it. On its first update a Bevy app starts its clocks. The time
+plugin establishes the starting instant, and the first frame's delta is zero. Zero
+time means nothing in the fixed accumulator, so `FixedUpdate` doesn't run, and the
+table above shows it: the tick count after the first update is 0 at every frame rate.
+Without the extra update, the test would set `HeldInput` for tick 0, run a frame that
+executes no tick, then set it for tick 0 again, and from there on everything would be
+correct but one frame late. That doesn't change the result here, since the loop only
+sets `HeldInput` from the current tick, but it would hide what is going on. Spending the
+clock-starting frame explicitly keeps the test's model simple: after the first update,
+each update is exactly one tick.
+
+A real run of the suite:
+
+```text
+running 2 tests
+test live_input_path_matches_golden ... ok
+test replayed_tapes_match_golden_at_any_frame_rate ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+```
+
+Nine replays at different frame rates plus three live runs, 12,544 ticks through a
+full Bevy schedule, in a third of a second.
+
+### And in the real window
+
+The headless tests cover the plugin. The real binary adds a window, a renderer and a
+real frame clock, and a replay through it should still produce the same hash.
+`cc-game` prints the summary when a run ends (Chapter 9 shows how), and replaying each
+golden tape in the window gives:
+
+```text
+run ended: Finished after 539 ticks (4.492 s), hash 9fb0f6ce17fb57f3, 1 presses
+run ended: Finished after 1191 ticks (9.925 s), hash 3884d8169e812844, 13 presses
+run ended: Finished after 1406 ticks (11.717 s), hash 5148a49ce1c74eb3, 9 presses
+```
+
+The golden files store the hashes in decimal. In hexadecimal they are
+`9fb0f6ce17fb57f3`, `3884d8169e812844` and `5148a49ce1c74eb3`, the same three. The run
+in the window, at whatever frame rate the machine happened to produce, is the referee's
+run.
+
+## Keeping Bevy out of the fast loop
+
+Adding Bevy to the workspace changed how the workspace builds. The root `Cargo.toml`
+now starts like this:
+
+```toml
+{{#include ../../Cargo.toml:workspace}}
+```
+
+`default-members` lists the crates Cargo builds when you don't name one with `-p`.
+Leaving `cc-game` out means `cargo build` and `cargo test` in the workspace root build
+only `cc-sim` and `cc-cli`, which compile in seconds. Most of the work in Parts II and
+IV is in the simulator, and its edit-test loop should not pay for Bevy. To include the
+game, pass `-p cc-game` or `--workspace`.
+
+Bevy and leafwing are defined once, for the whole workspace:
+
+```toml
+{{#include ../../Cargo.toml:dependencies}}
+```
+
+leafwing's default features would pull in gamepad, mouse and picking support. The game
+needs only the keyboard, so the dependency turns the defaults off and asks for
+`keyboard` alone, the same choice *Bevy Beyond Games*, Volume 3, Chapter 5 made for
+its trial.
+
+The profiles follow *Bevy Beyond Games*, Volume 1, Appendix A and Chapter 28:
+
+```toml
+{{#include ../../Cargo.toml:profiles}}
+```
+
+A fully unoptimized Bevy is too slow to use, so in dev builds all dependencies are
+built at `opt-level = 3`, and the project's own crates at 1, which compiles quickly and
+still runs at a reasonable speed. The dependency settings only cost time once: after the
+first build Cargo reuses them, and an edit to `cc-game` recompiles only `cc-game`.
+
+These profiles apply to `cc-sim` too, so its tests now run with `opt-level = 1` instead
+of 0. That doesn't change any result. Optimization levels don't change IEEE `f32`
+arithmetic in Rust, since the compiler doesn't contract `a * b + c` into a fused
+multiply-add on its own, and the golden tests passed unchanged across the change.
+
+## How it was built
+
+Step 2 started where the plan said it would: with the order of work chosen so that the
+slowest part, compiling Bevy, happened while code was being written. The first change
+to the workspace added the `cc-game` crate with its `Cargo.toml` and a placeholder
+`fn main() {}`, and started `cargo build -p cc-game` in the background. That build
+compiled Bevy 0.20.1 and leafwing 0.22.0 from scratch and finished, with exit code 0,
+while `run.rs`, `keyboard.rs`, `view.rs`, `debug.rs`, `hud.rs`, `capture.rs`,
+`main.rs` and the replay test were being written. The first real compile then had only
+the project's own code to build.
+
+Before writing any Bevy code, the API names were checked against the book's 0.20 code
+rather than against memory: `GlobalAmbientLight` (the 0.20 name of the ambient light
+resource), `shadow_maps_enabled` on `DirectionalLight`, `FontSize::Px`,
+`Screenshot::primary_window` and `save_to_disk`, `MessageWriter` and `add_message`,
+leafwing's `InputManagerSystem::ManualControl` ordering, and `Isometry3d` for gizmos.
+Bevy's API moves quickly between releases, and most material online describes older
+versions.
+
+That first compile produced exactly one error:
+
+```text
+error[E0599]: no variant, associated function, or constant named `variants` found for enum `Action` in the current scope
+  --> crates/cc-game/src/keyboard.rs:83:27
+```
+
+The first version of `read_keys` looped over every action with a method older leafwing
+versions provided:
+
+```rust,ignore
+// The first version: Actionlike::variants() no longer exists in leafwing 0.22.
+for action in Action::variants() {
+    if let Some(button) = action.button()
+        && actions.pressed(&action)
+    {
+        mask = mask.with(button);
+    }
+}
+```
+
+The fix was the explicit `Action::BUTTONS` list shown above, which turned out to be the
+better design: it lists only the actions that are simulator buttons, instead of
+iterating over all eight and filtering.
+
+With that fixed, `cargo test -p cc-game` ran the replay test for the first time, and
+both tests passed on the first run: golden tapes replayed at 120 fps, 60 fps and one
+frame every 27 ms (about 37 fps), and the live path, all with the right hashes and an
+identical recorded tape. That was the moment the project had evidence, not just hope,
+that putting a game around the referee hadn't changed the referee. The next step was the
+real window: replaying the training tape in `cc-game` printed
+`run ended: Finished after 1406 ticks (11.717 s), hash 5148a49ce1c74eb3`, the golden
+hash. The tape the game recorded with `--record`, replayed by `cc-cli run`, printed
+`RunSummary { outcome: Finished, ticks: 1406, final_hash: 5857112309105118899 }`, the
+same value in decimal. The loop of Part II closed through Bevy: a run recorded in the
+game is verified by the command-line tool, and vice versa.
+
+Clippy had one more finding, which is the reason for the first lines of
+`crates/cc-game/src/lib.rs`. The workspace's `clippy.toml` bans `f32::exp`, `sin` and
+the other transcendental functions everywhere, because their results can differ in the
+last bit between platforms (Chapter 5). The view uses `exp` for frame-rate-independent
+smoothing (Chapter 8), and clippy flagged both uses:
+
+```text
+warning: use of a disallowed method `f32::exp`
+   --> crates/cc-game/src/view.rs:300:47
+    |
+300 |     let k = 1.0 - (-18.0 * time.delta_secs()).exp();
+    |                                               ^^^
+    |
+    = note: use libm::expf (determinism)
+```
+
+The lint was right to fire, and the right answer was not to switch to `libm`. The lint
+protects the referee, and nothing in the view flows back into a run. So the game crate
+allows it explicitly, with the reason written next to the attribute:
+
+```rust
+{{#include ../../crates/cc-game/src/lib.rs:allow}}
+```
+
+The allow is crate-level and documented, and CLAUDE.md, the project's notes for future
+work, records that it must never be copied into `cc-sim`. The same clippy run also
+flagged a "very complex type" in the camera system's parameters, which became the
+`CameraTransform` type alias shown in Chapter 8.
+
+## Common pitfalls
+
+- **Reading `just_pressed` for simulator input.** Even with leafwing's fixed-update
+  support, it creates a second definition of a press next to the simulator's. Pass held
+  masks and let `step` find the edges.
+- **Forgetting the fixed rate.** Bevy's default fixed rate is 64 Hz. Without
+  `Time::<Fixed>::from_hz(120.0)` the game would run the simulator at 64 ticks per
+  second, slow motion by a factor of almost two, and every run would still replay
+  correctly, so the mistake would be easy to miss.
+- **Expecting a tick on the first update.** The first `app.update()` starts the clocks
+  and runs no fixed tick. Tests that feed inputs per frame must account for it.
+- **Mutating the run outside `step_run`.** Any system that writes `Run::current` makes
+  the game a second referee. Only `step_run` and `restart_run` touch it.
+- **Building Bevy for every simulator change.** Keep `default-members` free of the
+  game crate, and use `-p cc-game` when you mean it.
+
+## Summary
+
+- `cc-game` is a shell around `cc-sim`: it reads the keyboard and draws, and the only
+  value it feeds to the referee is the held-button mask.
+- `RunPlugin` sets the fixed clock to `cc_sim::TICK_HZ`, keeps the run in resources
+  (`ActiveCourse`, `Run` with `prev`, `current`, `tape` and `summary`, `InputSource`,
+  `HeldInput`, `EventLog`), and calls `cc_sim::step` once per `FixedUpdate`.
+- The simulator receives held masks and derives presses itself, so live play, tapes,
+  tests and the future server share one definition of a press.
+- leafwing-input-manager maps two or three keys to each action. `read_keys` runs once
+  per frame in `PreUpdate`, after leafwing's update, and writes `HeldInput`.
+- A headless test replays every golden tape through `RunPlugin` at 1, 2 and a varying
+  number of ticks per frame, and through the live path, and requires identical hashes
+  and an identical recorded tape. The real window reproduces the same hashes.
+- `default-members` keeps Bevy out of the simulator's build loop. The dev profile
+  optimizes dependencies at level 3 and the project's crates at 1.
+
+## Exercises
+
+1. Change the fixed rate in `RunPlugin` to 60 Hz and run `cargo test -p cc-game`. Which
+   assertions fail, and why do the golden tapes still finish (or not)?
+   *Hint:* the tapes were recorded tick by tick; ask what a tick is worth in seconds
+   when the clock changes but `cc_sim::DT` doesn't.
+2. Add a fourth frame duration to `replayed_tapes_match_golden_at_any_frame_rate`, one
+   longer than Bevy's maximum frame delta of 250 ms. What happens to the run, and is the
+   result still the golden one?
+   *Hint:* `Time<Virtual>` clamps large deltas; count how many ticks each update runs.
+3. Write a version of `read_keys` that reads leafwing's `just_pressed(&Action::Jump)`
+   and sets a "jump pressed" flag, then a fixed system that clears it after one tick.
+   Construct a frame duration at which it loses or doubles a jump compared to the held
+   mask.
+   *Hint:* without leafwing's fixed-update swap, a frame that runs zero ticks is where a
+   press disappears.
+4. Make `R` restart a replay as well as a live run, and check that a restarted replay
+   still reaches the golden hash.
+   *Hint:* `restart_run` already rebuilds `Run`; look at which tick the replay reads its
+   input from after the restart.
+

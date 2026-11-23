@@ -1,0 +1,146 @@
+# Outline: *The Referee*
+
+*Building a Deterministic Physics Obstacle-Course Game in Rust and Bevy*
+
+This book describes how the project in this repository works and how it was developed.
+It grows with the project: one or more chapters per step of [PLAN.md](../PLAN.md),
+written when the step is built. Chapters for steps that don't exist yet are listed in
+`src/SUMMARY.md` and here with their planned scope, and the build shows them as planned.
+The appendices exist from the start and are extended with every step.
+
+## The reader
+
+An experienced programmer who knows Rust and wants to see a real project built end to
+end: a deterministic simulation used as the referee for a game, its tools, and a
+Bevy front end. Some Bevy knowledge helps. For Bevy itself the book refers to
+*Bevy Beyond Games* (same author, Bevy 0.20) rather than re-teaching it.
+
+Unlike *Bevy Beyond Games*, this book is about a game, so game vocabulary (player,
+course, run, obstacle) is fine. Two threads run through every chapter:
+
+- **How it works**: the design, the code, and why it is that way.
+- **How it was developed**: the order of the work, the measurements, the bugs found
+  and how they were found, and the decisions that were changed. The development log
+  (Appendix G) keeps the dated record; chapters tell the story.
+
+## Ground rules of the project the book must convey
+
+1. One deterministic simulator at 120 Hz is the referee for everything.
+2. No AI at runtime: search, optimization and fixed rules instead.
+3. `cc-sim` depends on nothing but `serde`; Bevy only wraps it.
+4. Same inputs, same bits: golden files, stable hashes, a determinism lint.
+5. The primitives table (moves × obstacles) is decided before the code.
+
+## Parts and chapters
+
+Status: **written** (Steps 0–2) or **planned**.
+
+### Front matter
+
+- **Preface** (written). What the book is, who it is for, how the book and the
+  project grow together, conventions, how to run the code.
+
+### Part I · The Project
+
+1. **A Referee for an Obstacle Course** (written). The original ConquerCourse and
+   what made it work (one simulator as referee). What this project keeps, replaces and
+   drops, and why there is no AI at runtime. The architecture: `cc-sim`, `cc-solve`
+   (planned), `cc-cli`, `cc-game`, `cc-server` (planned). The plan in eleven steps and
+   how the book follows it. Sources: PLAN.md, workspace `Cargo.toml`.
+2. **Primitives First: Moves × Obstacles** (written). Step 0. Why the original's
+   author would start here. Moves and obstacle kinds, the `listed_enum!` macro, the
+   table as data, statuses, the test that fails on an empty cell, `cc-cli table`. The
+   body's numbers decided up front (arm reach 1 m, not 2.4 m). Sources:
+   `cc-sim/src/primitives.rs`, `params.rs`.
+
+### Part II · The Referee
+
+3. **A World in a Lane** (written). Units and axes. `Params` and why reach lives
+   there. `Course` (what a designer writes, RON) and `Track` (what is stepped).
+   Pieces: ground, wall, low beam; gaps as absence. Validation. The fingerprint and
+   why the name is left out. Contact tolerance. Sources: `course.rs`, `params.rs`,
+   `assets/courses/*.ron`.
+4. **One Tick** (written). `SimState`, `Mode`, `Events`, `Input`. The fixed order
+   inside `step`: input, velocity by mode, gravity, x, y, mode changes. Semi-implicit
+   Euler. Axis-separated collision against boxes. Running, jumping (coyote time, jump
+   buffer), sliding and crawling, bracing and stumbling. Held buttons in, presses
+   derived inside; SOCD. Sources: `sim.rs`, `input.rs`.
+5. **Same Keys, Same Bits** (written). What determinism requires of `f32`; the
+   `clippy.toml` lint; the stable FNV-1a hash; tapes (run-length inputs) and replay;
+   golden files and when to rewrite them; the textbook check (projectile range, apex,
+   airtime within explained bounds; gravity scaling). Sources: `hash.rs`, `tape.rs`,
+   `tests/golden.rs`, `tests/physics.rs`, `clippy.toml`.
+6. **Headless Tools and a Greedy Autopilot** (written). `cc-cli`: table, run with
+   trace, autopilot, golden, bench (about 60 M steps/s). The autopilot's development
+   as a case study: time look-ahead, last-moment rule, distance look-ahead, the
+   4-cm edge bug found by tracing, settle ticks, minimum gain. What it is not (the
+   solver). Sources: `cc-cli/src/*.rs`.
+
+### Part III · The Game Shell
+
+7. **Bevy Around the Referee** (written). Step 2. Why `cc-game` never decides
+   anything. `RunPlugin`: resources, `FixedUpdate` at 120 Hz, `HeldInput` vs
+   `just_pressed`, restart. Input with leafwing-input-manager. The wiring test at
+   three frame rates and through the live path. Workspace setup (default-members,
+   profiles). Sources: `cc-game/src/run.rs`, `keyboard.rs`, `tests/replay.rs`,
+   `Cargo.toml`.
+8. **Seeing the Run** (written). The scene from boxes; the placeholder runner as a
+   hierarchy; interpolation by the fixed clock's overstep; pose from state; the follow
+   camera. Sources: `view.rs`.
+9. **Instruments** (written). The debug view: hitbox, velocity, two predicted futures
+   computed by cloning the simulator. The HUD and the ASCII-only default font.
+   Unattended runs: `--tape`, `--record`, `--screenshot`, exit. How screenshots caught
+   two bugs. Sources: `debug.rs`, `hud.rs`, `capture.rs`, `main.rs`.
+
+### Part IV · Obstacles (planned, Step 3)
+
+10. **Warped Walls and Ledges**. Wall run from speed, ledge grab within reach, mantle.
+11. **Bars, Ropes and the Lache**. Monkey bars with Q/E, the rope pendulum with
+    `libm`, pumping, release with tangential velocity.
+12. **Trampolines and Cannonballs**. Restitution; seeded hazards.
+
+### Part V · Runs Worth Sharing (planned, Step 4)
+
+13. **Ghosts, Share Links and the Browser**. Ghost replay, tapes in URLs, states,
+    the WebAssembly build and determinism across targets.
+
+### Part VI · The Solver (planned, Step 5)
+
+14. **Searching over Decision Points**. Greedy and A*, state quantization, resumable
+    search for single-threaded wasm.
+15. **Timing Windows and the Drum Lane**. Measuring windows by shifting presses;
+    difficulty; the lane UI.
+
+### Part VII · Making Courses (planned, Step 6)
+
+16. **The World Editor**. Picking, gizmos, egui, undo, the live verdict.
+17. **Fixing Courses without AI**. "Make it easier" by hill climbing; "suggest
+    fixes" by seeded simulated annealing; the simulator as the judge of every
+    proposal.
+
+### Part VIII · Learning (planned, Step 7)
+
+18. **The Dojo**. Lessons computed by the simulator: jumps, pendulums, energy,
+    integration error.
+19. **The Labs**. Search, timing and determinism as computer-science lessons.
+
+### Part IX · Characters and Community (planned, Steps 8–10)
+
+20. **Characters Driven by the Simulator**. glTF rigs, clips from state, two-bone IK.
+21. **A Server that Replays Every Run**. axum, SQLite, verification, limits.
+22. **Real Places, Time of Day and Film**. OpenStreetMap lanes, lighting presets,
+    scripted capture.
+
+### Appendices (started at Step 0, extended with every step)
+
+- **A. Setting Up and Building**: toolchain, platform needs, building the
+  workspace and the book.
+- **B. Command Reference**: `cc-cli`, `cc-game`, `tools/build_book.py`.
+- **C. The Body's Numbers**: every field of `Params` with its value and the derived
+  quantities.
+- **D. The Primitives Table**: the full table, generated from the source.
+- **E. File Formats**: courses, tapes, golden files.
+- **F. Glossary**.
+- **G. Development Log**: dated decisions, measurements and bugs.
+- **H. Further Reading**: the article, the chapters of *Bevy Beyond Games* each step
+  relies on, crates.

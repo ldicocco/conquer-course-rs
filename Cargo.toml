@@ -1,0 +1,35 @@
+# ANCHOR: workspace
+[workspace]
+resolver = "3"
+members = ["crates/cc-sim", "crates/cc-cli", "crates/cc-game"]
+# Plain `cargo build`/`cargo test` skip the game, so the simulator's loop stays fast
+# without compiling Bevy. Use `-p cc-game` or `--workspace` for the game.
+default-members = ["crates/cc-sim", "crates/cc-cli"]
+# ANCHOR_END: workspace
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+
+# ANCHOR: dependencies
+[workspace.dependencies]
+cc-sim = { path = "crates/cc-sim" }
+serde = { version = "1.0", features = ["derive"] }
+ron = "0.12"
+clap = { version = "4.6", features = ["derive"] }
+# Bevy is defined once for the whole workspace (Step 2 on).
+bevy = "0.20.1"
+# Only the keyboard: no gamepads, mouse or picking yet.
+leafwing-input-manager = { version = "0.22.0", default-features = false, features = ["keyboard"] }
+# ANCHOR_END: dependencies
+
+# ANCHOR: profiles
+# Bevy is slow fully unoptimized: our code at opt-level 1, all dependencies
+# (Bevy included) at 3 (as in Bevy Beyond Games, Vol 1 Appendix A).
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+# ANCHOR_END: profiles

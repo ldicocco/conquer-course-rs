@@ -1,0 +1,33 @@
+//! The ConquerCourse simulator: one deterministic step at 120 Hz.
+//!
+//! Everything that judges a run calls this crate: the game, the solver, the Dojo and
+//! Labs, and the server. It depends on nothing but `serde`, so it builds for native
+//! targets and for `wasm32` alike, and a step is a plain function on a small `Clone`
+//! struct that a search can copy millions of times.
+//!
+//! Determinism rules (enforced by tests and by `clippy.toml`):
+//! - only `+ - * /` and `sqrt` on `f32`, which IEEE 754 makes exact everywhere;
+//!   transcendental functions come from `libm` when they are needed;
+//! - no `HashMap` iteration, no wall clock, no unseeded randomness;
+//! - the state hash is computed field by field ([`hash::StableHasher`]).
+
+pub mod course;
+pub mod hash;
+pub mod input;
+pub mod params;
+pub mod primitives;
+pub mod sim;
+pub mod tape;
+
+pub use course::{Course, CourseError, Piece, Track};
+pub use input::Input;
+pub use params::{BadParam, Params};
+pub use sim::{Events, Mode, SimState, step};
+pub use tape::{Golden, Outcome, RunSummary, Tape, replay, summarize};
+
+// ANCHOR: constants
+/// Ticks per simulated second.
+pub const TICK_HZ: u32 = 120;
+/// Length of one tick in seconds.
+pub const DT: f32 = 1.0 / TICK_HZ as f32;
+// ANCHOR_END: constants

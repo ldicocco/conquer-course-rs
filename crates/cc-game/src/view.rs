@@ -1,0 +1,353 @@
+//! The 3D view: the course as boxes, a simple figure for the runner, a side camera
+//! that follows. Nothing here feeds back into the simulator.
+
+use bevy::light::CascadeShadowConfigBuilder;
+use bevy::prelude::*;
+use cc_sim::{Mode, Piece};
+
+use crate::run::{ActiveCourse, Run};
+
+// ANCHOR: markers
+/// Lane depth (z) of ground and walls, m. Only for looks: the simulator has no z.
+const LANE_DEPTH: f32 = 3.0;
+/// How far ground boxes are drawn below their top, m.
+const GROUND_DEPTH: f32 = 3.0;
+
+/// The runner's root, at the feet, interpolated between ticks.
+#[derive(Component)]
+pub struct PlayerView;
+
+/// The part of the figure that leans and crouches, pivoting at the feet.
+#[derive(Component)]
+struct Pose;
+
+#[derive(Component)]
+struct FollowCamera;
+
+/// The camera's transform, kept apart from the runner's.
+type CameraTransform<'w, 's> = Single<
+    'w,
+    's,
+    &'static mut Transform,
+    (With<FollowCamera>, Without<PlayerView>, Without<Pose>),
+>;
+// ANCHOR_END: markers
+
+// ANCHOR: plugin
+pub struct ViewPlugin;
+
+impl Plugin for ViewPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(ClearColor(Color::srgb(0.62, 0.78, 0.92)))
+            .insert_resource(GlobalAmbientLight {
+                brightness: 600.0,
+                ..default()
+            })
+            .add_systems(Startup, (spawn_scene, spawn_course, spawn_player))
+            .add_systems(Update, (place_player, pose_player, follow_camera).chain());
+    }
+}
+// ANCHOR_END: plugin
+
+// ANCHOR: spawn_scene
+fn spawn_scene(mut commands: Commands, active: Res<ActiveCourse>) {
+    let (x, y) = active.course.spawn;
+    commands.spawn((
+        FollowCamera,
+        Camera3d::default(),
+        Transform::from_xyz(x + 3.0, y + 2.6, 11.0)
+            .looking_at(Vec3::new(x + 3.0, y + 1.0, 0.0), Vec3::Y),
+    ));
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 9_000.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        // Sun from the upper left, slightly toward the camera, so shadows fall on the
+        // ground in front of the walls.
+        Transform::from_xyz(-4.0, 10.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder {
+            maximum_distance: 60.0,
+            ..default()
+        }
+        .build(),
+    ));
+}
+// ANCHOR_END: spawn_scene
+
+fn spawn_course(
+    mut commands: Commands,
+    active: Res<ActiveCourse>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let ground = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.55, 0.70, 0.38),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let wall = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.45, 0.50, 0.62),
+        perceptual_roughness: 0.8,
+        ..default()
+    });
+    let beam = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.85, 0.35, 0.22),
+        perceptual_roughness: 0.6,
+        ..default()
+    });
+    let post = materials.add(Color::srgb(0.3, 0.3, 0.32));
+
+    // ANCHOR: pieces
+    for piece in &active.course.pieces {
+        match *piece {
+            Piece::Ground { x0, x1, top } => {
+                spawn_box(
+                    &mut commands,
+                    &mut meshes,
+                    ground.clone(),
+                    x0,
+                    x1,
+                    top - GROUND_DEPTH,
+                    top,
+                    LANE_DEPTH,
+                );
+            }
+            Piece::Wall { x0, x1, top } => {
+                spawn_box(
+                    &mut commands,
+                    &mut meshes,
+                    wall.clone(),
+                    x0,
+                    x1,
+                    top - GROUND_DEPTH,
+                    top,
+                    LANE_DEPTH,
+                );
+            }
+            Piece::LowBeam {
+                x0,
+                x1,
+                bottom,
+                thickness,
+            } => {
+                spawn_box(
+                    &mut commands,
+                    &mut meshes,
+                    beam.clone(),
+                    x0,
+                    x1,
+                    bottom,
+                    bottom + thickness,
+                    LANE_DEPTH + 0.6,
+                );
+                // Posts at both ends, behind and in front of the lane: decoration only.
+                for x in [x0 + 0.1, x1 - 0.1] {
+                    for z in [-(LANE_DEPTH * 0.5 + 0.2), LANE_DEPTH * 0.5 + 0.2] {
+                        commands.spawn((
+                            Mesh3d(meshes.add(Cuboid::new(
+                                0.15,
+                                bottom + thickness + 3.0,
+                                0.15,
+                            ))),
+                            MeshMaterial3d(post.clone()),
+                            Transform::from_xyz(x, (bottom + thickness - 3.0) * 0.5, z),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    // ANCHOR_END: pieces
+
+    // ANCHOR: pit
+    // The pit: a dark floor just above the kill plane.
+    let first = active.course.spawn.0 - 20.0;
+    let last = active.course.finish_x + 40.0;
+    commands.spawn((
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(last - first, 30.0))),
+        MeshMaterial3d(materials.add(Color::srgb(0.18, 0.2, 0.24))),
+        Transform::from_xyz((first + last) * 0.5, active.course.kill_y + 0.5, 0.0),
+    ));
+    // ANCHOR_END: pit
+
+    // ANCHOR: gate
+    // The finish gate.
+    let gate = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.98, 0.82, 0.2),
+        emissive: LinearRgba::rgb(0.6, 0.45, 0.0),
+        ..default()
+    });
+    let fx = active.course.finish_x;
+    let floor = active
+        .track
+        .solids
+        .iter()
+        .filter(|s| s.x0 <= fx && s.x1 >= fx)
+        .map(|s| s.y1)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let floor = if floor.is_finite() { floor } else { 0.0 };
+    for z in [-LANE_DEPTH * 0.5, LANE_DEPTH * 0.5] {
+        commands.spawn((
+            Mesh3d(meshes.add(Cylinder::new(0.08, 3.0))),
+            MeshMaterial3d(gate.clone()),
+            Transform::from_xyz(fx, floor + 1.5, z),
+        ));
+    }
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(0.15, 0.35, LANE_DEPTH))),
+        MeshMaterial3d(gate),
+        Transform::from_xyz(fx, floor + 2.9, 0.0),
+    ));
+    // ANCHOR_END: gate
+}
+
+// ANCHOR: spawn_box
+#[allow(clippy::too_many_arguments)]
+fn spawn_box(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    material: Handle<StandardMaterial>,
+    x0: f32,
+    x1: f32,
+    y0: f32,
+    y1: f32,
+    depth: f32,
+) {
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(x1 - x0, y1 - y0, depth))),
+        MeshMaterial3d(material),
+        Transform::from_xyz((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0),
+    ));
+}
+// ANCHOR_END: spawn_box
+
+// ANCHOR: spawn_player
+/// A placeholder figure, 1.7 m tall: navy gi, red belt and headband. Proper rigged
+/// characters come in Step 8.
+fn spawn_player(
+    mut commands: Commands,
+    run: Res<Run>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let gi = materials.add(Color::srgb(0.12, 0.17, 0.38));
+    let red = materials.add(Color::srgb(0.85, 0.12, 0.12));
+    let skin = materials.add(Color::srgb(0.93, 0.76, 0.62));
+    let dark = materials.add(Color::srgb(0.05, 0.05, 0.06));
+    commands.spawn((
+        Name::new("Runner"),
+        PlayerView,
+        Transform::from_xyz(run.current.x, run.current.y, 0.0),
+        Visibility::default(),
+        children![(
+            Pose,
+            Transform::default(),
+            Visibility::default(),
+            children![
+                // Body: capsule from 0.07 to 1.43 m.
+                (
+                    Mesh3d(meshes.add(Capsule3d::new(0.18, 1.0))),
+                    MeshMaterial3d(gi),
+                    Transform::from_xyz(0.0, 0.75, 0.0),
+                ),
+                (
+                    Mesh3d(meshes.add(Cylinder::new(0.19, 0.07))),
+                    MeshMaterial3d(red.clone()),
+                    Transform::from_xyz(0.0, 0.85, 0.0),
+                ),
+                // Head: top at 1.70 m.
+                (
+                    Mesh3d(meshes.add(Sphere::new(0.15))),
+                    MeshMaterial3d(skin),
+                    Transform::from_xyz(0.0, 1.55, 0.0),
+                ),
+                (
+                    Mesh3d(meshes.add(Cylinder::new(0.155, 0.05))),
+                    MeshMaterial3d(red),
+                    Transform::from_xyz(0.0, 1.62, 0.0),
+                ),
+                // Eyes: a dark band on the face, which shows where the runner looks.
+                (
+                    Mesh3d(meshes.add(Cuboid::new(0.04, 0.04, 0.16))),
+                    MeshMaterial3d(dark),
+                    Transform::from_xyz(0.14, 1.56, 0.0),
+                ),
+            ],
+        )],
+    ));
+}
+// ANCHOR_END: spawn_player
+
+// ANCHOR: place_player
+/// Draw the runner between the last two ticks, by the fixed clock's overstep: smooth
+/// motion at any frame rate from a 120 Hz simulation.
+fn place_player(
+    run: Res<Run>,
+    fixed: Res<Time<Fixed>>,
+    mut player: Single<&mut Transform, With<PlayerView>>,
+) {
+    let a = fixed.overstep_fraction();
+    let (p, c) = (&run.prev, &run.current);
+    player.translation = Vec3::new(p.x + (c.x - p.x) * a, p.y + (c.y - p.y) * a, 0.0);
+}
+// ANCHOR_END: place_player
+
+// ANCHOR: pose_player
+/// Lean, crouch and slide: a stand-in for animation (Step 8), driven by the state.
+fn pose_player(
+    run: Res<Run>,
+    active: Res<ActiveCourse>,
+    time: Res<Time>,
+    mut pose: Single<&mut Transform, (With<Pose>, Without<PlayerView>)>,
+) {
+    let s = &run.current;
+    let p = &active.track.params;
+    let facing = if s.facing < 0 {
+        std::f32::consts::PI
+    } else {
+        0.0
+    };
+    // Angles about z; positive leans back (toward -x when facing +x).
+    let speed = (s.vx.abs() / p.run_speed).min(1.0);
+    // While sliding the figure lies feet first: shift it forward over the hitbox.
+    let shift = if matches!(s.mode, Mode::Sliding { .. }) {
+        0.55 * f32::from(s.facing)
+    } else {
+        0.0
+    };
+    let (lean, crouch) = match s.mode {
+        Mode::Running => (-0.18 * speed, 1.0),
+        Mode::Airborne if s.bracing => (-0.1, 0.78),
+        Mode::Airborne => (-0.12, 0.94),
+        // Lying back so the figure is about slide_height tall.
+        Mode::Sliding { .. } => (1.1, 1.0),
+        Mode::Stumbling { .. } => (-0.55, 0.85),
+        Mode::Fallen => (0.0, 1.0),
+        Mode::Finished => (0.0, 1.0),
+    };
+    let target = Quat::from_rotation_y(facing) * Quat::from_rotation_z(lean);
+    let k = 1.0 - (-18.0 * time.delta_secs()).exp();
+    pose.rotation = pose.rotation.slerp(target, k);
+    pose.scale = pose.scale.lerp(Vec3::new(1.0, crouch, 1.0), k);
+    pose.translation = pose.translation.lerp(Vec3::new(shift, 0.0, 0.0), k);
+}
+// ANCHOR_END: pose_player
+
+// ANCHOR: follow_camera
+/// A side view that leads the runner a little and follows smoothly.
+fn follow_camera(
+    time: Res<Time>,
+    player: Single<&Transform, With<PlayerView>>,
+    mut camera: CameraTransform,
+) {
+    let target = player.translation + Vec3::new(3.0, 0.0, 0.0);
+    let eye = target + Vec3::new(0.0, 2.6, 11.0);
+    let k = 1.0 - (-4.0 * time.delta_secs()).exp();
+    camera.translation = camera.translation.lerp(eye, k);
+    // Look at a point that follows the camera itself, so the view never swings.
+    let look = camera.translation - Vec3::new(0.0, 1.6, 11.0);
+    camera.look_at(look, Vec3::Y);
+}
+// ANCHOR_END: follow_camera

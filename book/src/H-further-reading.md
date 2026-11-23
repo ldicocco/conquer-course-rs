@@ -1,0 +1,52 @@
+# Further Reading
+
+> [!NOTE]
+> This list grows with the project. It covers the sources of Steps 0–2 and the ones
+> the plan relies on for later steps.
+
+## The original
+
+- Han Qi, "ConquerCourse: Building a Physics and Computer Science Ninja game", Level Up
+  Coding, November 2026:
+  <https://levelup.gitconnected.com/conquercourse-building-a-physics-and-computer-science-ninja-game-1b25ba567936>.
+  It is not part of the repository (a local copy can be kept in `references/`, which
+  git ignores). The sections "Simulator on a single 120Hz Clock", "Try
+  one: the Search Lab", "Challenges" and "Upfront planning Move-Obstacle Interactions"
+  are the ones this project draws on most.
+- The game itself: <https://conquercourse.pages.dev/>.
+
+## Bevy Beyond Games
+
+Luciano Di Cocco, *Bevy Beyond Games: Building Simulations, Visualizations and Tools
+with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each step uses:
+
+| Step | Topic | Chapters |
+|---|---|---|
+| 1 | fixed step, headless apps, testing | Vol 1 Ch 9, 11, 14 |
+| 1 | reproducible physics and randomness | Vol 2 Ch 2, 11 |
+| 2 | app, plugins, schedules, messages | Vol 1 Ch 4, 7 |
+| 2 | rendering, gizmos, UI, screenshots | Vol 1 Ch 18, 19, 21, 24 |
+| 2 | build profiles | Vol 1 Ch 28, App A |
+| 2 | input actions, cameras | Vol 3 Ch 4, 5 |
+| 4 | WebAssembly; recording and replay | Vol 1 Ch 28; Vol 2 Ch 17 |
+| 5 | performance, async tasks; routing with A* | Vol 1 Ch 12, 13; Vol 2 Ch 12 |
+| 6 | picking, egui, inspectors, workbench, selection | Vol 1 Ch 22, 23; Vol 3 Ch 1, 2, 8, 10 |
+| 9 | async ecosystems, HTTP | Vol 2 Ch 5 |
+| 10 | large worlds, realistic views, offscreen capture | Vol 3 Ch 11, 13; Vol 1 Ch 24 |
+
+## Simulation and determinism
+
+- Glenn Fiedler, "Fix Your Timestep!":
+  <https://gafferongames.com/post/fix_your_timestep/>. The classic explanation of fixed
+  steps, accumulators and interpolation (Chapters 7–8).
+- Glenn Fiedler, "Floating Point Determinism":
+  <https://gafferongames.com/post/floating_point_determinism/>. What makes
+  floating-point results differ across machines (Chapter 5).
+- The FNV hash: <http://www.isthe.com/chongo/tech/comp/fnv/> (Chapter 5).
+
+## Crates
+
+- Bevy 0.20.1: <https://bevy.org>, <https://docs.rs/bevy/0.20.1>.
+- leafwing-input-manager 0.22: <https://docs.rs/leafwing-input-manager/0.22.0>.
+- serde and RON: <https://serde.rs>, <https://docs.rs/ron>.
+- clap: <https://docs.rs/clap>.

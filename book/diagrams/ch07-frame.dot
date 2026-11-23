@@ -1,0 +1,25 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.3, ranksep=0.45, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  subgraph cluster_pre { label="PreUpdate"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    leaf [label="leafwing\nupdates ActionState", fillcolor="#ffedd5", color="#c2410c"];
+    keys [label="read_keys", fillcolor="#ffedd5", color="#c2410c"];
+    restart [label="restart_run", fillcolor="#ffedd5", color="#c2410c"];
+  }
+  held [label="HeldInput\n(held mask)", fillcolor="#f3e8ff", color="#7e22ce"];
+  subgraph cluster_fixed { label="RunFixedMainLoop: FixedUpdate 0..N times"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    steprun [label="step_run\n(one tick)", fillcolor="#ffedd5", color="#c2410c"];
+    sim [label="cc_sim::step", fillcolor="#dbeafe", color="#1d4ed8"];
+  }
+  run [label="Run\nprev, current, tape", fillcolor="#f3e8ff", color="#7e22ce"];
+  subgraph cluster_update { label="Update"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    view [label="place_player\npose, camera", fillcolor="#ffedd5", color="#c2410c"];
+    dbg [label="draw_debug, update_hud,\ncapture", fillcolor="#ffedd5", color="#c2410c"];
+  }
+  leaf -> keys -> held -> steprun -> sim;
+  keys -> restart [label="RestartRun", style=dashed];
+  steprun -> run; run -> view; run -> dbg;
+}

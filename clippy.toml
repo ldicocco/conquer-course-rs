@@ -1,0 +1,14 @@
+# Determinism: std's transcendental functions call the platform's math library,
+# which differs in the last bits between macOS, Linux, Windows and wasm.
+# cc-sim must use the `libm` crate for these (Plan, section 2).
+disallowed-methods = [
+    { path = "f32::sin", reason = "use libm::sinf (determinism)" },
+    { path = "f32::cos", reason = "use libm::cosf (determinism)" },
+    { path = "f32::tan", reason = "use libm::tanf (determinism)" },
+    { path = "f32::atan2", reason = "use libm::atan2f (determinism)" },
+    { path = "f32::powf", reason = "use libm::powf (determinism)" },
+    { path = "f32::exp", reason = "use libm::expf (determinism)" },
+    { path = "f32::ln", reason = "use libm::logf (determinism)" },
+    { path = "f32::hypot", reason = "use libm::hypotf (determinism)" },
+    { path = "f32::mul_add", reason = "fused multiply-add is not available everywhere; write a * b + c" },
+]

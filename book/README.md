@@ -1,0 +1,103 @@
+# The Referee
+
+*Building a Deterministic Physics Obstacle-Course Game in Rust and Bevy*
+
+A book about this repository: how the project works and how it was developed, one
+step of [PLAN.md](../PLAN.md) at a time. It grows with the project. The chapters for
+steps that are built are written; the others are listed as planned. The appendices
+exist from the start and grow with every step.
+
+- **Read:** [The-Referee.pdf](The-Referee.pdf) (the whole book), or the chapters
+  below (Markdown with the code inlined).
+- **Plan of the book:** [OUTLINE.md](OUTLINE.md). **Conventions:**
+  [AUTHORING.md](AUTHORING.md).
+- **Build:** `python3 tools/build_book.py all` from the repository root (needs
+  pandoc 3, Typst 0.13+ and Graphviz). Preview one chapter with
+  `python3 tools/build_book.py pdf --only 04`.
+
+## Contents
+
+<!-- toc:start -->
+[Preface](chapters/00-preface.md)
+
+
+**Part I — The Project**
+
+| | Chapter |
+|---|---|
+| 1 | [A Referee for an Obstacle Course](chapters/01-a-referee.md) |
+| 2 | [Primitives First: Moves × Obstacles](chapters/02-primitives-first.md) |
+
+**Part II — The Referee**
+
+| | Chapter |
+|---|---|
+| 3 | [A World in a Lane](chapters/03-a-world-in-a-lane.md) |
+| 4 | [One Tick](chapters/04-one-tick.md) |
+| 5 | [Same Keys, Same Bits](chapters/05-same-keys-same-bits.md) |
+| 6 | [Headless Tools and a Greedy Autopilot](chapters/06-headless-tools.md) |
+
+**Part III — The Game Shell**
+
+| | Chapter |
+|---|---|
+| 7 | [Bevy Around the Referee](chapters/07-bevy-around-the-referee.md) |
+| 8 | [Seeing the Run](chapters/08-seeing-the-run.md) |
+| 9 | [Instruments](chapters/09-instruments.md) |
+
+**Part IV — Obstacles**
+
+| | Chapter |
+|---|---|
+| 10 | Warped Walls and Ledges (planned) |
+| 11 | Bars, Ropes and the Lache (planned) |
+| 12 | Trampolines and Cannonballs (planned) |
+
+**Part V — Runs Worth Sharing**
+
+| | Chapter |
+|---|---|
+| 13 | Ghosts, Share Links and the Browser (planned) |
+
+**Part VI — The Solver**
+
+| | Chapter |
+|---|---|
+| 14 | Searching over Decision Points (planned) |
+| 15 | Timing Windows and the Drum Lane (planned) |
+
+**Part VII — Making Courses**
+
+| | Chapter |
+|---|---|
+| 16 | The World Editor (planned) |
+| 17 | Fixing Courses without AI (planned) |
+
+**Part VIII — Learning**
+
+| | Chapter |
+|---|---|
+| 18 | The Dojo (planned) |
+| 19 | The Labs (planned) |
+
+**Part IX — Characters and Community**
+
+| | Chapter |
+|---|---|
+| 20 | Characters Driven by the Simulator (planned) |
+| 21 | A Server that Replays Every Run (planned) |
+| 22 | Real Places, Time of Day and Film (planned) |
+
+**Appendices**
+
+| | Chapter |
+|---|---|
+| A | [Setting Up and Building](chapters/A-setup.md) |
+| B | [Command Reference](chapters/B-commands.md) |
+| C | [The Body's Numbers](chapters/C-body-numbers.md) |
+| D | [The Primitives Table](chapters/D-primitives-table.md) |
+| E | [File Formats](chapters/E-file-formats.md) |
+| F | [Glossary](chapters/F-glossary.md) |
+| G | [Development Log](chapters/G-development-log.md) |
+| H | [Further Reading](chapters/H-further-reading.md) |
+<!-- toc:end -->

@@ -1,0 +1,14 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.35, ranksep=0.45, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+  in    [label="input\nheld mask", fillcolor="#f3e8ff", color="#7e22ce"];
+  edges [label="presses =\nheld & !prev", fillcolor="#dbeafe", color="#1d4ed8"];
+  vel   [label="1. velocity\nby mode", fillcolor="#dbeafe", color="#1d4ed8"];
+  grav  [label="2. gravity\nvy -= g dt", fillcolor="#dbeafe", color="#1d4ed8"];
+  mx    [label="3. move x\nblock on sides", fillcolor="#dbeafe", color="#1d4ed8"];
+  my    [label="4. move y\nland, bump head", fillcolor="#dbeafe", color="#1d4ed8"];
+  modes [label="5. mode changes\nland, fall off,\nfell, finished", fillcolor="#dbeafe", color="#1d4ed8"];
+  out   [label="state + events\ntick += 1", fillcolor="#f3e8ff", color="#7e22ce"];
+  in -> edges -> vel -> grav -> mx -> my -> modes -> out;
+}

@@ -1,0 +1,18 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.35, ranksep=0.45, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+  base  [label="roll out base input\n(RIGHT, brace when falling)", fillcolor="#dcfce7", color="#15803d"];
+  ok    [label="reaches the goal\nand settles?", shape=diamond, style="filled", fillcolor="#f1f5f9"];
+  cand  [label="try JUMP, then DOWN:\nsucceeds and gains\nat least 0.5 m?", fillcolor="#dcfce7", color="#15803d"];
+  wait  [label="would the same press\nstill work next tick?", shape=diamond, style="filled", fillcolor="#f1f5f9"];
+  press [label="press now", fillcolor="#dbeafe", color="#1d4ed8"];
+  hold  [label="hold base input", fillcolor="#dbeafe", color="#1d4ed8"];
+  base -> ok;
+  ok -> hold [label="yes"];
+  ok -> cand [label="no"];
+  cand -> wait [label="yes"];
+  cand -> hold [label="none"];
+  wait -> hold [label="yes: wait"];
+  wait -> press [label="no"];
+}

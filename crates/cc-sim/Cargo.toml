@@ -1,0 +1,13 @@
+[package]
+name = "cc-sim"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The deterministic 120 Hz simulator: the referee for the game, the solver and the server"
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+ron.workspace = true
