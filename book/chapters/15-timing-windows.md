@@ -113,7 +113,7 @@ impl Window {
 
 /// Each probe's search may expand this many nodes; past it, the moved press counts as
 /// a miss. A miss is the safe answer: a window is never shown wider than it is. At
-/// 4,000 nodes, misses made some windows 1 tick wide that are 91 wide; from 100,000
+/// 4,000 nodes, misses made some windows 1 tick wide that are about 90 wide; from 100,000
 /// to 1,000,000 no window of the eight courses changes.
 const PROBE_NODES: usize = 100_000;
 
@@ -135,11 +135,11 @@ nodes no window of the eight courses changes, so the limit is 100,000.
 
 ## Measuring windows a slice at a time
 
-A course's windows take several hundred probes (up to 121 per press), and a probe up
-to 100,000 nodes. Natively
-that is under a second for every course but the cannons (1.9 s with the search). In a
-browser it must be spread over frames like the search, so `WindowSearch` keeps the
-probe in progress and spends a budget of node expansions across probes:
+A course's windows take several hundred probes (up to 120 per press), and a probe up
+to 100,000 nodes. Natively, search and windows together take under a second on every
+course but the cannons (about 2.2 s, nearly all of it the search). In a browser the
+work must be spread over frames like the search, so `WindowSearch` keeps the probe in
+progress and spends a budget of node expansions across probes:
 
 ```rust
 /// The windows of a route's presses, measured a slice at a time: a game can spread
@@ -195,7 +195,7 @@ impl WindowSearch {
         } else {
             self.early
         } + 1;
-        let floor = i.checked_sub(1).map_or(0, |j| presses[j].tick + 1);
+        let floor = presses[..i].last().map_or(0, |p| p.tick + 1);
         let tick = if self.probing_late {
             Some(press.tick + d)
         } else {
@@ -300,9 +300,12 @@ pub fn timing_windows(
 
 Each press is measured outward, earlier first and then later, one tick per probe,
 stopping at the first tick that doesn't work: a window is the run of ticks around the
-press, not every tick that happens to work. A press never moves before the press ahead
-of it, so the order of the keys is kept. A probe that a move can decide without a search
-(the run finished or fell on the moved press itself) costs one unit of the budget.
+press, not every tick that happens to work. A press never moves onto or before the tick
+of the press that precedes it (`floor` in `next_probe`), so the order of the keys is
+kept. Playing the run up to a moved press costs one unit of the budget, about what a
+node costs; a probe that this decides (the run finished or fell on the moved press
+itself) needs nothing more, and a probe that needs a search runs it in chunks of at
+most 1,000 nodes, so one probe can span several slices.
 
 The test checks the windows of the gaps course against what the course should give, and
 that measuring in slices of 500 gives the same windows:
@@ -348,7 +351,7 @@ cargo run -p cc-cli --release -- solve training --windows
 ```
 
 ```text
-A*: 38321 expanded, 64298 kept, 728218 duplicates, 1673887 steps, 0.104 s
+A*: 38311 expanded, 64223 kept, 727932 duplicates, 1673296 steps, 0.086 s
 route: Finished in 11.717 s (1406 ticks), 4 presses, hash 049e14e27c3256b3
     378    3.150 s  jump   W    window  61 ticks (508 ms): -60 / +0
     507    4.225 s  jump   W    window  35 ticks (291 ms): -34 / +0
@@ -358,11 +361,11 @@ difficulty: narrowest window 35 ticks (291 ms), mean 53.5 ticks
 ```
 
 The windows are lopsided: up to 60 ticks earlier (the measurement stops at half a
-second), never later. A* presses at the last moment, as Chapter 14 explained, so its
-route sits at the late edge of every window. The gap can be jumped half a second early,
-because a jump at 7 m/s carries about 6 m and the gap is 2.5 m wide; it can't be jumped
-a tick late. The wall is the hardest press: a jump more than 34 ticks early comes down
-on the wall instead of over it.
+second), never later. A* presses at the last moment, as Chapter 14 explained, so on
+this course its route sits at the late edge of every window. The gap can be jumped half
+a second early, because a jump at 7 m/s carries about 6 m and the gap is 2.5 m wide; it
+can't be jumped a tick late. The wall is the hardest press: a jump more than 34 ticks
+early comes down on the wall instead of over it.
 
 The difficulty of a route is its narrowest window, the moment that asks the most of a
 player. For the eight courses:
@@ -372,24 +375,26 @@ player. For the eight courses:
 | flat | 0 | none | none | nothing to press |
 | gaps | 4 | 333 ms | 52.5 ticks | the last gap |
 | training | 4 | 291 ms | 53.5 ticks | the jump over the wall |
-| warped | 5 | 16 ms | 50.2 ticks | the grab of the second wall |
-| bars | 6 | 41 ms | 31.2 ticks | the first let go |
+| warped | 5 | 16 ms | 49.4 ticks | the grab of the second wall |
+| bars | 7 | 8 ms | 28.0 ticks | the jump to the bars |
 
 | Course | Presses | Narrowest | Mean | The hardest press |
 |---|---|---|---|---|
-| rope | 2 | 350 ms | 45.5 ticks | the jump to the rope |
+| rope | 2 | 341 ms | 44.5 ticks | the jump to the rope |
 | bounce | 1 | 58 ms | 7.0 ticks | the jump on the bed |
 | cannons | 3 | 491 ms | 59.7 ticks | the jumps over the balls |
 
-Three courses have a press that a person can hardly make: 16 ms on the warped course,
-41 ms on the bars, 58 ms on the bounce. These are the *fastest* routes, and the fastest
+Three courses have a press that a person can hardly make: 8 ms on the bars, 16 ms on
+the warped course, 58 ms on the bounce. These are the *fastest* routes, and the fastest
 route is not the friendliest: it takes every press at an edge and every shortcut. The
-bars route lets go after one bar and flies over the rest, which saves three seconds and
-needs a release within 41 ms. That is the material of Chapter 17's "make it easier",
+bars route runs off the end of the runway and jumps on the last tick of coyote time
+(Chapter 4), catches the third monkey bar, lets go 0.09 s later and flies over the
+rest. That saves 3.53 s, and the jump's window is a single tick, the route's own,
+with no room on either side. That is the material of Chapter 17's "make it easier",
 which moves pieces to widen the narrowest window.
 
-The warped course's route has a press no person would think of: a let go at 5.88 s, in
-the middle of the pull-up onto the wall. The trace shows what it does:
+The warped course's route has a press no person would think of: a let go at 5.725 s, in
+the middle of the pull-up onto the warped wall. The trace shows what it does:
 
 ```sh
 cargo run -p cc-cli --release -- solve warped --out /tmp/warped.tape.ron
@@ -398,20 +403,20 @@ cargo run -p cc-cli --release -- run warped /tmp/warped.tape.ron --trace 100000 
 ```
 
 ```text
-   536    4.467  29.800   0.917   0.000   5.617  WallRun                  RIGHT          WALL_RUN
-   564    4.700  29.800   1.951   0.000   0.000  Ledge { hand: Right, x: 30.0, top: 4.3, face: 1 } RIGHT|GRAB_R   GRABBED
-   707    5.892  29.817   4.300   0.000   0.000  Airborne                 RIGHT          RELEASED
-   708    5.900  29.817   4.300   0.033   0.000  Running                  RIGHT          LANDED
+   536    4.467  29.800   0.926   0.000   5.603  WallRun                  RIGHT          WALL_RUN
+   565    4.708  29.800   1.983   0.000   0.000  Ledge { hand: Right, x: 30.0, top: 4.0, face: 1 } RIGHT|GRAB_R   GRABBED
+   688    5.733  29.817   4.000   0.000   0.000  Airborne                 RIGHT          RELEASED
+   689    5.742  29.817   4.000   0.033   0.000  Running                  RIGHT          LANDED
 ```
 
 Letting go when the feet reach the top of the wall ends the pull-up there: the body is
 in the air for one tick and lands on the top. The same run holding on would finish the
-climb at tick 730 (measured by playing the plan without the release), so the release
-saves 22 ticks, 0.18 s. Nothing in the rules forbids it, and nothing in the rules
-intended it. A search finds what the rules allow, not what the designer meant, which is
-one more reason to have a referee that can be searched: the shortcut is now known,
-measured, and a decision for the primitives table rather than a discovery by a
-player.
+climb at tick 711 (measured by playing the plan without the release), so the release
+saves 22 ticks, 0.18 s. The route does it again at 9.375 s, on top of the 1.9 m wall.
+Nothing in the rules forbids it, and nothing in the rules intended it. A search finds
+what the rules allow, not what the designer meant, which is one more reason to have a
+referee that can be searched: the shortcut is now known, measured, and a decision for
+the primitives table rather than a discovery by a player.
 
 ## The drum lane
 
@@ -465,9 +470,9 @@ fn spawn_notes(
         return;
     };
     for &window in windows {
-        let width = window.width() as f32 / TICK_HZ as f32 * PX_PER_S;
+        let width = seconds(window.width()) * PX_PER_S;
         // Where in the note the route's own press is.
-        let marker = window.early as f32 / TICK_HZ as f32 * PX_PER_S;
+        let marker = seconds(window.early) * PX_PER_S;
         let (_, key) = window.press.choice.label();
         commands.entity(*lane).with_child((
             Note(window),
@@ -498,9 +503,11 @@ fn spawn_notes(
 }
 ```
 
-A wide note is an easy press. A thin one, such as the bars course's release, is a press
-to practice. The marker shows that the route presses at the late edge, so aiming at the
-middle of a note is safer than following the route.
+A wide note is an easy press. A thin one, such as the bars course's jump to the bars,
+is a press to practice. The marker shows where in the window the route presses, often
+at an edge (the late edge for every press of the training course; the early edge for
+the let-gos on the bars and the rope), so aiming at the middle of a note is safer than
+following the route.
 
 Every frame, the notes move with the run's clock (interpolated by the fixed clock's
 overstep, like the runner; Chapter 8) and are graded:
@@ -521,7 +528,7 @@ fn scroll_notes(
     let now = (run.current.tick as f32 + fixed.overstep_fraction()) / TICK_HZ as f32;
     for (Note(window), mut node, mut background) in &mut notes {
         let start = window.press.tick.saturating_sub(window.early);
-        let t = start as f32 / TICK_HZ as f32;
+        let t = seconds(start);
         node.left = px(LINE_PX + (t - now) * PX_PER_S);
         let end = window.press.tick + window.late;
         let base = color(window.press.choice);
@@ -549,18 +556,22 @@ fn pressed_in(tape: &Tape, window: &Window) -> bool {
         window.press.tick.saturating_sub(window.early),
         window.press.tick + window.late,
     );
-    let mut before = Input::NONE;
-    tape.changes.iter().any(|&(tick, now)| {
-        let edge = match window.press.choice {
-            Choice::Press(button) => now.pressed_since(before).has(button),
-            Choice::Release => {
-                let grabs = Input::GRAB_L | Input::GRAB_R;
-                before.0 & grabs.0 != 0 && now.0 & grabs.0 == 0
-            }
-        };
-        before = now;
-        edge && (from..=to).contains(&tick)
-    })
+    // Each change beside the mask held before it.
+    let held_before =
+        std::iter::once(Input::NONE).chain(tape.changes.iter().map(|&(_, held)| held));
+    tape.changes
+        .iter()
+        .zip(held_before)
+        .any(|(&(tick, now), before)| {
+            let edge = match window.press.choice {
+                Choice::Press(button) => now.pressed_since(before).has(button),
+                Choice::Release => {
+                    let grabs = Input::GRAB_L | Input::GRAB_R;
+                    before.0 & grabs.0 != 0 && now.0 & grabs.0 == 0
+                }
+            };
+            edge && (from..=to).contains(&tick)
+        })
 }
 ```
 
@@ -583,9 +594,10 @@ what they are: the timing of the fastest run, with how much room each press has.
 
 The windows were written after the search and before the game, and the three
 definitions above are the order they were tried in, each found wanting by
-`cc-cli solve --windows` on a course: the first by the bars (all one tick), the second by
-training (a gap that could be jumped anywhere) and cannons (presses with nowhere they
-mattered), the scripted one by cannons again (the pace) and warped (the probe budget).
+`cc-cli solve --windows` on a course: the first by the bars (all one tick), the second
+by training (a gap that could be jumped anywhere) and cannons (presses with nowhere
+they mattered), the scripted one by cannons again (the pace) and warped (the probe
+budget).
 Each failure was visible in one line of output, which is why the command prints every
 window rather than only the difficulty.
 
@@ -625,9 +637,10 @@ help line, below everything else, so it never covers the runner.
 - The definition took three attempts: keeping the later presses pinned made the windows
   one tick wide; re-planning freely made them as wide as the probe; a script of the same
   keys, a pace limit and a probe budget of 100,000 nodes gave windows that match play.
-- A route's difficulty is its narrowest window: from 491 ms (cannons) down to 16 ms
-  (warped, the grab of the second wall). The fastest route takes every press at an edge
-  and finds shortcuts, such as letting go at the top of the warped wall's pull-up.
+- A route's difficulty is its narrowest window: from 491 ms (cannons) down to 8 ms, a
+  single tick (bars, a jump on the last tick of coyote time). The fastest route takes
+  every press at an edge and finds shortcuts, such as letting go at the top of a
+  pull-up.
 - `WindowSearch` measures windows a slice of node expansions at a time, like `Search`.
 - The drum lane draws each window as a note as long as the window, scrolls it with the
   run's clock, and grades it green or red from the run's tape.

@@ -15,8 +15,8 @@ referee already exists: a submitted run is a tape, and `cc_sim::replay` says wha
 is worth. Most of the chapter is the policy around it, which the plan called "the hard
 part": what the server keeps, what it refuses, how a player gets a name without typing
 one, how many things a player may do per day, and when shared things expire. None of
-it uses AI. The article reviewed photos and names with a language model; this server
-has no photos and no free text to review.
+it uses AI. The article reviewed photos and the words players wrote with a language
+model; this server has no photos and no free text to review.
 
 **In this chapter you will learn:**
 
@@ -51,7 +51,8 @@ the path of a published run, from the game that recorded it to the game that rac
 
 ## What the server keeps
 
-The database has four tables, and their comments are most of the policy:
+The database has four tables (`crates/cc-server/src/db.rs`), and their comments are
+most of the policy:
 
 ```rust
 const SCHEMA: &str = "
@@ -108,9 +109,10 @@ word list, hashes of random tokens, courses, runs and counters.
 
 ### Names without free text
 
-The article sent player-chosen names through a language model. Here there is nothing
-to check, because nobody types a name: the server makes one from two lists and a
-number.
+In the article, a player typed a name to publish a run, and the words players wrote
+went through a language model's safety check. Here there is nothing to check, because
+nobody types a name: the server makes one from two lists and a number
+(`crates/cc-server/src/names.rs`).
 
 ```rust
 /// 64 adjectives and 64 animals, all plain and friendly: 64 × 64 × 90 = 368,640
@@ -177,7 +179,8 @@ list is short enough to read in full.
 
 A new player gets a name and a token: 128 random bits from the operating system
 (`getrandom`), as 32 hex digits. The server stores only the token's SHA-256 hash, so
-even its own database cannot impersonate a player:
+even its own database cannot impersonate a player (`Service::new_player`, in
+`crates/cc-server/src/lib.rs`):
 
 ```rust
 /// A new player: a free name from the word lists and a fresh token. At most
@@ -185,21 +188,21 @@ even its own database cannot impersonate a player:
 pub fn new_player(&self, address: IpAddr) -> Result<NewPlayer, Refused> {
     let now = self.now();
     {
-        let mut addresses =
-            self.addresses.lock().unwrap_or_else(|p| p.into_inner());
+        let today = day(now);
         let of = self.policy.players_per_address_per_day;
-        let entry = addresses.entry(address).or_insert((day(now), 0));
-        if entry.0 != day(now) {
-            *entry = (day(now), 0);
+        let mut addresses = lock(&self.addresses);
+        let (counted_on, players) = addresses.entry(address).or_insert((today, 0));
+        if *counted_on != today {
+            (*counted_on, *players) = (today, 0);
         }
-        if entry.1 >= of {
+        if *players >= of {
             let left = Left { left: 0, of };
             return Err(Refused::Limit {
                 what: "new players from your address",
                 left,
             });
         }
-        entry.1 += 1;
+        *players += 1;
     }
     let token = format!("{:016x}{:016x}", random_u64()?, random_u64()?);
     let token_hash = sha256_hex(&token);
@@ -215,6 +218,12 @@ pub fn new_player(&self, address: IpAddr) -> Result<NewPlayer, Refused> {
     ))
 }
 ```
+
+The count per address is a map from the address to the day it was counted on and the
+players made that day; an entry from an earlier day starts again at zero. `lock` takes
+the mutex even if a panic poisoned it, since the map stays usable. A name that is
+already taken makes `add_player` return `false`, and the loop draws another; with
+368,640 names, 100 misses in a row would mean the server is nearly full.
 
 ## The messages
 
@@ -245,8 +254,8 @@ pub fn hash_text(hash: u64) -> String {
 ```
 
 A browser parses every JSON number as an `f64`, which holds integers exactly only up
-to 2^53. The training course's fingerprint, 14,462,520,036,437,671,733, would arrive
-in a browser as 14,462,520,036,437,671,936. The game in a browser is a Rust program
+to $2^{53}$. The training course's fingerprint, 13,168,240,218,446,304,794, would arrive
+in a browser as 13,168,240,218,446,305,280. The game in a browser is a Rust program
 and would parse it correctly, but any other client, a page of statistics or a test
 written in JavaScript, would get it wrong without an error. Text has no such limit.
 
@@ -395,13 +404,14 @@ pub fn judge_course(
 
 The reason is cost, and who pays it. Checking a route is a replay: on one core of an M4
 Pro, 2,000 replays of the training run take 0.042 s, 21 µs each. Finding a route is a
-search: A* takes 0.089 s on training and up to 2.55 s on the eight courses (Chapter
-14), and a course designed to be hard to search could hold a server thread for as long
-as its node limit allows. A server that searches on request gives anyone a way to burn
-its CPU. A server that checks proofs spends microseconds per request, and the work of
-finding the route stays where it already happens: in the World Editor, whose live
-verdict has a route ready before the Share button is enabled (below). The proof is the
-solver's route or the author's own run; the server cannot tell which and need not care.
+search: A* takes 0.09 s on training and about 1.9 s on cannons, the slowest of the eight
+courses (Chapter 14), and a course designed to be hard to search could hold a server
+thread for as long as its node limit allows. A server that searches on request gives
+anyone a way to burn its CPU. A server that checks proofs spends microseconds per
+request, and the work of finding the route stays where it already happens: in the World
+Editor, whose live verdict has a route ready before the Share button is enabled
+(below). The proof is the solver's route or the author's own run; the server cannot
+tell which and need not care.
 
 The proof shows that the course *can* be finished, by a program if need be. Whether a
 person can is the article's next rule: a shared course enters the community list only
@@ -432,17 +442,10 @@ Ranking a run is the longest of them, and its order is the point:
 /// count), what (the tape and its course), and only then the replay, outside the
 /// lock. The count and the record are written together after it.
 pub fn submit_run(&self, sub: &RunSubmission) -> Result<RunAccepted, Refused> {
-    let of = self.policy.runs_per_day;
     let player = {
         let db = self.db();
         let player = self.player(&db, &sub.token, self.now())?;
-        let left = self.left(&db, player.id, "run", of)?;
-        if left.left == 0 {
-            return Err(Refused::Limit {
-                what: "ranked runs",
-                left,
-            });
-        }
+        self.check_left(&db, player.id, Action::Run)?;
         player
     };
     let tape = decode_tape(&sub.tape).map_err(Refused::BadTape)?;
@@ -457,17 +460,11 @@ pub fn submit_run(&self, sub: &RunSubmission) -> Result<RunAccepted, Refused> {
     let id = course_id(tape.course);
     let mut db = self.db();
     let previous = db.best(&id, player.id)?;
-    let left = self.left(&db, player.id, "run", of)?;
-    if left.left == 0 {
-        return Err(Refused::Limit {
-            what: "ranked runs",
-            left,
-        });
-    }
+    self.check_left(&db, player.id, Action::Run)?;
     record(&mut db, &id, player.id, &summary, &sub.tape, now)?;
     let best = db.best(&id, player.id)?.unwrap_or(summary.ticks);
     let rank = db.rank(&id, player.id)?.unwrap_or(0);
-    let runs_left = self.left(&db, player.id, "run", of)?;
+    let runs_left = self.left(&db, player.id, Action::Run)?;
     Ok(RunAccepted {
         course: id,
         ticks: summary.ticks,
@@ -484,9 +481,12 @@ and what you sent (the tape decodes, passes `Tape::check` and names a course the
 has). The replay comes next, *outside* the lock, so a slow replay never blocks another
 request. Then the lock is taken again for the writes, and the day's count is checked a
 second time: two requests from the same player can pass the first check together, and
-only one may take the last run of the day. The count and the record are written in one
-transaction (`record`), so a run is never counted without being kept or kept without
-being counted.
+only one may take the last run of the day. Both checks are `check_left` with
+`Action::Run`, a small private enum that knows each limited action's row in the quota
+table, its name in a refusal and its number in `Policy`. The count and the record are
+written in one transaction (`record`, through `Db::in_transaction`, which uses
+rusqlite's `Transaction`: dropped without a commit, it rolls back), so a run is never
+counted without being kept or kept without being counted.
 
 Every refusal is a variant of one enum, with a sentence for the player:
 
@@ -534,9 +534,11 @@ pub enum Refused {
 }
 ```
 
-`http.rs` maps each to a status: 400 for what cannot be read, 401 for an unknown token,
-404 for an unknown course or name, 409 for a course already shared, 422 for a run the
-referee does not accept, 429 for a limit, 500 for the server's own failures.
+`http.rs` maps each to a status: 400 for a submission that is malformed (it cannot be
+read, has too many pieces, or brings a proof for another course), 401 for an unknown
+token, 404 for an unknown course or name, 409 for a course already shared, 422 for a
+run the referee does not accept, 429 for a limit, 500 for the server's own failures.
+The body of a refusal is always `{"error": ...}` with the sentence from `Display`:
 
 ```rust
 impl Refused {
@@ -918,36 +920,39 @@ pub fn audit(&self) -> Result<Audit, Refused> {
         let db = self.db();
         (db.all_runs()?, db.all_courses()?)
     };
-    let mut audit = Audit::default();
-    for course in &courses {
-        audit.courses += 1;
-        if let Err(e) = judge_course(&course.data, &course.proof, &self.policy) {
-            audit.failures.push(format!("course {}: {e}", course.id));
-        }
-    }
-    for run in &runs {
-        audit.runs += 1;
-        let verdict =
-            decode_tape(&run.tape)
-                .map_err(Refused::BadTape)
-                .and_then(|tape| {
-                    let course = self.course_by_fingerprint(tape.course)?;
-                    let claim = Claim {
-                        ticks: run.ticks,
-                        hash: parse_hex64(&run.hash).ok_or(Refused::BadHash)?,
-                    };
-                    judge_run(&course, &tape, claim, self.policy.max_ticks)
-                });
-        if let Err(e) = verdict {
-            audit.failures.push(format!(
-                "run {} ({} on {}): {e}",
-                run.id, run.player, run.course
-            ));
-        }
-    }
-    Ok(audit)
+    let judge_stored_run = |run: &StoredRun| -> Result<RunSummary, Refused> {
+        let tape = decode_tape(&run.tape).map_err(Refused::BadTape)?;
+        let course = self.course_by_fingerprint(tape.course)?;
+        let claim = Claim {
+            ticks: run.ticks,
+            hash: parse_hex64(&run.hash).ok_or(Refused::BadHash)?,
+        };
+        judge_run(&course, &tape, claim, self.policy.max_ticks)
+    };
+    let course_failures = courses.iter().filter_map(|course| {
+        let verdict = judge_course(&course.data, &course.proof, &self.policy);
+        verdict.err().map(|e| format!("course {}: {e}", course.id))
+    });
+    let run_failures = runs.iter().filter_map(|run| {
+        let e = judge_stored_run(run).err()?;
+        Some(format!(
+            "run {} ({} on {}): {e}",
+            run.id, run.player, run.course
+        ))
+    });
+    let failures = course_failures.chain(run_failures).collect();
+    Ok(Audit {
+        runs: runs.len(),
+        courses: courses.len(),
+        failures,
+    })
 }
 ```
+
+The rows are read under the lock and replayed outside it, like a submission. A run
+fails if its tape no longer decodes, if its course is gone, or if the replay disagrees
+with the ticks and hash stored with it; a course fails if its proof no longer finishes
+it. Each failure is one line that names the row.
 
 This is the golden-file idea of Chapter 5, applied to a database. After a deliberate
 change to `cc-sim`, the golden files are rewritten and the change is explained; the
@@ -958,6 +963,17 @@ with a list in hand. On the server used for this chapter:
 
 ```text
 audited 1 runs and 0 courses: 0 failed
+```
+
+The arm-reach change of Chapter 20 is such a change, and a blunt one. A course's
+fingerprint includes its `Params`, so every built-in course got a new id, and a run
+ranked before the change names a course the server no longer has. The training run
+that an earlier version of this chapter ranked, put into a scratch database, audits
+as:
+
+```text
+run 1 (warm-raven-88 on c8b53158f0d63f35): no course c8b53158f0d63f35 on this server
+audited 1 runs and 0 courses: 1 failed
 ```
 
 A test stores a run whose recorded hash is wrong and checks that the audit reports it.
@@ -1091,7 +1107,7 @@ async fn serve(
     addr: SocketAddr,
     web: Option<PathBuf>,
     no_rate_limit: bool,
-) -> Result<ExitCode, String> {
+) -> Result<ExitCode> {
     let service = Arc::new(open(&db)?);
     // The expiry rules, now and every hour after.
     let sweeper = Arc::clone(&service);
@@ -1124,13 +1140,20 @@ async fn serve(
     .with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     })
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
     Ok(ExitCode::SUCCESS)
 }
 ```
 
-A session with curl against a fresh database (the token of a test server that no
+The binary's `Result` is an alias whose error is a `Box<dyn Error>`, so `?` converts
+the service's `Refused` (which implements `std::error::Error`), a failed bind and
+axum's I/O errors alike, and `main` prints whichever arrives after `error:`. The
+sweeper is a task of its own that hands each sweep to the blocking pool, like a
+request; the first tick of tokio's `interval` completes at once, which is the sweep at
+start-up.
+
+A session with curl, against a server started on a fresh database with
+`serve --db cc.sqlite --addr 127.0.0.1:3917` (the token is from a test server that no
 longer exists):
 
 ```sh
@@ -1138,17 +1161,17 @@ curl -s -X POST localhost:3917/api/players
 ```
 
 ```text
-{"name":"warm-raven-88","token":"cd17b3b4ccb1644745952a2fdee04a0a"}
+{"name":"swift-moose-10","token":"8240bc1898995deb59eecb617732e853"}
 ```
 
 ```sh
 curl -s -X POST localhost:3917/api/runs -H 'content-type: application/json' \
-  -d '{"token":"cd17...","tape":"ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C",
+  -d '{"token":"8240...","tape":"ARoWgdm1_L62AALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C",
        "ticks":1406,"hash":"049e14e27c3256b3"}'
 ```
 
 ```text
-{"course":"c8b53158f0d63f35","ticks":1406,"improved":true,"best":1406,"rank":1,
+{"course":"b6befcb5d981161a","ticks":1406,"improved":true,"best":1406,"rank":1,
  "runs_left":{"left":29,"of":30}}
 ```
 
@@ -1157,17 +1180,17 @@ curl -s "localhost:3917/api/boards/training?limit=5"
 ```
 
 ```text
-{"course":"c8b53158f0d63f35","period":"all","rows":[{"rank":1,"name":"warm-raven-88",
- "ticks":1406,"tape":"ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C"}]}
+{"course":"b6befcb5d981161a","period":"all","rows":[{"rank":1,"name":"swift-moose-10",
+ "ticks":1406,"tape":"ARoWgdm1_L62AALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C"}]}
 ```
 
 (Long lines are wrapped here.) The tape is the golden training run, the same 60
-characters as the share link of Chapter 13. The server's log has one line per
-submission:
+characters as the share link of Chapter 13. After two lines at start-up (the first
+sweep, and the address it listens on), the server's log has one line per submission:
 
 ```text
-player accepted: warm-raven-88
-run accepted: c8b53158f0d63f35 in 1406 ticks, rank 1
+player accepted: swift-moose-10
+run accepted: b6befcb5d981161a in 1406 ticks, rank 1
 run refused (422 Unprocessable Entity): the server's replay ends at tick 1406 with hash
 049e14e27c3256b3, your game said tick 1300 with hash 049e14e27c3256b3: are both on the
 same version?
@@ -1177,19 +1200,26 @@ and the database holds what the schema promised, and nothing else:
 
 ```text
 id|name|token_hash|created
-1|warm-raven-88|341d8867ca70bc68…|1795885369
+1|swift-moose-10|2901fdaf03cc4072…|1795902987
 id|course|player|week|ticks|hash
-1|c8b53158f0d63f35|1|2969|1406|049e14e27c3256b3
+1|b6befcb5d981161a|1|2969|1406|049e14e27c3256b3
 day|player|action|used
 20785|1|run|1
 ```
 
+`cc-server audit` on that file gives the line shown earlier, and `cc-server sweep`
+finds nothing to remove yet:
+
+```text
+removed 0 courses, 0 runs, 0 players, 0 counters
+```
+
 ## The game as a client
 
-The game's side is `board.rs`, a plugin added always and active only when there is a
-server: `--server http://127.0.0.1:3000` natively; in a browser, `&server=` in the
-address or else the page's own origin, which is the server when `cc-server --web`
-serves the game.
+The game's side is `crates/cc-game/src/board.rs`, a plugin added always and active
+only when there is a server: `--server http://127.0.0.1:3000` natively; in a browser,
+`&server=` in the address or else the page's own origin, which is the server when
+`cc-server --web` serves the game.
 
 ```rust
 /// Where the server is. With no `url`, the game has no leaderboard at all.
@@ -1483,7 +1513,7 @@ fn receive(
                 }
                 if let Ok(board) = &answer
                     && let Some(best) = board_ghost(&active.track, board)
-                    && faster(&ghost.0, best.summary.ticks)
+                    && faster(ghost.0.as_ref(), best.summary.ticks)
                 {
                     ghost.0 = Some(best);
                     publish(&active, &ghost);
@@ -1540,7 +1570,9 @@ pub fn board_ghost(track: &Track, board: &Board) -> Option<GhostRun> {
 ```
 
 The ghost rule of Chapter 13 is unchanged: the ghost is the fastest finished run known
-for the course. The board's best is now one more run the game knows. A unit test gives
+for the course (a ghost asked for with `--ghost` stays, and the solver's route only
+stands in until there is a run to race). The board's best is now one more run the game
+knows. A unit test gives
 `board_ghost` a row that claims 1 tick for the golden training run, a row whose tape
 falls, one recorded on another course and one that isn't a tape; the first races with
 the replay's 1,406 ticks, and the others never race:
@@ -2160,8 +2192,9 @@ run, was the test helper's: it replays each tape to make an honest claim, and a 
 for an unknown course has nothing to replay on; it now claims nothing, and the server's
 404 is what the test checks.
 
-Then the real server, with curl (the session above), with `sqlite3` on its file, and
-with `cc-server audit`.
+Then the real server was tried with curl (the session above, run again after the
+arm-reach change of Chapter 20 gave the courses new fingerprints), with `sqlite3` on
+its file, and with `cc-server audit`.
 
 The game's end-to-end test failed twice. First the run finished in 1,492 ticks instead
 of 1,406. The test waited for the first (empty) board before playing, by updating the
@@ -2184,6 +2217,15 @@ browser's referee, the server's and the golden file agree to the bit, as they di
 Chapter 13 without a server. The same session shared a course from the editor, and it
 showed what was missing: the course was on the server, but nothing in the game could
 find it. The community list in the menu came last, with its own check.
+
+A later review of the code found one error path in `Db::in_transaction`. The first
+version wrote `BEGIN IMMEDIATE` and `COMMIT` itself and rolled back when the closure
+returned an error, but a failed `COMMIT`, or a panic inside the closure, left the
+transaction open on the server's one connection, and the next request's `BEGIN` would
+have failed. It now holds a rusqlite `Transaction`, which rolls back when it is dropped
+without a commit. It is made with `new_unchecked`, which borrows the connection shared,
+so that the closure can still be handed the `Db`; the `&mut self` of `in_transaction`
+already rules out a nested transaction.
 
 ## Common pitfalls
 
@@ -2211,8 +2253,8 @@ find it. The community list in the menu came last, with its own check.
   its tape with `cc-sim`, and only if the replay finishes and matches the tick and hash
   the player's game reported.
 - A shared course comes with a run that finishes it; the server replays the proof
-  (21 µs on training) instead of searching (0.089 s on training, up to 2.55 s), and lists
-  the course once another player has finished it.
+  (21 µs on training) instead of searching (0.09 s on training, about 1.9 s on cannons),
+  and lists the course once another player has finished it.
 - No free text and no addresses are stored: names come from 64 × 64 × 90 combinations
   of two word lists, tokens are kept as SHA-256 hashes, and new players per address are
   counted in memory.

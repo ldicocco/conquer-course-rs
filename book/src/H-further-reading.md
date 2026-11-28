@@ -9,9 +9,9 @@
   Coding, November 2026:
   <https://levelup.gitconnected.com/conquercourse-building-a-physics-and-computer-science-ninja-game-1b25ba567936>.
   It is not part of the repository (a local copy can be kept in `references/`, which
-  git ignores). The sections "Simulator on a single 120Hz Clock", "Try
-  one: the Search Lab", "Challenges" and "Upfront planning Move-Obstacle Interactions"
-  are the ones this project draws on most; for Steps 9 and 10, "Network Effects",
+  git ignores). The sections "Simulator on a single 120Hz Clock", "Try one: the Search
+  Lab", "Challenges" and "Upfront planning Move-Obstacle Interactions" are the ones
+  this project draws on most; for Steps 9 and 10, "Network Effects",
   "User Generated Content and Abuse Protection", "Programmatic filming" and the design
   problem "In World Slicer, keep the part above the slice or below it?"
 - The game itself: <https://conquercourse.pages.dev/>.
@@ -45,7 +45,7 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
   floating-point results differ across machines (Chapter 5).
 - The FNV hash: <http://www.isthe.com/chongo/tech/comp/fnv/> (Chapter 5).
 
-## Search
+## Algorithms
 
 - P. E. Hart, N. J. Nilsson and B. Raphael, "A Formal Basis for the Heuristic
   Determination of Minimum Cost Paths", *IEEE Transactions on Systems Science and
@@ -56,10 +56,8 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
   (Chapter 14).
 - Amit Patel's notes on A* for games: <https://theory.stanford.edu/~amitp/GameProgramming/>,
   including ties, heuristics and their slack (Chapter 14).
-
 - S. Kirkpatrick, C. D. Gelatt and M. P. Vecchi, "Optimization by Simulated
   Annealing", *Science* 220(4598), 1983 (Chapter 17).
-
 - On the pendulum's exact period and the arithmetic-geometric mean: J. M. Borwein and
   P. B. Borwein, *Pi and the AGM*, Wiley, 1987 (Chapter 18).
 

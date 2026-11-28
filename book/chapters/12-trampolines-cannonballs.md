@@ -12,7 +12,7 @@ copies?
 The answers are short. A bed is a solid whose `Surface` says "bounce", handled in the
 landing phase. A cannonball is not state at all: its position at any tick is a formula
 of the tick and the course's seed, computed by a counter-based random number generator
-written in eight lines. The chapter ends with the autopilot meeting its limit, and with
+written in six lines. The chapter ends with the autopilot meeting its limit, and with
 a bug the cannons found in the way it waits for the last moment.
 
 **In this chapter you will learn:**
@@ -31,8 +31,8 @@ a bug the cannons found in the way it waits for the last moment.
 ### A bed is a surface
 
 A trampoline is a box like the ground, solid all the way down, whose top is a bed:
-`Surface::Bed { restitution }` (Chapter 10). The landing phase of a free body notices
-which solid it landed on:
+`Surface::Bed { restitution }` (Chapter 10). The landing phase of a free body, phase 4
+of `fly` in `crates/cc-sim/src/sim.rs`, notices which solid it landed on:
 
 ```rust
 // 4. Move along y.
@@ -196,6 +196,8 @@ Chapter 10 stayed empty.
 
 ### Testing the bed
 
+The three trampoline cells' tests, from `crates/cc-sim/tests/cells.rs`:
+
 ```rust
 #[test]
 fn run_onto_a_trampoline() {
@@ -312,12 +314,14 @@ dropped from 2 m, and steps it twice: once with no input, once with JUMP. The ex
 speeds are computed from the state with the rule's own operations
 (`(0.8 * impact).max(min) + extra`, then `.min(max)`) and compared exactly. Then it
 pumps: it taps JUMP on every descent and checks that the fastest bounce is exactly
-`bounce_max_speed`. `brace_on_a_trampoline` holds DOWN on contact, stands on the bed for
-300 ticks without a single bounce, and lets go of DOWN to be bounced again on the next
-tick. `run_onto_a_trampoline` checks the low bounce, and also that DOWN pressed on the
+`bounce_max_speed`. `brace_on_a_trampoline` holds DOWN on contact, stands on the bed
+until tick 300 without a single bounce, and lets go of DOWN to be bounced again on the
+next tick. `run_onto_a_trampoline` checks the low bounce, and also that DOWN pressed on the
 bed starts no slide while the same press on the ground just before it does.
 
 ### The bounce course
+
+The sample course is `assets/courses/bounce.course.ron`:
 
 ```ron
 // Step 3: trampolines. Drop from a 2.5 m platform onto a bed and jump as you touch
@@ -336,9 +340,11 @@ bed starts no slide while the same press on the ground just before it does.
 )
 ```
 
-A 3 m wall is out of reach of any jump from the ground (apex 0.9 m) and of a pull-up
-from standing (2.38 m, Chapter 10). The only way over is the bed: drop from the 2.5 m
-platform, land at 7 m/s, jump on contact. The autopilot does exactly that:
+A 3 m wall is out of reach of any jump from the ground (apex 0.9 m), and of a ledge
+grab too: from standing the hands catch a top up to 2.07 m, and after a jump just under
+3 m (Chapter 10). The only way over is the bed: drop from the 2.5 m platform, land at
+7 m/s, jump on contact. The autopilot does exactly that (its golden run, traced with
+`--trace 100000`):
 
 ```text
   tick    t (s)       x       y      vx      vy  mode                     input          events
@@ -353,12 +359,13 @@ The body hit the bed at about 7.0 m/s; 0.8 of that is 5.6 m/s, the jump adds 4.2
 the sum, 9.8, is cut to 9.0: the very first bounce reaches the ceiling. The runner lands
 on top of the wall 167 ticks later and drops off its back with a brace.
 
-Look at the input column on the ticks before the bounce: RIGHT, not RIGHT|DOWN. The
-autopilot's base input braces whenever it falls, a good habit on ground and a fatal one
-on a bed, where a brace stops the bounce. Its base input now leaves DOWN off when there
-is a bed under the feet (`over_bed`, in the `base_input` shown in Chapter 11).
+Look at the input column of the bounce: RIGHT|JUMP, with no DOWN, although the body had
+been falling for 0.7 s; the two landings after it show RIGHT|DOWN. The autopilot's base
+input braces whenever it falls, a good habit on ground and a fatal one on a bed, where
+a brace stops the bounce. Its base input now leaves DOWN off when there is a bed under
+the feet (`over_bed`, in the `base_input` shown in Chapter 11).
 
-![Rising from the bed at 9 m/s, 1.8 s into the bounce course: the predicted path (green) clears the 3 m wall and lands on its top.](../images/screens/ch12_bounce.png)
+![Rising from the bed 1.8 s into the bounce course, 0.27 s after bouncing at 9 m/s: the predicted path (green) clears the 3 m wall and lands on its top.](../images/screens/ch12_bounce.png)
 
 ## Cannonballs
 
@@ -378,12 +385,13 @@ a function of $k$ alone, with no generator to step through balls $0 \ldots k-1$ 
 
 That is what a **counter-based** random number generator is: a function from a counter
 to a random-looking number, instead of a state that is advanced. SplitMix64 is the
-smallest good one, a few multiplications and shifts:
+smallest good one, a few multiplications and shifts (`crates/cc-sim/src/cannon.rs`):
 
 ```rust
 /// SplitMix64: one 64-bit output from one 64-bit input. Used as a counter-based
-/// generator: the k-th number of a stream is `splitmix64(seed + k)`, computed directly
-/// instead of by stepping through the first k - 1.
+/// generator: number k of a stream is `splitmix64(seed + k)`, computed directly, with
+/// no state to step (the reference SplitMix64 generator adds 0x9e3779b97f4a7c15 per
+/// step instead of 1).
 pub fn splitmix64(x: u64) -> u64 {
     let mut z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -393,10 +401,13 @@ pub fn splitmix64(x: u64) -> u64 {
 ```
 
 Its usual use is as a stream generator that adds the constant `0x9e37…7c15` to its state
-for each output; computing `splitmix64(seed + k)` directly gives the same $k$-th output
-without the stream. A unit test checks the first two outputs of the reference stream
-seeded with zero. The plan had asked for "a hand-written SplitMix64" to keep `cc-sim`
-free of dependencies other than `serde`; it turned out to need no state at all.
+for each output, so its $k$-th output can already be computed directly, as
+`splitmix64(seed + k · 0x9e37…7c15)`. The referee goes one step simpler and feeds it the
+counter itself, `splitmix64(seed + k)`: the mixing steps scramble even consecutive
+inputs. A unit test checks `splitmix64(0)` and `splitmix64(0x9e37…7c15)` against the
+first two outputs of the reference stream seeded with zero. The plan had asked for "a
+hand-written SplitMix64" to keep `cc-sim` free of dependencies beyond `serde` (and
+`libm`, which came in for the pendulum); it turned out to need no state at all.
 
 Each cannon gets its own seed when the track is built,
 `splitmix64(course.seed ^ splitmix64(index))`, so two identical cannons on one course
@@ -435,7 +446,7 @@ spacing, half a period, keeps it fair. Every ball in flight at a tick:
 
 ```rust
 /// Every ball in flight at `tick`.
-pub fn balls(track: &Track, tick: u32) -> impl Iterator<Item = Ball> + '_ {
+pub fn balls(track: &Track, tick: u32) -> impl Iterator<Item = Ball> {
     track
         .cannons
         .iter()
@@ -453,7 +464,8 @@ pub fn balls(track: &Track, tick: u32) -> impl Iterator<Item = Ball> + '_ {
 
 Only a few values of $k$ can be in flight, because a ball lives `lifetime_ticks` and is
 fired between $k$ and $k + \frac12$ periods in. The iterator computes those few, for
-every cannon, with no allocation. Its integer arithmetic is exact, and its one float
+every cannon, with no allocation; it borrows the track, and in edition 2024 a returned
+`impl Iterator` captures that borrow without a `+ '_`. Its integer arithmetic is exact, and its one float
 expression is the same every time, so the balls are as deterministic as the runner.
 
 ### A hit, once
@@ -529,23 +541,18 @@ was (Chapter 11).
 
 ### Testing the balls
 
+The three cannonball cells' tests share two helpers:
+
 ```rust
 /// Every ball hit while following `input` until ball 0 is gone.
-fn hits(t: &Track, spawn: SimState, input: impl FnMut(&SimState) -> Input) -> u32 {
+fn hits(t: &Track, mut s: SimState, input: impl FnMut(&SimState) -> Input) -> u32 {
     let c = &t.cannons[0];
     let gone = c.fire_tick(0) + c.lifetime_ticks;
-    let mut s = spawn;
     let mut count = 0;
-    let mut input = input;
-    run_until(
-        t,
-        &mut s,
-        |s| input(s),
-        |s| {
-            count += u32::from(s.events.has(Events::HIT));
-            s.tick >= gone
-        },
-    );
+    run_until(t, &mut s, input, |s| {
+        count += u32::from(s.events.has(Events::HIT));
+        s.tick >= gone
+    });
     count
 }
 
@@ -628,6 +635,8 @@ it is exactly 1.
 
 ### The cannons course
 
+The sample course is `assets/courses/cannons.course.ron`:
+
 ```ron
 // Step 3: cannonballs. Two cannons beside the lane fire toward the start. The first
 // fires low balls (jump them), the second high ones (slide under them), a few
@@ -672,7 +681,7 @@ at ticks 400 and 596, over x = 23 and 35. The second cannon's ball 1, fired at t
 reaches the runner at x = 64.4, and the slide starts on the last tick before it would
 touch.
 
-![Sliding under a high cannonball at x = 64.6: the ball passes over the figure, which lies back under the ball's bottom at 1.05 m; the white hitbox is 0.8 m tall.](../images/screens/ch12_slide_under.png)
+![Sliding under a high cannonball at x = 64.7: the ball passes over the figure, which lies back under the ball's bottom at 1.05 m; the white hitbox is 0.8 m tall.](../images/screens/ch12_slide_under.png)
 
 ### The bug the cannons found
 
@@ -698,7 +707,7 @@ policy waited, through the hit. The rule had always assumed that waiting one tic
 itself be the failure. With walls and gaps that was true, because they come at you no
 faster than you run; a cannonball is the first obstacle that comes at you.
 
-The fix is one condition in the wait:
+The fix is one condition in the wait (`crates/cc-cli/src/autopilot.rs`):
 
 ```rust
 // Act at the last moment: if the same decision still works one tick
@@ -719,11 +728,14 @@ let can_wait = s.vx.abs() >= MIN_WAIT_SPEED
 if !can_wait {
     chosen = candidate;
 }
-break;
 ```
 
-The old courses make exactly the same decisions with it, so their tapes didn't change,
-and the cannons course, unchanged, now runs clean.
+`can_wait` holds only if the runner is moving (below `MIN_WAIT_SPEED` the policy never
+waits), the tick waited for doesn't end the run, that tick has no `BLOCKED` or `HIT`
+(the new condition), and the same choice, taken one tick later from the base input of
+that tick, is still worth it. If any of these fails, the policy acts now. The old
+courses make exactly the same decisions with the new condition, so their tapes didn't
+change, and the cannons course, unchanged, now runs clean.
 
 ## The balls on screen
 
@@ -771,32 +783,41 @@ At the end of Step 3:
 
 - the primitives table has **35 implemented cells**, 0 planned, 28 not applicable, and
   `crates/cc-sim/tests/cells.rs` has one test for each implemented cell;
-- **eight courses** have golden tapes, and `cc-cli golden` replays them all:
+- **eight courses** have golden tapes, and `cc-cli golden` replays them all. Today it
+  prints this (Chapter 17's `broken` course has no golden file, because it can't be
+  finished):
 
   ```text
-  bars: ok (Finished in 12.850 s, hash 05e7476e19128a3e)
+  bars: ok (Finished in 13.425 s, hash 8d53f82fcad1eb1b)
   bounce: ok (Finished in 6.633 s, hash 281a5be2c22a9e25)
+  broken: no golden file
   cannons: ok (Finished in 11.000 s, hash 3c7c10c2fcc94543)
   flat: ok (Finished in 4.492 s, hash 9006ce3c613b91f3)
   gaps: ok (Finished in 9.925 s, hash 8090792e3ed3bbdc)
-  rope: ok (Finished in 8.633 s, hash 16757e98189564fb)
+  rope: ok (Finished in 8.617 s, hash db6d46626ccd3e34)
   training: ok (Finished in 11.717 s, hash 049e14e27c3256b3)
-  warped: ok (Finished in 12.725 s, hash 49357b043c7be80b)
+  warped: ok (Finished in 12.425 s, hash 8925cd3e8b5965a7)
   ```
 
+  At the end of Step 3, bars finished in 12.850 s, rope in 8.633 s and warped in
+  12.725 s. After Step 10 those three courses came down by 0.3 m with the arm's reach
+  (Chapter 20), and the swing was shortened with the arm (Chapter 11), which changed
+  their runs and their hashes;
 - the game's wiring test replays all eight through Bevy's fixed clock at three frame
   rates and through the live input path, and gets the referee's results;
 - `SimState` is **48 bytes**, up from 32;
-- the referee still runs about **58 million steps per second** on one core, on
-  courses with pendulums as on courses without:
+- the referee still runs about **60 million steps per second** on one core, on
+  courses with pendulums nearly as fast as on courses without (at the end of Step 3,
+  both measured 58 M; this is a run today):
 
   ```text
-  2000 replays, 2812000 steps in 0.048 s: 58.6 M steps/s on one core (check 1303296a49455670)
-  2000 replays, 3084000 steps in 0.053 s: 58.0 M steps/s on one core (check 1ede0c23e0d80460)
+  2000 replays, 2812000 steps in 0.039 s: 72.0 M steps/s on one core (check 1303296a49455670)
+  2000 replays, 3222000 steps in 0.050 s: 64.2 M steps/s on one core (check 2002f56087fcc2f0)
   ```
 
-  (`cc-cli bench training` and `bench bars`, release build. The sines are a small part
-  of a tick, and most ticks of any run are a body running on the ground.)
+  (`cc-cli bench training` and `bench bars`, release build; repeated runs vary by
+  about 10%. The sines are a small part of a tick, and most ticks of any run are a body
+  running on the ground.)
 
 ## How it was built
 

@@ -102,8 +102,9 @@ the server never call them. That constraint shaped every decision about what to 
 | "Can this course be cleared?" | core | search over decision points |
 | "Ask AI for ideas" | replaced | seeded local search, judged by the simulator |
 | Dojo and Labs | core (a few lessons) | lessons computed by the simulator |
-| Leaderboard and server replay | later | the same crate on a server |
+| Leaderboard and server replay | core (Step 9) | the same crate on a server |
 | Rigged characters, motion | core (Step 8) | a skeleton generated from the referee's numbers, clips from state, a two-bone IK formula |
+| World Slicer, demo films | extras (Step 10) | OpenStreetMap buildings cut along a line; a scripted camera on a replay |
 | Photo to 3D, text to character | dropped | pieces built from primitives |
 | AI moderation of uploads | dropped | no photos or free text in shared content |
 
@@ -112,16 +113,17 @@ Two rows deserve a comment.
 The **"Ask AI for ideas"** button in ConquerCourse sends a course that cannot be
 cleared to a language model, which suggests where to move obstacles; the simulator
 then checks each suggestion. Here the suggestions come from a seeded optimizer
-instead: move pieces a little, keep the changes that let the solver get farther, and
-let the simulator judge every proposal (Chapter 17). The referee is the same.
-Only the source of the proposals changes, and it becomes reproducible: the same course
-and the same seed give the same suggestions.
+instead: move pieces a little, favor the changes that let the solver get farther, and
+let the simulator judge every proposal (Chapter 17). The referee is the same. Only the
+source of the proposals changes, and it becomes reproducible: the same course and the
+same seed give the same suggestions.
 
 **Moderation** is the second. ConquerCourse checks every uploaded photo with a model
 before anything else happens. This project avoids the problem rather than solving it:
-shared content consists of courses built from primitives, tapes and names from a
-limited set. A course is only shared with a run that finishes it, which the server
-replays (Chapter 21). The article's own advice applies: "Count the cost of share."
+shared content consists of courses built from primitives, tapes, and player names
+that the server makes from two word lists. The server accepts a course only with a run
+that finishes it, and replays that run (Chapter 21). The article's own advice applies:
+"Count the cost of 'share'."
 
 The constraint costs features, but it gives the project two things in return. The
 runtime is open and reproducible: anyone can rebuild it, run it offline, and get the
@@ -130,23 +132,27 @@ it: the referee, the search around it, and the application that shows it.
 
 ## The architecture
 
-The code is a Cargo workspace. The diagram shows its crates.
+The code is a Cargo workspace of nine crates. The diagram shows how they depend on
+each other.
 
-![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links and holds the server's messages, cc-solve searches for routes, cc-lab, cc-rig and cc-slice build lessons, the character and rooftop courses, and cc-server replays every ranked run.](../images/ch01-architecture.svg)
+![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links and holds the built-in courses and the server's messages, cc-solve searches for routes, cc-lab, cc-rig and cc-slice build lessons, the character and rooftop courses, cc-server replays every ranked run, and cc-cli and cc-game are built on top of them.](../images/ch01-architecture.svg)
 
 - **`cc-sim`** is the referee: the course model, the body's numbers, the step function,
   tapes and hashes. It depends on `serde`, and since Step 3 on `libm`, a pure-Rust math
-  library for the rope's pendulum (Chapter 5 explains why).
+  library for the pendulum of bars and ropes (Chapter 5 explains why).
 - **`cc-share`** (Step 4) turns a course and a run into a share link and back. It
   sits beside `cc-sim` because a link needs base64 and deflate, and the referee depends
-  on no format crate.
-- **`cc-cli`** is a set of headless tools: print the table of moves and obstacles,
-  replay a tape with a trace, produce tapes with a simple autopilot, check the golden
-  files, benchmark the simulator, print the body's numbers, make and check share
-  links. Two appendices of this book are generated with it.
-- **`cc-game`** is the Bevy application, natively and in a browser, with a World
-  Editor since Step 6. It reads the keyboard, steps the simulator at 120 Hz, and draws.
-  It never decides anything about the game.
+  on no format crate. It also holds the built-in courses and the server's messages, so
+  the game and the server compile in the same ones.
+- **`cc-cli`** is a set of headless tools: print the table of moves and obstacles and
+  the body's numbers, replay a tape with a trace, produce tapes with a simple
+  autopilot, check the golden files, benchmark the simulator, make and check share
+  links, and, from later steps, run the solver, tune courses, print lessons, check the
+  runner's file and slice maps. Two appendices of this book are generated with it.
+- **`cc-game`** is the Bevy application, natively and in a browser. It reads the
+  keyboard, steps the simulator at 120 Hz, and draws; since Step 6 it also holds the
+  World Editor, and since Step 7 the Dojo and the Labs. It never decides anything about
+  the game.
 - **`cc-solve`** (Step 5) searches for the fastest route and measures the timing
   window of every press; since Step 6 it also makes courses easier and proposes fixes.
   It depends on `cc-sim` only (and `libm`).
@@ -188,9 +194,10 @@ default-members = [
 ```
 
 The `default-members` line matters more than it looks. Plain `cargo build` and
-`cargo test` build only the simulator and its tools, which takes seconds. The game
-pulls in Bevy, whose first build takes minutes; you ask for it explicitly with
-`-p cc-game` or `--workspace`. Chapter 7 returns to this.
+`cargo test` build every crate except the game; from a clean checkout that takes about
+half a minute on the machine this book was written on. The game pulls in Bevy, whose
+first build takes minutes; you ask for it explicitly with `-p cc-game` or
+`--workspace`. Chapter 7 returns to this.
 
 The shared dependencies are defined once:
 
@@ -234,7 +241,8 @@ wasm-bindgen = "=0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
 # The server (Step 9): axum on tokio, SQLite through rusqlite (bundled: no system
 # library), per-address rate limits from tower_governor, CORS and the web build's
-# files from tower-http. Tokens and addresses are kept only as SHA-256 hashes.
+# files from tower-http. Tokens are stored only as SHA-256 hashes; addresses are not
+# stored at all (the limit on new players counts them in memory).
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
 tower = { version = "0.5.3", features = ["util"] }
@@ -305,15 +313,18 @@ Cargo.toml            the workspace (Rust 1.100, edition 2024)
 rust-toolchain.toml   pins Rust 1.100
 clippy.toml           bans f32::sin and the like (Chapter 5)
 assets/courses/       courses in RON
+assets/characters/    the runner's glTF file, generated by cc-rig (Chapter 20)
+assets/films/         shot lists for films (Chapter 22)
 crates/cc-sim/        the referee
 crates/cc-share/      links, the built-in courses, the server's messages
 crates/cc-solve/      the solver, timing windows, tuning
 crates/cc-lab/        the Dojo's and the Labs' lessons
-crates/cc-rig/        the rigged runner, generated
+crates/cc-rig/        builds the rigged runner from Params
 crates/cc-slice/      the World Slicer
 crates/cc-cli/        headless tools
 crates/cc-server/     the leaderboard server
 crates/cc-game/       the Bevy app
+web/                  the page and build script of the browser build (Chapter 13)
 book/                 this book; tools/ builds it
 references/           a local copy of the article (ignored by git)
 ```
@@ -321,35 +332,37 @@ references/           a local copy of the article (ignored by git)
 A first session with the project, from the repository root:
 
 ```sh
-cargo test                       # simulator and tools: unit, physics and golden tests
+cargo test                       # all but the game: unit, physics and golden tests
 cargo run -p cc-cli -- golden    # replay the golden tapes
 cargo run -p cc-game             # play (the first build compiles Bevy)
 ```
 
-The golden check replays eight recorded runs, one per course, and compares each
-result with the one stored when the run was recorded:
+The golden check replays the recorded run of each course and compares its result with
+the one stored when the run was recorded. Eight of the nine courses have one; `broken`
+is a course that can't be finished, kept for the fixes of Chapter 17:
 
 ```text
-bars: ok (Finished in 12.850 s, hash 05e7476e19128a3e)
+bars: ok (Finished in 13.425 s, hash 8d53f82fcad1eb1b)
 bounce: ok (Finished in 6.633 s, hash 281a5be2c22a9e25)
+broken: no golden file
 cannons: ok (Finished in 11.000 s, hash 3c7c10c2fcc94543)
 flat: ok (Finished in 4.492 s, hash 9006ce3c613b91f3)
 gaps: ok (Finished in 9.925 s, hash 8090792e3ed3bbdc)
-rope: ok (Finished in 8.633 s, hash 16757e98189564fb)
+rope: ok (Finished in 8.617 s, hash db6d46626ccd3e34)
 training: ok (Finished in 11.717 s, hash 049e14e27c3256b3)
-warped: ok (Finished in 12.725 s, hash 49357b043c7be80b)
+warped: ok (Finished in 12.425 s, hash 8925cd3e8b5965a7)
 ```
 
 The training line is the referee in miniature. A list of 17 input changes, replayed on
 the training course, finishes in 1,406 ticks with a state whose hash is
 `049e14e27c3256b3`. Replayed in the game's window, at whatever frame rate your
-machine manages, the run ends with the same hash. Chapter 9 shows it.
+machine manages, the run ends with the same hash. Chapter 7 shows it.
 
 ## How it was built
 
 The project started from two documents: the ConquerCourse article (Appendix H) and
-*Bevy Beyond Games*. Its index showed which Bevy topics were
-already covered by tested chapters: fixed timesteps, headless applications, gizmos,
+*Bevy Beyond Games*. The book's index showed which Bevy topics were already covered by
+tested chapters: fixed timesteps, headless applications, gizmos,
 picking, egui, WebAssembly, reproducible physics with Avian, recording and replay,
 input actions. It also showed what was missing: skeletal animation, inverse
 kinematics and splines are not covered, so the plan points to Bevy's own examples for

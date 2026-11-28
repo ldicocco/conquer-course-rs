@@ -5,8 +5,7 @@ world has to be small, exact and boring: a few numbers that describe a body, a f
 boxes that describe a course, and a guarantee that the same file always produces the
 same world, bit for bit. Everything exciting, including the 3D scenery, the camera
 and the figure that leans into a run, lives outside the referee and is allowed to be
-approximate. Inside, nothing is approximate except where we say so and can measure
-it.
+approximate. Inside, nothing is approximate unless it is stated and measured.
 
 This chapter builds that world. It starts with units and axes, then follows the path a
 course takes from a text file to the data structure the simulator steps against. Along
@@ -30,12 +29,12 @@ on, and the reason the course's name is deliberately left out of it.
 
 ## Units, axes and the lane
 
-The original game is drawn in 3D, and so is ours (Chapter 8). But every obstacle it
-teaches is a side-on problem: how far a jump carries, how high a wall is, whether the
-head clears a beam. Its author noticed this too: after building a 3D world slicer, he
-concluded that "finding a single clearable lane cutting through a 3D world is just as
-interesting" as free movement. So the referee works in a **lane**: two coordinates,
-no depth.
+The original game is drawn in 3D, and so is this one (Chapter 8). But every obstacle
+it teaches is a side-on problem: how far a jump carries, how high a wall is, whether
+the head clears a beam. The article comes to the same view: after building a 3D World
+Slicer, its author realized that "finding a single clearable lane cutting through a 3D
+world is just as interesting" as free movement. So the referee works in a **lane**:
+two coordinates, no depth.
 
 - **x** runs along the course, toward the finish. Positive is forward.
 - **y** is up. Ground is usually at `y = 0`, but nothing requires it; the training
@@ -80,7 +79,8 @@ pub struct Params {
     pub slide_height: f32,
     /// Shoulder height above the feet, m (ledge and bar grabs, Step 3).
     pub shoulder_height: f32,
-    /// Distance from shoulder to fingertips, m (ledge and bar grabs, Step 3).
+    /// Distance from the shoulder to the grip, the middle of the closed hand, m (ledge
+    /// and bar grabs, Step 3).
     pub arm_reach: f32,
 
     /// Top running speed, m/s.
@@ -126,7 +126,8 @@ pub struct Params {
     /// Slower than this (m/s), a warped wall is just a wall.
     pub wall_run_min_speed: f32,
     /// Distance from the hands to the body's center of mass while hanging, m: the
-    /// length of the pendulum on a bar (on a rope, the grip is added).
+    /// length of the pendulum on a bar (on a rope, the grip is added). The center of
+    /// mass is then `overhead_reach() - swing_length` above the feet.
     pub swing_length: f32,
     /// Tangential acceleration from pumping (A/D) while hanging, m/s². It only acts
     /// when the body already moves the way you push.
@@ -153,19 +154,22 @@ a landing may be before the knees give: all of these are fields. Nothing about t
 character's ability lives in an animation, a mesh or a collider shape. The original
 game learned this the hard way. Its simulator let a hand grab a ledge 2.4 m from the
 hips while a real arm reaches about 1 m, and the animation had to cheat by blending.
-Here `arm_reach` is 1.0 m. The ledge grab of Step 3 measures reach with exactly that
-number (Chapter 10), and the animation of Step 8 follows the referee, not the other way
-around: its skeleton is built from `Params` (Chapter 20).
+Here `arm_reach` is 0.7 m, from the shoulder to the grip. The ledge grab of Step 3
+measures reach with exactly that number (Chapter 10), and the animation of Step 8
+follows the referee, not the other way around: its skeleton is built from `Params`
+(Chapter 20). That is also how the number changed. The skeleton showed that the first
+value, 1.0 m, gave arms that hung to the knees, and the fix went into `Params`, not
+into the mesh.
 
 **Durations are counted in ticks where the rule is about ticks.** `coyote_ticks`,
-`jump_buffer_ticks`, `slide_ticks` and `stumble_ticks` are integers. They are
-compared to counters that decrease by one per tick, and an integer counter can't
-drift. Rates (`run_accel`, `slide_decel`) stay in SI units, because they multiply
-`DT`.
+`jump_buffer_ticks`, `slide_ticks`, `stumble_ticks` and Step 3's `grab_buffer_ticks`
+are integers. They are compared to counters that decrease by one per tick, and an
+integer counter can't drift. Rates (`run_accel`, `slide_decel`) stay in SI units,
+because they multiply `DT`.
 
-**`#[serde(default)]` on the whole struct.** A course file can override one field
-(Chapter 19's labs will lower gravity) and inherit the rest from the default, which is
-the Earth preset:
+**`#[serde(default)]` on the whole struct.** A course file can override one field,
+say to lower gravity, and inherit the rest from the default, which is the Earth
+preset:
 
 ```rust
 pub const EARTH: Params = Params {
@@ -174,7 +178,7 @@ pub const EARTH: Params = Params {
     body_height: 1.7,
     slide_height: 0.8,
     shoulder_height: 1.4,
-    arm_reach: 1.0,
+    arm_reach: 0.7,
     run_speed: 7.0,
     run_accel: 10.0,
     ground_decel: 14.0,
@@ -193,7 +197,7 @@ pub const EARTH: Params = Params {
     climb_speed: 2.0,
     wall_run_factor: 0.8,
     wall_run_min_speed: 3.0,
-    swing_length: 1.5,
+    swing_length: 1.2,
     pump_accel: 2.0,
     swing_drag: 0.2,
     max_swing_angle: 1.4,
@@ -227,15 +231,17 @@ pub fn overhead_reach(&self) -> f32 {
 generated from it. These are the numbers the rest of the book keeps returning to:
 
 ```text
+...
 jump apex, v²/2g                            0.899 m
 airtime of a jump on flat ground, 2v/g      0.856 s
 jump range at run_speed                      5.99 m
 time to run_speed from rest                  0.70 s
-overhead reach, shoulder + arm               2.40 m
+overhead reach, shoulder + arm               2.10 m
 highest safe drop without a brace            2.15 m
 slide duration                               0.60 s
 coyote time                                    67 ms
 jump buffer                                    67 ms
+...
 ```
 
 A unit test keeps them honest. If someone later "improves the feel" by doubling the
@@ -250,9 +256,13 @@ fn body_numbers_are_plausible() {
         "apex {}",
         p.jump_apex()
     );
-    // Hands overhead reach about 2.4 m standing, like a 1.7 m teenager.
+    // Hands overhead reach about 2.1 m standing, like a real 1.7 m person's.
     let overhead = p.overhead_reach();
-    assert!((2.2..=2.5).contains(&overhead), "overhead reach {overhead}");
+    assert!((2.0..=2.3).contains(&overhead), "overhead reach {overhead}");
+    // Hanging, the center of mass is about 0.9 m above the feet, at the hips, as
+    // a real body's is (about 0.55 of its height).
+    let com = overhead - p.swing_length;
+    assert!((0.85..=1.0).contains(&com), "center of mass {com}");
     // Dropping off a wall top of about 2 m is fine; higher needs a brace.
     assert!((1.8..=2.5).contains(&p.safe_drop_height()));
     assert!(p.slide_height < p.body_height);
@@ -319,11 +329,12 @@ pub enum Piece {
 
 `Ground` and `Wall` are the same shape to the referee: a solid that reaches from its
 `top` all the way down. A `Wall` is a separate variant only so that the people and
-programs who reason about courses can tell them apart: the editor (Chapter 16) draws
-them differently, and the primitives table has a `Wall` column with its own rules.
-(Step 3 found no rule that needed the difference: a ledge grab catches the top corner
-of a wall and the edge of ground at a gap alike, Chapter 10.) `kind()` maps each
-variant to its column of the primitives table.
+programs who reason about courses can tell them apart: the game draws them
+differently, the editor (Chapter 16) adds and lists them as different kinds, and the
+primitives table has a `Wall` column with its own rules. (Step 3 found no rule that
+needed the difference: a ledge grab catches the top corner of a wall and the edge of
+ground at a gap alike, Chapter 10.) `kind()` maps each variant to its column of the
+primitives table.
 
 A `LowBeam` is the only piece with an underside: a solid box from `bottom` to `bottom
 + thickness`. Standing bodies hit it; sliding bodies (0.8 m tall) pass under it if
@@ -332,9 +343,9 @@ A `LowBeam` is the only piece with an underside: a solid box from `bottom` to `b
 **Gaps are not pieces.** A gap is the absence of ground. This sounds like a small
 decision, but it removes a whole class of inconsistencies: there is no way to place a
 gap that overlaps a piece, no gap whose width disagrees with the ground around it.
-The width of a gap is simply the distance between two ground pieces, and the editor
-can display it as such. The primitives table still has a `Gap` column, because a gap
-is an obstacle even though it isn't a piece.
+The width of a gap is simply the distance between two ground pieces. The primitives
+table still has a `Gap` column, because a gap is an obstacle even though it isn't a
+piece.
 
 ## The course file
 
@@ -365,8 +376,11 @@ pub struct Course {
 ```
 
 Every field that is not essential has a default: `seed` is 0, `kill_y` is -6 m, and
-`params` is the Earth preset. The smallest valid course is therefore short. This is
-`assets/courses/flat.course.ron`, complete:
+`params` is the Earth preset. (`skip_serializing_if` works the other way: a course
+with the Earth preset is written without `params`, by the editor or into a share link,
+because the parameters would be most of a shared course's size; Chapter 13.) The
+smallest valid course is therefore short. This is `assets/courses/flat.course.ron`,
+complete:
 
 ```ron
 // The simplest course: run to the finish.
@@ -407,9 +421,9 @@ Step 1 move once:
 Its numbers were not chosen by eye. A few of them, worked out with the formulas from
 `Params`:
 
-- **The gap** is 2.5 m. A jump at full speed covers about 6 m, so the window for a
-  good take-off is wide: several meters of run-up, fewer once you count that the
-  body must land with its whole box past the far edge.
+- **The gap** is 2.5 m. A jump at full speed covers about 6 m, so the take-off window
+  is wide: replays of one-press tapes clear the gap with a take-off anywhere from
+  about 3.5 m before the edge to the last coyote tick after it.
 - **The wall** is 0.7 m high and 0.6 m thick. A jump at 4.2 m/s stays above 0.7 m
   between about 0.23 s and 0.63 s after take-off: 0.4 s, or 2.8 m of travel at 7 m/s,
   for a box that needs to clear 0.6 + 0.4 m. Easy, on purpose: it's the first wall.
@@ -429,14 +443,16 @@ Its numbers were not chosen by eye. A few of them, worked out with the formulas 
 ## Parsing without a format
 
 The referee depends on `serde` but on no format crate. The game, the command-line
-tool and the tests read courses with the `ron` crate, and the server (Step 9) receives
-them inside JSON messages. So `Course` offers a parse helper that
-takes the deserializer as a function:
+tool, the tests and the share links read courses with the `ron` crate; the server
+(Step 9) receives them inside JSON messages, as share-link text. Which format a caller
+uses is not the referee's business, so `Course` offers a parse helper that takes the
+deserializer as a function:
 
 ```rust
-/// Parse with any deserializer, e.g. `Course::parse_with(text, ron::from_str)`, then
-/// validate. The crate itself depends on no format: the game, the CLI and the tests
-/// use `ron`; the server may use JSON.
+/// Parse with any deserializer, e.g. `Course::parse_with(text, ron::from_str)`,
+/// then validate. The crate itself depends on no format: the game, the CLI and the
+/// tests use `ron` (the server reads the RON of a share link carried in its JSON
+/// messages).
 pub fn parse_with<'a, E: fmt::Display>(
     text: &'a str,
     parse: impl FnOnce(&'a str) -> Result<Course, E>,
@@ -525,22 +541,24 @@ pub fn validate(&self) -> Result<(), CourseError> {
 
 The checks, in order:
 
-1. **Every number is finite**: the spawn, the finish, the kill plane and, below, every
-   piece. A NaN in a course would poison every comparison it touches, and comparisons
-   with NaN are always false, so a body could fall through a piece, or never cross a
-   NaN finish line, without any error. This check runs first so that the following
-   ones compare real numbers.
+1. **Every number is finite**: the spawn, the finish and the kill plane first, and
+   each piece's numbers before its other rules (check 3). A NaN in a course would
+   poison every comparison it touches, and comparisons with NaN are always false, so
+   a body could fall through a piece, or never cross a NaN finish line, without any
+   error. This check comes first so that the following ones compare real numbers.
 2. **The body's numbers are usable** (`Params::check`, below).
-3. **Every piece has positive width**, and every beam positive thickness.
-4. **The finish is ahead of the spawn, and the kill plane below it.** A kill plane
-   above the spawn would end every run on its first tick.
-5. **The body at the spawn doesn't overlap any solid.**
-6. **The spawn stands on a surface.** A spawn in mid-air would start the run with a
+3. **Every piece follows the rules of its kind** (`Piece::check`): finite numbers, a
+   positive width, a positive thickness for a beam.
+4. **The finish is ahead of the spawn, and the kill plane below the spawn.** A kill
+   plane above the spawn would end every run on its first tick.
+5. **At most 65,535 bars and ropes**, the most a hold index can count.
+6. **The body at the spawn doesn't overlap any solid.**
+7. **The spawn stands on a surface.** A spawn in mid-air would start the run with a
    fall, which is legal physics but almost certainly a typo.
 
-Step 3 moved the per-piece parts of checks 1 and 3 into `Piece::check`, with a rule
-for each new kind of piece (Chapter 10), and added one check before the fifth: a course
-may have at most 65,535 bars and ropes, the most a hold index can count.
+Step 1 checked the pieces inline and had no fifth check. Step 3 moved the per-piece
+checks into `Piece::check`, with a rule for each new kind of piece (Chapter 10), and
+added the fifth along with bars and ropes, whose holds a `u16` index counts.
 
 A course may override any field of `Params`, so the parameters are checked too:
 
@@ -619,19 +637,55 @@ pub fn check(&self) -> Result<(), BadParam> {
 }
 ```
 
-Lengths, speeds and gravity must be positive, the rest zero or more, the slide no
-taller than the body, and every duration at least one tick. Step 3 added two rules for
-its own fields: a swing must stay below a quarter turn, and the slowest bounce can't be
-faster than the fastest. These are not limits on
-how hard a course may be. A course with lower gravity or a slower runner is still a
-course. They rule out numbers that break the rules themselves: a stumble of zero ticks
-used to underflow its counter and stop the referee with a panic, and a jump buffer of
-zero ticks would let every press expire unused. The error names the field and the
-rule, for example `params.stumble_ticks must be at least 1 tick`.
+Gravity, the body's sizes and the main speeds and accelerations must be positive.
+Numbers for which zero still makes sense (`arm_reach`, `air_accel`, the minimum speeds,
+the drags and the knockback) must be zero or more. The slide may be no taller than the
+body, a stumble keeps between none and all of its speed, and every duration except
+`coyote_ticks` lasts at least one tick (a course without coyote time is harsher, not
+broken). Step 3 added two rules for its own fields: a swing must stay below a quarter
+turn, and the slowest bounce can't be faster than the fastest.
 
-The last two use the same queries the editor and the solver will use, built on the
-compiled `Track` described below. Here is what the command-line tool says about a spawn
-half a meter above the ground, and about a wall placed where the runner stands:
+These are not limits on how hard a course may be. A course with lower gravity or a
+slower runner is still a course. They rule out numbers that break the rules
+themselves: a stumble of zero ticks used to underflow its counter and stop the referee
+with a panic, and a jump buffer of zero ticks would let every press expire unused. The
+error names the field and the rule, for example
+`params.stumble_ticks must be at least 1 tick`. A test breaks one field at a time and
+checks that `check` names it:
+
+```rust
+fn broken_numbers_are_rejected() {
+    assert_eq!(Params::EARTH.check(), Ok(()));
+    let earth_with = |change: fn(&mut Params)| {
+        let mut p = Params::EARTH;
+        change(&mut p);
+        p
+    };
+    let broken = [
+        (earth_with(|p| p.stumble_ticks = 0), "stumble_ticks"),
+        (earth_with(|p| p.gravity = -9.81), "gravity"),
+        (earth_with(|p| p.run_speed = f32::NAN), "run_speed"),
+        (earth_with(|p| p.slide_height = 2.0), "slide_height"),
+        (
+            earth_with(|p| p.stumble_speed_factor = 1.5),
+            "stumble_speed_factor",
+        ),
+    ];
+    for (p, field) in broken {
+        assert_eq!(p.check().map_err(|b| b.field), Err(field));
+    }
+}
+```
+
+`earth_with` takes a `fn(&mut Params)`, which the non-capturing closures in the list
+coerce to, and returns a changed copy of the Earth preset. Comparing
+`map_err(|b| b.field)` checks which field was blamed, without repeating the rule's
+text.
+
+The last two checks of the list ask their questions of the compiled `Track` described
+below, the structure the simulator steps against. Here is what the command-line tool
+says about a spawn half a meter above the ground, and about a wall placed where the
+runner stands:
 
 ```text
 error: the spawn point is not on top of a piece
@@ -645,7 +699,8 @@ error: cannot parse course: 7:9-7:15: Unexpected variant named `Gruond` in enum 
 error: cannot parse course: 7:43: Unexpected missing field named `top` in `Ground`
 ```
 
-The unit tests in `course.rs` check the same cases without the file system:
+The unit tests in `course.rs` check the same cases, and a few more, without the file
+system:
 
 ```rust
 fn validation() {
@@ -713,7 +768,7 @@ In Step 1 `solids` was a `Vec<Aabb>` and the last three lists didn't exist. Step
 each solid a surface and added the ledges, holds and cannons (Chapter 10); what this
 chapter says about the boxes holds for both versions.
 
-![A course travels from a RON file through parsing and validation to the compiled Track that step() reads 120 times a second.](../images/ch03-course-to-track.svg)
+![A course travels from a RON file through parsing and validation to the compiled Track, which also stores the course's fingerprint, computed without its name, and which step() reads 120 times a second.](../images/ch03-course-to-track.svg)
 
 The compilation is one pass over the pieces:
 
@@ -797,10 +852,11 @@ Why compile at all? Three reasons:
 - **Speed.** The simulator runs about 60 to 100 million steps per second on one core
   (Chapter 6). Matching on a piece enum, adding `bottom + thickness` and picking
   floors in every step would waste a good part of that. `Track` does it once.
-- **One geometry for everyone.** The validation above, the simulator, the debug view's
-  hitbox (Chapter 9) and the future editor all ask the same questions of the same
-  boxes. If the editor computed overlaps from `Piece` directly, sooner or later it
-  would disagree with the referee about whether a beam blocks a slide.
+- **One geometry for everyone.** The validation above, the simulator, the solver, the
+  debug view's predictions (Chapter 9) and the editor's verdict (Chapter 16) all ask
+  the same questions of the same boxes. If the editor computed overlaps from `Piece`
+  directly, sooner or later it would disagree with the referee about whether a beam
+  blocks a slide.
 - **The fingerprint travels with it.** `Track::new` computes the course fingerprint
   once and stores it, so `replay` (Chapter 5) can reject a tape recorded on another
   course without rehashing the course every time.
@@ -949,8 +1005,8 @@ gives the same fingerprint on every platform and with every Rust version. Floats
 hashed by their bit patterns, so moving the finish by one centimeter changes the
 fingerprint, and so does changing gravity in `params`. Each piece is prefixed with a
 tag byte (0 to 7, one per kind) so that a wall and a ground with the same numbers hash
-differently, and the number of pieces is hashed first so that lists of different
-lengths can't collide by concatenation.
+differently, and the number of pieces is hashed before them so that lists of
+different lengths can't collide by concatenation.
 
 **The name is left out.** Renaming "Training" to "Warm-up" changes nothing about how a
 run unfolds, so it shouldn't invalidate the tapes recorded on it, the ghosts racing
@@ -975,7 +1031,7 @@ disagree. Here the training course's golden tape is replayed on the flat course
 tape out of a golden file):
 
 ```text
-error: tape was recorded on course c8b53158f0d63f35, not 0de57e6590864f56
+error: tape was recorded on course b6befcb5d981161a, not 07b262d9409ee51b
 ```
 
 > [!NOTE]
@@ -992,17 +1048,18 @@ plan (PLAN.md, section 2) and were never revisited. What changed while writing t
 code was smaller and more instructive.
 
 **Params came before pieces.** The body's numbers were fixed in Step 0, together with
-the primitives table (Chapter 2), and the test `body_numbers_are_plausible` was
-written at the same time. Only then were the pieces defined, and the training course
-was designed by computing clearances from those numbers, not by trial and error. The
-course worked the first time it was run, which is the point: if the numbers come
-first, a course is arithmetic.
+the primitives table (Chapter 2), and the test `body_numbers_are_plausible` was written
+at the same time. (One of them, the arm reach, was lowered after Step 10, once the
+rigged runner of Step 8 had shown it; Chapter 2 tells how.) Only then were the pieces
+defined, and the training course was designed by computing clearances from those
+numbers, not by trial and error. The course worked the first time it was run, which is
+the point: if the numbers come first, a course is arithmetic.
 
 **`Params` moved into the course.** The first sketch had the body's numbers as global
 constants. They became a struct with a `Default` before any code depended on them,
-because the Labs (Chapter 19) will want to change gravity, and because a server
-verifying a run must use exactly the numbers the run was recorded with. Putting
-`params` in `Course`, and therefore in the fingerprint, gives both for free.
+because the plan expected lessons to change gravity, and because a server verifying a
+run must use exactly the numbers the run was recorded with. Putting `params` in
+`Course`, and therefore in the fingerprint, gives both for free.
 
 **The parse helper went through three versions**: the `from_ron` stub that redirected
 callers (removed), the version without an explicit lifetime (rejected by the compiler
@@ -1025,8 +1082,8 @@ is `Track`, and everything that asks `Track` its two questions will follow.
 - **Using a course without validating it.** `Course` has public fields, so a program
   can build one in code. Call `validate()` before stepping, as the tests in this
   chapter do.
-- **Expecting renamed courses to break tapes, or reformatted ones to keep them
-  apart.** The fingerprint ignores the name and the formatting, and nothing else.
+- **Expecting a renamed or reformatted course to break its tapes.** The fingerprint
+  ignores the name and the formatting, and nothing else.
 - **Putting an ability in the view.** If a rule depends on how long an arm *looks*,
   it belongs in `Params` first.
 
@@ -1039,7 +1096,8 @@ is `Track`, and everything that asks `Track` its two questions will follow.
 - Courses are RON files of `Ground`, `Wall` and `LowBeam` pieces (Step 3 adds five
   more kinds); gaps are absences.
 - `Course::parse_with` takes any deserializer, and validation rejects non-finite
-  numbers, empty pieces, misplaced finishes, and spawns that float or overlap.
+  numbers, unusable body numbers, empty pieces, misplaced finishes, and spawns that
+  float or overlap.
 - `Track` compiles a course into sorted solid boxes once, and answers the two
   geometric questions everyone asks, with a 0.1 mm contact tolerance.
 - The fingerprint hashes everything that can change a run and nothing that can't, so

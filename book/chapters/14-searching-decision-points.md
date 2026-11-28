@@ -8,8 +8,8 @@ original article built the same thing, a Search Lab that compared greedy search 
 A*, and wrote that it was the hardest part to get right. PLAN.md rated this step the
 riskiest: the design of the decision points decides whether a search finishes in time.
 
-It nearly didn't. The first version of the solver ran out of two million nodes on four
-of the eight courses. This chapter follows the search from that version to the one that
+It nearly didn't. The first version of the solver ran out of nodes on four of the eight
+courses. This chapter follows the search from that version to the one that
 solves every course with plain A* in under three seconds, and explains what changed:
 not the search algorithm, which is textbook, but what counts as a decision, how
 progress is measured, and what the heuristic may assume. Every number in the chapter
@@ -21,7 +21,7 @@ comes from `cc-cli solve`.
   what a node, a child and a pass are;
 - how states are deduplicated by quantizing them, and why ties are broken by presses;
 - how A*'s heuristic is derived from `Params`, why it measures the center of mass
-  instead of the feet, and how a millimeter at a grab was found and budgeted;
+  instead of the feet, and how the push of a grab was found and budgeted;
 - why a heuristic's slack, not the branching factor, decided whether the search
   finished, and how offering a slide only where it can matter fixed it;
 - how greedy best-first, A* and weighted A* compare on the eight courses;
@@ -40,7 +40,7 @@ cargo run -p cc-cli --release -- solve training
 ```
 
 ```text
-A*: 38321 expanded, 64298 kept, 728218 duplicates, 1673887 steps, 0.096 s
+A*: 38311 expanded, 64223 kept, 727932 duplicates, 1673296 steps, 0.088 s
 route: Finished in 11.717 s (1406 ticks), 4 presses, hash 049e14e27c3256b3
     378    3.150 s  jump   W
     507    4.225 s  jump   W
@@ -227,7 +227,7 @@ pub fn run_plan(track: &Track, plan: &Plan, max_ticks: u32) -> (SimState, Tape) 
 reconstruction of a route and the timing windows of Chapter 15 all call the same
 `base_input` and `Choice::input`, so a plan replays to exactly the state the search
 reached. The search checks that with a `debug_assert_eq!` on every route it returns,
-and the tests check it in release builds.
+and the tests check it explicitly, so it is checked in release builds too.
 
 ### A node and its children
 
@@ -251,6 +251,7 @@ fn expand(&mut self, parent: u32) {
             return;
         }
         let base = base_input(&self.track, &s);
+        let from = progress(&self.track, &s);
         for choice in Choice::ALL {
             if !choice.useful(&self.track, &s) {
                 continue;
@@ -265,16 +266,15 @@ fn expand(&mut self, parent: u32) {
             }
             let mut child = s.clone();
             step(&self.track, &mut child, input);
-            self.count_step(&s, &child);
+            self.count_step(from, &child);
             let press = Press {
                 tick: s.tick,
                 choice,
             };
             self.add(child, parent, Some(press), presses.saturating_add(1));
         }
-        let before = s.clone();
         step(&self.track, &mut s, base);
-        self.count_step(&before, &s);
+        self.count_step(from, &s);
         if s.mode.is_final() {
             // A finish (or a fall) inside the window ends the pass here.
             self.add(s, parent, None, presses);
@@ -289,8 +289,8 @@ The search decides *what* to press and *on which tick*, to the tick, but it neve
 searches the ticks in which nothing is decided: they are one base step each, shared by
 all the children of the window. Expanding a node costs 24 base steps plus one step per
 child: 28 to 45 simulator steps on average, depending on the course. With the duplicate
-check and the open list, A* expands 200,000 (cannons) to 800,000 (warped) nodes per
-second on one core.
+check and the open list, A* expands about 270,000 (cannons) to 800,000 (warped) nodes
+per second on one core.
 
 ### Useful choices
 
@@ -557,15 +557,18 @@ pub fn speed_bound(track: &Track) -> f32 {
         .fold(p.run_speed, f32::max)
 }
 
-/// A grab puts the body on the line from the hold, which moves the center of mass
-/// about a millimeter more than the tick's speed would (measured on the bars course:
-/// 0.0593 m in a tick at 7 m/s, 0.0583 m). Not a speed, a distance per grab: the
-/// heuristic subtracts this much per hold of the course from the distance left.
-pub const GRAB_SLACK: f32 = 0.01;
+/// A grab puts the center of mass on the line from the hold, `swing_length` from it,
+/// so a hand that takes a bar from closer than that pushes the body away from the
+/// bar: forward, if the bar is behind. Measured with plain A* on the bars course:
+/// 0.3089 m in one tick, 0.2506 m more than the 0.0583 m of a tick at 7 m/s (with
+/// the 1 m arm of Steps 3–8, at most 8 cm). Not a speed, a distance per grab: the
+/// heuristic subtracts this much per hold of the course from the distance left, which
+/// is sound while no route grabs more often than the course has holds.
+pub const GRAB_SLACK: f32 = 0.3;
 
-/// How far along the course a state is, m: the center of mass's x, which a grab or a
-/// release never moves (the feet's x can jump by a meter when the body is hung from a
-/// bar).
+/// How far along the course a state is, m: the center of mass's x, which a release
+/// never moves and a grab moves by at most `GRAB_SLACK` beyond the tick's speed (the
+/// feet's x can jump by a meter when the body is hung from a bar).
 pub fn progress(track: &Track, s: &SimState) -> f32 {
     s.center_of_mass(track).0
 }
@@ -574,15 +577,16 @@ pub fn progress(track: &Track, s: &SimState) -> f32 {
 The derivation is in the comment. Running and flying are capped at `run_speed`. A swing
 is capped by its angle: with the center of mass at distance $L$ from the hold, the
 energy at the bottom of the swing is at most the energy at `max_swing_angle` plus a
-quarter swing of pumping,
+quarter swing of pumping:
 
-$$v^2 \le 2gL(1-\cos\theta_{max}) + 2\,a_{pump}\,L\,\theta_{max},$$
+$$v^2 \le 2gL(1-\cos\theta_{max}) + 2\,a_{pump}\,L\,\theta_{max}.$$
 
-For the monkey bars ($L$ = `swing_length`) that is below 7 m/s, so on seven courses
-the bound is `run_speed` and $h$ is "run the rest at full speed". The rope course's
-4.5 m rope gives 11.46 m/s, while the fastest one-tick move the search ever makes there
-is 7.16 m/s: the bound is safe but loose, and that is why the rope course needs more
-expansions than any other but the cannons.
+For the monkey bars ($L$ = `swing_length`, 1.2 m) that is 5.12 m/s, below 7 m/s, so on
+seven courses the bound is `run_speed` and $h$ is "run the rest at full speed". On the
+rope course, a grip at the bottom of the 4.5 m rope makes $L$ = 5.7 m and the bound
+11.17 m/s, while the fastest one-tick move A* ever makes there is 7.12 m/s: the bound
+is safe but loose, and that is why the rope course needs 93,865 expansions for a route
+of two presses.
 
 ### Measuring progress by the center of mass
 
@@ -628,7 +632,7 @@ pub fn wants_grab(&self, hand: Hand, input: Input) -> bool {
 }
 ```
 
-`center_of_mass` is the last function in that block. The test then failed by a much
+`center_of_mass` is the second function in that block. The test then failed by a much
 smaller margin: 0.0593 m in one tick against a bound of 0.0583 m. A short probe that
 stepped the bars course with every choice on every tick found the tick: always an
 `Airborne` state becoming `Hanging`, a grab. The grab places the body on the line from
@@ -640,9 +644,10 @@ heuristic admissible and the search much worse. At 7.35 m/s instead of 7, a run 
 speed no longer has a constant $f$; every tick at full speed *raises* $f$ by a little,
 and A* goes back to explore slower states. The flat course went from 545 expansions to
 6,523, and the cannons course ran out of nodes again. The overshoot is not a speed; it
-is a distance that happens at a grab. So it is budgeted as one, 1 cm per hold of the
+is a distance that happens at a grab. So it was budgeted as one, 1 cm per hold of the
 course (ten times the measured millimeter), subtracted from the distance left, and
-the speed bound stays exact:
+the speed bound stayed exact. (The budget is 30 cm per hold today; the next section
+says why.)
 
 ```rust
 pub struct Search {
@@ -688,7 +693,6 @@ impl Search {
         strategy: Strategy,
         limits: Limits,
     ) -> Search {
-        let spawn = start;
         let mut search = Search {
             ticks_per_m: 1.0 / (speed_bound(track) * DT),
             slack: GRAB_SLACK * track.holds.len() as f32,
@@ -703,11 +707,11 @@ impl Search {
             best: HashMap::default(),
             status: Status::Searching,
             stats: Stats {
-                farthest: spawn.x,
+                farthest: start.x,
                 ..Stats::default()
             },
         };
-        search.add(spawn, 0, None, 0);
+        search.add(start, 0, None, 0);
         search
     }
 
@@ -733,7 +737,7 @@ impl Search {
 
     /// Every state the search kept, in the order it kept them (Step 7: the Search Lab
     /// draws where a strategy looked).
-    pub fn explored(&self) -> impl Iterator<Item = &SimState> {
+    pub fn explored(&self) -> impl ExactSizeIterator<Item = &SimState> {
         self.nodes.iter().map(|n| &n.state)
     }
 
@@ -794,8 +798,9 @@ weight, which comes up below.
 
 ### The test that keeps it honest
 
-The search counts the largest one-tick move of the center of mass in `Stats::max_step`,
-and the test of every course checks it against the bound:
+The search counts the largest one-tick move of the center of mass in `Stats::max_step`
+(`count_step` measures each step from the progress before it), and a test checks it
+against the bound on every course:
 
 ```rust
 fn routes_replay_and_beat_the_autopilot() {
@@ -824,7 +829,7 @@ fn routes_replay_and_beat_the_autopilot() {
             route.ticks
         );
         // The heuristic's premise: no step moves the center of mass faster than the
-        // bound, give or take the grab's millimeter.
+        // bound, give or take a grab's push.
         let bound = speed_bound(&track) * DT + GRAB_SLACK;
         assert!(
             stats.max_step <= bound,
@@ -840,6 +845,43 @@ run, and requires the route to be no slower than the autopilot's golden run. If 
 change to the simulator ever made something faster than the bound (a new obstacle that
 launches the runner, say), this test would fail before A* quietly returned a route that
 is not the fastest.
+
+That test searches with `Strategy::QUICK`, the weighted A* of later in this chapter,
+which stays quick in a debug build. Plain A* explores far more states, among them some
+the weighted search never reaches, so a second test runs it on the three courses where
+hands grab:
+
+```rust
+fn astar_keeps_the_speed_bound_where_hands_grab() {
+    // Plain A* explores states the weighted search never reaches, among them grabs of
+    // bars already passed, which push the body forward: the bound must cover them.
+    for name in ["bars", "rope", "warped"] {
+        let track = track(name);
+        let (status, stats) = solve(&track, Strategy::AStar, Limits::default());
+        assert!(matches!(status, Status::Solved(_)), "{name}: {status:?}");
+        let bound = speed_bound(&track) * DT + GRAB_SLACK;
+        assert!(
+            stats.max_step <= bound,
+            "{name}: a step of {} m, bound {bound} m",
+            stats.max_step
+        );
+    }
+}
+```
+
+The second test came with the revision that shortened the runner's arms (Chapter 20),
+and it failed at once. Among the states plain A* expands on the bars course are grabs
+of a monkey bar the body has already passed. A grab hangs the center of mass
+`swing_length` from the bar, on the line through where it was; a body closer than that
+and ahead of the bar is pushed forward. With the 0.7 m arm and the 1.2 m swing the push
+reaches 0.31 m in one tick, 0.25 m more than a tick at full speed and twenty-five times
+the old budget. (With the old 1 m arm it had already happened, on 18 steps and by at
+most 8 cm: no test ran plain A* on bars, so nothing caught it.) The budget,
+`GRAB_SLACK`, is now 30 cm per hold, which covers the largest push measured, and the
+test keeps it covering. Halfway through that revision, with the arm shortened but not
+yet the swing, the old budget had cost two ticks: A* returned 9.708 s on bars where
+9.692 s was possible. With today's numbers both budgets happen to find a 9.892 s route,
+but only the new one proves that it is the fastest.
 
 ## Why the first search drowned
 
@@ -860,12 +902,13 @@ With the tie-breaking in place and the bounce fixed, plain A* gave this:
 (These runs had a limit of one million nodes.) On the warped course the search never
 got past the foot of the wall, at 29.8 m. The reason is the heuristic's *slack*: the
 difference between the bound and the truth. The bound for the warped course is 1,046
-ticks ("run the 61 m at 7 m/s"); the best route takes 1,431, because running up the
-wall, catching the lip and pulling up take time without moving along x. A* must expand
-every node whose $f$ is below the best route's 1,431. Any state that has wasted up to
-385 ticks compared with running flat out qualifies, and on a 30 m runway with a slide
-available on every tick, the number of ways to waste up to three seconds is
-astronomical: each slide decelerates, each combination of slides is a distinct state.
+ticks ("run the 61 m at 7 m/s"); the best route took 1,431 then (1,412 since Chapter 20
+shortened the arms), because running up the wall, catching the lip and pulling up take
+time without moving along x. A* must expand every node whose $f$ is below the best
+route's 1,431. Any state that has wasted up to 385 ticks compared with running flat out
+qualifies, and on a 30 m runway with a slide available on every tick, the number of
+ways to waste up to three seconds is astronomical: each slide decelerates, each
+combination of slides is a distinct state.
 
 The branching factor was never the problem. The problem was that the decision model
 offered a choice, a slide on open ground, that can only lose time, and the heuristic
@@ -929,24 +972,28 @@ With it, plain A* solves all eight courses:
 | Course | Expanded | Time | Route | Autopilot |
 |---|---|---|---|---|
 | flat | 133 | 0.000 s | 4.492 s | 4.492 s |
-| gaps | 7,787 | 0.011 s | 9.925 s | 9.925 s |
-| training | 38,321 | 0.096 s | 11.717 s | 11.717 s |
-| warped | 27,245 | 0.034 s | 11.925 s | 12.725 s |
-| bars | 73,946 | 0.187 s | 9.708 s | 12.850 s |
+| gaps | 7,784 | 0.015 s | 9.925 s | 9.925 s |
+| training | 38,311 | 0.088 s | 11.717 s | 11.717 s |
+| warped | 27,101 | 0.034 s | 11.767 s | 12.425 s |
+| bars | 151,625 | 0.351 s | 9.892 s | 13.425 s |
 
 | Course | Expanded | Time | Route | Autopilot |
 |---|---|---|---|---|
-| rope | 113,632 | 0.189 s | 7.350 s | 8.633 s |
-| bounce | 219 | 0.000 s | 6.633 s | 6.633 s |
-| cannons | 526,477 | 2.550 s | 11.000 s | 11.000 s |
+| rope | 93,865 | 0.128 s | 7.358 s | 8.617 s |
+| bounce | 219 | 0.001 s | 6.633 s | 6.633 s |
+| cannons | 526,477 | 1.936 s | 11.000 s | 11.000 s |
 
-(Release build, one core of an M4 Pro; the times include building the route.) Where
-the autopilot's run is the fastest the decisions allow, A* finds that exact run. Where
-it is not, A* is faster: by 0.80 s on warped, 1.28 s on rope and 3.14 s on bars, where
-it lets go of the monkey bars early and flies, instead of swinging bar to bar. The
-autopilot, which looks one decision ahead, never considered that.
+(Release build, one core of an M4 Pro; the times include building the route. These are
+today's measurements, with the shorter arms of Chapter 20 on warped, bars and rope.
+The cannons course has no holds and its search is unchanged; it takes about 1.7 to
+1.9 s now, against 2.55 s measured under other conditions when the chapter was first
+written.) Where the autopilot's run is the fastest the decisions allow, A* finds that
+exact run. Where it is not, A* is faster: by 0.66 s on warped, 1.26 s on rope and
+3.53 s on bars, where it jumps from the end of the runway straight to the third monkey
+bar, lets go at once and flies to the far platform, instead of swinging bar to bar.
+The autopilot, which looks one decision ahead, never considered that.
 
-![The bars course, replaying the autopilot's golden run at 3.76 s while it still swings on the monkey bars; the see-through ideal ghost, the solver's route, has already let go and is flying toward the far platform. The drum lane at the bottom shows the release the autopilot never played, in red.](../images/screens/ch14_ideal_ghost.png)
+![The bars course, replaying the autopilot's golden run at 3.76 s while it still swings on the monkey bars; the see-through ideal ghost, the solver's route, has already let go and is flying toward the far platform. The drum lane at the bottom shows the release the autopilot never played, in red. The screenshot predates the shorter arms of Chapter 20: the bars hung 0.3 m higher, and the HUD's hardest press, 41 ms then, is one tick now.](../images/screens/ch14_ideal_ghost.png)
 
 ## Three strategies
 
@@ -963,7 +1010,8 @@ pub enum Strategy {
     AStar,
     /// A* with the bound multiplied by `tenths / 10` (15: 1.5): it trusts progress
     /// more than time, so it expands far fewer nodes, and its route is at most that
-    /// many times slower than A*'s (in practice, within a tick on the eight courses).
+    /// many times slower than A*'s (in practice, within a tick on seven courses, and 7
+    /// ticks slower on bars).
     Weighted { tenths: u16 },
 }
 
@@ -1044,23 +1092,29 @@ fast route by accident:
 
 | Course | Expanded | Route | A* route |
 |---|---|---|---|
-| gaps | 112 | 17.717 s | 9.925 s |
-| training | 85 | 15.417 s | 11.717 s |
-| warped | 84 | 13.575 s | 11.925 s |
-| bars | 91 | 15.150 s | 9.708 s |
+| gaps | 106 | 16.850 s | 9.925 s |
+| training | 84 | 15.200 s | 11.717 s |
+| warped | 82 | 13.275 s | 11.767 s |
+| bars | 344 | 14.450 s | 9.892 s |
 | cannons | 240 | 13.383 s | 11.000 s |
 
-Greedy picks the child that is farthest along, and a node that is a few centimeters
-farther but has lost its speed (a slide just before a gap, for example) is still "best".
-On gaps its route is 7.8 s slower than A*'s.
+Greedy expands the node that is farthest along, whatever it cost to get there. On gaps,
+a runner who has fallen into a gap and is pressed against its far side is farther along
+than one still on the edge, about to jump. So greedy's route never jumps: it falls into
+each gap, grabs the far edge and climbs out from a standstill, 6.9 s slower than A*'s
+route.
 
-**Weighted A*** with $w = 1.5$, now that the decision model is right, is within one
-tick of A* on seven courses and 3% slower on bars, with tens to hundreds of times fewer
-expansions (cannons: 489 instead of 526,477). The windows of Chapter 15 use it for
+**Weighted A*** with $w = 1.5$, now that the decision model is right, is within one tick
+of A* on seven courses and 7 ticks slower on bars. Where A* works hardest it expands a
+hundred to a thousand times fewer nodes (bars: 1,180 instead of 151,625; cannons: 489
+instead of 526,477). On the rope course it saves about half (48,509): 1.5 times the
+rope's loose bound still assumes the runner could move at 7.45 m/s, faster than it can,
+so the weighted search still explores like A*. The windows of Chapter 15 use it for
 their many small searches, as `Strategy::QUICK`.
 
 **A*** is the reference: the fastest route the decisions allow, proved by an admissible
-heuristic. The game uses it for the ideal ghost.
+heuristic. The game uses it for the
+ideal ghost.
 
 A test makes the order of the three a rule on the small courses:
 
@@ -1080,15 +1134,15 @@ fn astar_is_never_slower_than_weighted_or_greedy() {
 }
 ```
 
-The Search Lab of Chapter 19 will put greedy and A* side by side on a course built to
-trap greedy.
+The Search Lab of Chapter 19 puts greedy, weighted A* and A* side by side on the gaps
+course and draws the states each one explored.
 
 ## Answers and non-answers
 
 The search ends one of three ways: a route, `NoRoute` when the open list is empty, or
 `OutOfNodes` at the node limit. A failed search still knows something useful: the
 farthest any state got, which is where the course stops a runner. `cc-cli solve` prints
-it, the game's HUD will print it, and the World Editor of Chapter 16 will use it as its
+it, the game's HUD prints it (below), and the World Editor of Chapter 16 uses it as its
 verdict. A test raises the training course's 0.7 m wall:
 
 ```rust
@@ -1114,6 +1168,8 @@ fn a_course_with_no_route_says_where_it_stops() {
 Its first version raised the wall to 3 m and expected no route. The solver found one:
 a jump, then a grab of the wall's top edge within arm's reach, and a pull-up (the ledge
 rule of Chapter 10). The test was wrong, not the solver, and the wall is now 8 m.
+(Since Chapter 20 shortened the arms, the hands reach about 3.0 m at the top of a jump,
+and a 3 m wall stops the solver again; the test keeps its 8 m.)
 
 A route comes back as a plan and a tape. The search keeps a parent pointer and the
 press per node, and rebuilds the plan by walking back from the finished node:
@@ -1461,8 +1517,8 @@ fn advance_job(
 ```
 
 The HUD shows the verdict in one line: "solver: searching (12345 nodes)", then
-"solver: fastest 11.72 s, hardest press 291 ms", or "solver: no route; stuck at
-x = 29.8 m".
+"solver: fastest 11.72 s; measuring the windows", then "solver: fastest 11.72 s,
+hardest press 291 ms"; or "solver: no route; stuck at x = 29.8 m".
 
 The sliced mode is the browser's, so it is the one a headless test drives:
 
@@ -1506,8 +1562,8 @@ fn a_sliced_solver_reaches_the_verdict_without_blocking_a_frame() {
 ```
 
 It runs the training course in a Bevy app with `MinimalPlugins`, 2,000 nodes per
-frame, and requires the verdict to match the command line's route, with its windows,
-and the ghost to be the ideal one.
+frame, and requires the verdict's route to be the one `solve` finds in one go (the
+command line's), with one window per press, and the ghost to be the ideal one.
 
 The browser build was checked the same way as in Chapter 13, in headless Chrome: by
 the time of the screenshot below, 25 seconds after the page started loading (the
@@ -1543,10 +1599,10 @@ fn ideal_ghost(
 }
 ```
 
-Chapter 13's rule for the ghost changed by one line: an ideal ghost stands in only
-until you finish a run of your own, whatever its time. Racing a route that lets go of
-the monkey bars after one bar is a good way to learn it exists; being unable ever to
-replace it would not be.
+Chapter 13's rule for the ghost gained one arm, `GhostOrigin::Ideal => true`: an ideal
+ghost stands in only until you finish a run of your own, whatever its time. Racing a
+route that lets go of the monkey bars after one bar is a good way to learn it exists;
+being unable ever to replace it would not be.
 
 ## How it was built
 
@@ -1565,7 +1621,10 @@ fast and close approximation.
 The heuristic's test was written before any claim about optimality, and it failed
 twice in useful ways: the feet's meter-long jump at a grab, then the center of mass's
 millimeter. The margin on the speed was the obvious fix and the wrong one; the
-expansion counts said so within a minute.
+expansion counts said so within a minute. A third failure came much later, in the
+revision that shortened the arms: a second test, running plain A* instead of the
+weighted search, found grabs that pushed the body 25 cm farther than a tick's speed on
+the bars course, and the budget grew from 1 cm to 30 cm per hold.
 
 The game came last: the job, the two drivers, and the test of the sliced one. The
 browser build needed no change: the solver is plain Rust on `cc-sim`, and the sliced
@@ -1580,7 +1639,7 @@ mode is the browser's default.
 - **Measuring progress with a quantity that jumps.** The feet jump at a grab; the
   center of mass doesn't. A heuristic needs a continuous measure.
 - **Turning a distance error into a speed margin.** A margin on the speed is paid on
-  every tick; a millimeter at a grab is paid once.
+  every tick; the push of a grab is paid once per hold.
 - **Trusting a heuristic without a test.** Count the fastest step the search takes and
   compare it with the bound.
 - **Ties broken by accident.** Equal-cost routes differ in presses and in order; break
@@ -1596,14 +1655,15 @@ mode is the browser's default.
 - States are deduplicated by a quantized key (2 cm, 5 cm/s; the tick only with
   cannons); ties are broken by fewer presses, then by depth, then by age.
 - A*'s heuristic is the distance left, measured at the center of mass, divided by the
-  fastest speed `Params` allow (`run_speed` on every course), less 1 cm per hold for
-  the grab's placement. A test checks the premise on every step of every search.
+  fastest speed `Params` allow (`run_speed` on seven courses), less 30 cm per hold
+  for the push of a grab. Tests check the premise on every step of a weighted search
+  of each course and of plain A* on the courses with grabs.
 - The first search drowned in slack: slides on open ground. Offering a slide only near
   something to slide under made plain A* solve all eight courses in under three
-  seconds; its routes match the autopilot on five and beat it by 0.80 to 3.14 s on
+  seconds; its routes match the autopilot on five and beat it by 0.66 to 3.53 s on
   three.
-- Greedy finds routes in a hundred expansions and up to 7.8 s slower; weighted A*
-  ($w = 1.5$) is within 3% of A* with far fewer expansions.
+- Greedy finds routes in a few hundred expansions at most, up to 6.9 s slower; weighted
+  A* ($w = 1.5$) is within 3% of A*, with far fewer expansions where A* works hardest.
 - The search is resumable; the game solves the active course on a thread natively and
   2,000 nodes per frame in a browser, shows the verdict, and races the route as the
   ideal ghost until you have a run of your own.

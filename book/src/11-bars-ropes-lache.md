@@ -25,7 +25,7 @@ had to learn to hang, which taught it something about decisions that come in pai
 - how pumping and air drag set the size of a swing, and how an energy balance chose
   the numbers;
 - why the free hand of a monkey-bar swinger reaches the next bar only from a swing,
-  and the formula $d \le 2r\sin\theta$ that says when;
+  and the formula $d \le 2r\sin\theta$ that says when, with $r$ the arm's reach;
 - how a grab and a release place the body so that its center of mass moves
   continuously, and what went wrong with the first two versions;
 - how the autopilot was extended to hang and let go, one decision at a time.
@@ -40,7 +40,7 @@ rope's length. The referee treats a rope nobody holds as hanging straight down; 
 doesn't simulate a free rope swinging on its own, which would mean state that no
 decision depends on.
 
-Reach is measured from the shoulder, as for ledges:
+Reach is measured from the shoulder, as for ledges (`crates/cc-sim/src/sim.rs`):
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:hold_reach}}
@@ -54,8 +54,8 @@ Among the rest, the nearest wins; `min_by` keeps the first of equals, so ties ar
 by the order of the pieces, which is deterministic.
 
 The function returns a `u16`, the index stored in `Mode::Hanging`. The iterator zips the
-holds with `0u16..`, so an index that doesn't fit can't be produced at all; validation
-also rejects a course with more than 65,535 holds, so that case is never reached.
+holds with `0u16..`, so the index is a `u16` from the start, with no cast; validation
+rejects a course with more than 65,535 holds, so the range never runs out.
 
 ## A body that hangs is a pendulum
 
@@ -63,10 +63,10 @@ also rejects a course with more than 65,535 holds, so that case is never reached
 
 The `Hanging` mode stores five things (Chapter 10): the hold, the hand, the grip (how
 far down a rope the hands are; zero on a bar), the angle of the body from straight down
-and its angular speed. Everything else is derived: the hands are at the grip along the
-line at that angle, the shoulder `arm_reach` farther, the feet `overhead_reach` (2.4 m)
-farther, and the center of mass `swing_length` (1.5 m) below the hands. One helper
-computes all of them:
+and its angular speed. Everything else is derived, as distances along the line at that
+angle: the hands are at the grip, the shoulder `arm_reach` (0.7 m) beyond the hands,
+the center of mass `swing_length` (1.2 m) beyond them, and the feet `overhead_reach`
+(2.1 m) beyond them. One helper computes all of them:
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:along}}
@@ -75,8 +75,8 @@ computes all of them:
 The body's box is still upright at the feet, because the referee only has boxes: a
 swinging body is checked for collision as a standing body at the feet's position. That
 approximation costs little. The feet are what touch things (a pendulum hangs its feet
-lowest), and the game draws the figure along the line, not as a box (Chapter 8's
-placeholder figure gains arms for this; see the end of the chapter).
+lowest), and the game draws the figure along the line, not as a box (see the end of the
+chapter).
 
 ### One tick on a hold
 
@@ -116,8 +116,9 @@ debug view's arrow shows it.
 
 `sinf` and `cosf` come from `libm`, a pure-Rust port of the musl C library's math
 functions. The difference matters: `f32::sin` calls the platform's math library, and
-those differ in the last bit between macOS, Linux, Windows and WebAssembly (*Bevy Beyond
-Games*, Volume 2, Chapter 11 measured it). A pendulum feeds its angle back into itself
+IEEE 754 doesn't require those to agree to the last bit (*Bevy Beyond Games*, Volume 2,
+Chapter 11, found `libm` and Apple's math library disagreeing in the last bits of some
+results). A pendulum feeds its angle back into itself
 every tick, so a one-bit difference in tick 10 is a different swing by tick 1,000 and
 a different golden hash. `libm` computes the same bits everywhere because it is the same
 code everywhere, compiled from Rust with only the IEEE operations that are exact.
@@ -168,12 +169,14 @@ With a pump of 2.0 and a drag of 0.2 that is 0.87 rad, 50°, which `cc-cli param
 prints. The probe measured 1.0 rad: the pump works on forward half-swings only, and its
 push is not the gentle sinusoid the formula assumes. Close enough to design with, and
 the third row of the table is what shipped: 0.4 rad after two seconds, a full swing in
-about eight.
+about eight. The same probe on today's shorter swing (`swing_length` 1.2 m instead of
+1.5 m) still measures 0.40 rad after two seconds and 1.03 rad after fourteen: as the
+formula says, the amplitude doesn't depend on the length.
 
 The rope column also shows something the formula predicts. The amplitude doesn't
-depend on $L$, but the speed does: at the same angle, a rope 6 m long moves its rider
-about twice as fast as a bar 1.5 m long, so the same pumping throws you more than twice
-as far. That is how ropes are on real courses.
+depend on $L$, but the speed does: at the same angle, a rope held 4 m down, a pendulum
+over 5 m long, moves its rider about twice as fast as a bar, so the same pumping throws
+you more than twice as far. That is how ropes are on real courses.
 
 ## Monkey bars: reach from a swing
 
@@ -190,22 +193,27 @@ $(d, 0)$ is in reach when
 $$(r\sin\theta - d)^2 + r^2\cos^2\theta \le r^2
 \quad\Longleftrightarrow\quad d \le 2r\sin\theta.$$
 
-Bars 0.8 m apart need $\sin\theta \ge 0.4$, a swing of 24°. Nobody wrote this rule into
-the code. It follows from the two rules that are there, "reach is `arm_reach` from the
-shoulder" and "a hanging body is a straight line from the hand", and the Swing × Bars
-test checks it on every tick:
+With $r = 0.7$ m, $2r = 1.4$ m: bars 0.6 m apart need $\sin\theta \ge 0.43$, a swing of
+25°, and the bars course's 0.75 m need 32°. Nobody wrote this rule into the code. It
+follows from the two rules that are there, "reach is `arm_reach` from the shoulder" and
+"a hanging body is a straight line from the hand", and the Swing × Bars test in
+`crates/cc-sim/tests/cells.rs` checks it on every tick. It comes after `jump_to_a_bar`
+(Jump × Bars): a bar at 2.7 m is out of reach standing, where the hands reach 2.1 m,
+and in reach at the top of a jump; one at 3.2 m is out of reach either way.
 
 ```rust
 {{#include ../../crates/cc-sim/tests/cells.rs:bar_cells}}
 ```
 
-`monkey_bars` hangs from the first of five bars 0.8 m apart, asserts that the next is
+`monkey_bars` hangs from the first of five bars 0.6 m apart, asserts that the next is
 out of reach, and then pumps with D while holding on. On every tick it compares the
 referee's answer (`hold_in_reach` returns the next bar) with the formula
 ($2r\sin\theta - d > 0$), skipping the ticks within a millimeter of the boundary, where
 the formula's real numbers and the referee's `f32`s may round differently. On the
-current numbers it checks 573 ticks and never disagrees. The probe that preceded it
-found the first reach at θ = 0.414 rad, exactly where the formula puts it.
+current numbers it checks 536 ticks and never disagrees. The probe that preceded it,
+with the arm of the time (1 m) and bars 0.8 m apart, found the first reach at
+θ = 0.414 rad, on the first tick past where the formula puts it
+($\arcsin 0.4 = 0.412$).
 
 The switch itself is in the second half of `hang`:
 
@@ -236,8 +244,8 @@ change in where the hands are, and it worked for every test except one. The lach
 shoulder height. The free hand caught it, the arm from the shoulder to the bar was
 almost horizontal, and so was the body: the trace showed an angle of −1.51 rad and the
 feet moved 2.2 m in one tick, from x = 2.99 to x = 0.80. The direction from shoulder to
-hold is ill-conditioned when the two are close, and a 2.4 m body continued along a badly
-defined direction goes anywhere.
+hold is ill-conditioned when the two are close, and a body 2.4 m long from hands to feet
+(as it was then) continued along a badly defined direction goes anywhere.
 
 The second version measured the angle from the hold to the **feet** instead, which are
 always at least 1.4 m away. That fixed the horizontal body, and it exposed the next
@@ -260,21 +268,25 @@ flight follows its center of mass. So the release stands the body up around it:
 {{#include ../../crates/cc-sim/src/sim.rs:let_go}}
 ```
 
-The center of mass of an upright body is `overhead_reach − swing_length` = 0.9 m above
-the feet, which follows from the two numbers already in `Params`, so no new parameter
-was needed. The same idea gave the third and final version of the grab: keep the center
-of mass on the line from the hold through where it is now, at `swing_length` from the
-hands:
+The center of mass of an upright body is `overhead_reach − swing_length` above the feet
+(`com_height`), which follows from two numbers already in `Params`, so no new parameter
+was needed. It is 2.1 − 1.2 = 0.9 m, at the hips, close to the 0.95 m of a real 1.7 m
+body. In Step 3 it was 2.4 − 1.5, the same 0.9 m; when the arm was shortened after
+Step 10, `swing_length` was shortened with it so that the center of mass stayed there,
+and `body_numbers_are_plausible` (Chapter 2) now checks it. The same idea gave the third
+and final version of the grab: keep the center of mass on the line from the hold through
+where it is now, at `swing_length` from the hands:
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:attach}}
 ```
 
-If the hands meet the hold at full reach, nothing moves at all. If the hold is closer
-(the arm would be bent), the body drops along the line until the arm is straight, which
-is what a real catch looks like. A center of mass 0.5 m below the shoulder is never
-closer to a hold above the shoulder than about 0.5 m, so the direction is always well
-defined.
+`hang_pose` computes the pose and `attach` applies it. If the hands meet the hold at
+full reach, nothing moves at all. If the hold is closer (the arm would be bent), the
+body drops along the line until the arm is straight, which is what a real catch looks
+like. An upright body's center of mass is 0.5 m below its shoulder, so a hold above
+the shoulder is never closer to it than 0.5 m, and the direction `atan2f` measures is
+well defined.
 
 ### Keeping only the swing
 
@@ -304,27 +316,31 @@ the velocity along the swing from the tick before the grab within 15 cm/s (that 
 air control and gravity change it a little before the grab sees it).
 
 `swing_on_a_rope` builds a swing, stops pumping, and times one period between two
-upward crossings of the vertical: 4.975 s. A pendulum's period grows with its
-amplitude, $T \approx T_0(1 + \theta_0^2/16)$; with $L = 5.97$ m the small-angle period
-$T_0 = 2\pi\sqrt{L/g}$ is 4.900 s, and at the measured amplitude of 0.60 rad the
-correction gives 5.010 s. The simulator is 0.7% under it, because drag shrinks the swing
-during the period and a smaller swing is faster. The test allows 2%.
+forward crossings of the vertical: 4.842 s. A pendulum's period grows with its
+amplitude, $T \approx T_0(1 + \theta_0^2/16)$; with $L = 5.66$ m (a grip of 4.46 m plus
+`swing_length`) the small-angle period $T_0 = 2\pi\sqrt{L/g}$ is 4.771 s, and at the
+measured amplitude of 0.60 rad the correction gives 4.878 s. The simulator is 0.7% under
+it, because drag shrinks the swing during the period and a smaller swing is faster. The
+test allows 2%.
 
 `release_a_rope` lets go on each of 600 ticks and checks two things: that the velocity
 at the release is exactly the swing's (it compares against the same tick stepped while
-holding on, bit for bit), and that letting go on the way up flies that way, at least
-2 m forward or 1 m back. The farthest flights measured are 2.93 m forward and 1.68 m
-back; back is shorter because D is still held at the release, so the last tick of
-pumping pushes forward.
+holding on, bit for bit), and that letting go on the way up flies that way: the
+farthest release on the way up in front flies at least 2 m forward, and the farthest
+behind at least 1 m back. The farthest flights measured are 3.06 m forward and 1.93 m
+back. Back is shorter because D pushes only while the body swings forward, so a swing
+pumped with D goes higher in front than behind.
 
 ## The lache
 
-`lache` is the test that found both placement bugs. Two bars 2.2 m apart are out of a
-hand's reach of each other, since $2r\sin\theta \le 2$ m even at the 80° stop. The test
-pumps on the first bar, then tries letting go on each of 360 ticks, flies with D held,
-and presses Q as soon as the second bar is in reach. It asserts that at least one
-release catches the second bar, and that none that flies backward does. With the final
-rules, 55 of the 360 releases catch it and 184 fly backward.
+`lache` is the test that found both placement bugs. Two bars 1.9 m apart are far out of
+a hand's reach of each other, since $2r\sin\theta \le 1.38$ m even at the 80° stop. The
+test pumps on the first bar, then tries letting go on each of 360 ticks, flies with D
+held, and presses Q as soon as the second bar is in reach. It asserts that at least one
+release catches the second bar, and that none that flies backward does. With the
+current rules and numbers, 49 of the 360 releases catch it and 134 fly backward. (In
+Step 3 the bars were 2.2 m apart; the shorter swing of the revision after Step 10
+carries no release that far, and 2.1 m is already too far.)
 
 Its first runs failed on the backward condition, which is how the two placement bugs
 showed up. The first failure was a release at the forward turnaround. Its velocity was
@@ -332,8 +348,8 @@ showed up. The first failure was a release at the forward turnaround. Its veloci
 (the shoulder version of the grab). The second was the same release caught by the feet
 version, and it showed that the release itself had moved the shoulder 1.2 m. With both
 fixed, a release at the turnaround can still drop onto the second bar, which is
-legitimate, so the test accepts a catch from any release faster than −0.1 m/s backward,
-the speed at a turnaround.
+legitimate, so the test accepts a catch from any release that moves backward at less
+than 0.1 m/s, the speed at a turnaround.
 
 ## Teaching the autopilot to hang
 
@@ -348,7 +364,8 @@ let go.
 {{#include ../../crates/cc-solve/src/policy.rs:base_input}}
 ```
 
-The base input is what the policy does when nothing needs deciding, and it now includes
+The base input (in `crates/cc-solve/src/policy.rs`) is what the policy does when
+nothing needs deciding, and it now includes
 the habits of a hanging body. Hold on with the hand that holds. Take a bar or rope ahead
 the moment it is in reach. On monkey bars, take the next bar with the free hand when it
 can. At the top of a wall run, catch the lip. And don't brace above a trampoline
@@ -373,7 +390,9 @@ autopilot hung from the first bar until the 10-minute limit.
 
 The fix was to change what counts as success: catching a hold ahead of the one you
 started on is progress enough, and letting go of it is the next decision, judged from
-there. One line of `rollout`:
+there. In `rollout` (`crates/cc-cli/src/autopilot.rs`) it is the `GRABBED` check, which
+ends the rollout as a success when the hold caught is at least `MIN_GAIN_M` (0.5 m)
+ahead of where the rollout started:
 
 ```rust
 {{#include ../../crates/cc-cli/src/autopilot.rs:rollout}}
@@ -397,7 +416,8 @@ its trace:
    bar, and caught the second directly: a running jump covers about 6 m. The bars were
    raised and moved so that only the first is in reach of a jump.
 4. **Out of reach entirely.** The ground before the lache is at −0.5 m, so bars at
-   3.1 m were 3.6 m above it; no jump gets there. They went to 2.6 m.
+   3.1 m were 3.6 m above it; no jump gets there, even with the 1 m arm of the time.
+   They went to 2.6 m.
 5. **The jump to the landing.** Catching the first bar at 7 m/s built a swing so big
    that letting go of it reached the landing directly. The landing was moved out, and
    then the runner was stuck on the second bar, because a pumped swing can't throw you
@@ -405,37 +425,49 @@ its trace:
    reaching it: the cap on the grab's swing came from here.
 6. **Final.** With the cap, the landing 2.6 m past the second bar works.
 
-The final run:
+After Step 10, when the arm's reach went from 1.0 to 0.7 m (Chapter 20), both sets of
+bars came down by the same 0.3 m, so that a hanging body's feet are where they were: the
+monkey bars to 2.6 m and the lache bars to 2.3 m. In the same revision `swing_length`
+went from 1.5 to 1.2 m (see "How it was built"), so every swing is a shorter, faster
+pendulum that carries less. The run below is today's golden run, traced at events only:
+13.425 s, where Step 3's took 12.850 s.
+
+```sh
+cc-cli run bars crates/cc-sim/tests/golden/bars.golden.ron --trace 100000
+```
 
 ```text
   tick    t (s)       x       y      vx      vy  mode                     input          events
    379    3.158  20.687   0.010   7.000   4.118  Airborne                 RIGHT|JUMP|DOWN JUMPED
-   398    3.317  21.825   0.501   4.939   0.154  Hanging { hold: 1, ... } RIGHT|GRAB_R   GRABBED
-   413    3.442  22.277   0.510   3.923  -0.366  Hanging { hold: 2, ... } RIGHT|GRAB_L|GRAB_R GRABBED
-   437    3.642  23.013   0.512   3.139  -0.312  Hanging { hold: 3, ... } RIGHT|GRAB_L|GRAB_R GRABBED
-   466    3.883  23.734   0.515   2.559  -0.285  Hanging { hold: 4, ... } RIGHT|GRAB_L|GRAB_R GRABBED
-   501    4.175  24.474   0.516   2.144  -0.249  Hanging { hold: 5, ... } RIGHT|GRAB_L|GRAB_R GRABBED
-   588    4.900  25.799   0.927   0.439   0.429  Airborne                 RIGHT          RELEASED
-   658    5.483  26.745  -0.500   2.772   0.000  Running                  RIGHT|DOWN     LANDED
-   878    7.317  38.702  -0.490   7.000   4.118  Airborne                 RIGHT|JUMP|DOWN JUMPED
-   913    7.608  40.573   0.238   4.817  -0.871  Hanging { hold: 6, ... } RIGHT|GRAB_R   GRABBED
-   986    8.217  42.441   1.282   0.437   1.507  Airborne                 RIGHT          RELEASED
-  1029    8.575  41.675   0.932   1.907  -1.972  Hanging { hold: 7, ... } RIGHT|DOWN|GRAB_R GRABBED
-  1139    9.492  44.772   1.094   0.457   1.035  Airborne                 RIGHT          RELEASED
-  1221   10.175  46.030  -0.500   3.190   0.000  Running                  RIGHT|DOWN     LANDED
-  1542   12.850  64.045  -0.500   7.000   0.000  Finished                 RIGHT          FINISHED
+   398    3.317  21.832   0.502   4.415   0.173  Hanging { hold: 1, ... } RIGHT|GRAB_R   GRABBED
+   418    3.483  22.374   0.504   2.934  -0.177  Hanging { hold: 2, ... } RIGHT|GRAB_L|GRAB_R GRABBED
+   451    3.758  23.065   0.508   1.898  -0.168  Hanging { hold: 3, ... } RIGHT|GRAB_L|GRAB_R GRABBED
+   502    4.183  23.815   0.508   1.139  -0.100  Hanging { hold: 4, ... } RIGHT|GRAB_L|GRAB_R GRABBED
+   579    4.825  24.541   0.510   0.507  -0.051  Hanging { hold: 5, ... } RIGHT|GRAB_L|GRAB_R GRABBED
+   671    5.592  25.307   0.637   0.478   0.250  Airborne                 RIGHT          RELEASED
+   732    6.100  26.075  -0.500   2.511   0.000  Running                  RIGHT|DOWN     LANDED
+   965    8.042  38.678  -0.490   7.000   4.118  Airborne                 RIGHT|JUMP|DOWN JUMPED
+  1001    8.342  40.587   0.241   4.283  -0.858  Hanging { hold: 6, ... } RIGHT|GRAB_R   GRABBED
+  1065    8.875  42.145   1.042   0.456   1.459  Airborne                 RIGHT          RELEASED
+  1118    9.317  41.951   0.780   2.600  -2.478  Hanging { hold: 7, ... } RIGHT|DOWN|GRAB_R GRABBED
+  1203   10.025  44.539   1.023   0.458   1.386  Airborne                 RIGHT          RELEASED
+  1289   10.742  45.907  -0.500   3.325   0.000  Running                  RIGHT|DOWN     LANDED
+  1611   13.425  64.030  -0.500   7.000   0.000  Finished                 RIGHT          FINISHED
 ```
 
-(The `Hanging` fields are shortened here; the real trace prints them all.) The runner
-catches the second monkey bar, hold 1, at 7 m/s. The capped swing then carries it across
-the remaining four bars in 0.86 s, the hands alternating as the keys show, and it lets
-go of the last bar 0.7 s later. On the lache it catches bar 6 at tick 913, lets go 73
-ticks later at the top of the swing, catches bar 7 at tick 1029, 0.36 s into the flight,
-and lets go again to land.
+(The `Hanging` fields are shortened here; the real trace prints them all, and its last
+line is the `RunSummary`.) The runner jumps at 7 m/s, past the first monkey bar, and
+catches the second, hold 1. The capped swing then carries it across the remaining four
+bars in 1.5 s, the hands alternating as the keys show, and it lets go of the last bar
+0.77 s later. On the lache it catches bar 6 at tick 1001 and lets go 64 ticks later,
+near the top of the swing, at 1.27 rad and 1.5 m/s. It catches bar 7 at tick 1118,
+0.44 s into the flight, still behind it (at −0.76 rad, swinging forward), and lets go
+of it at about the same angle as the first, to land.
 
-![Crossing the monkey bars, 0.3 s after catching the second bar: hanging by the left hand (Q) from the third, swinging forward. The green prediction is the swing if the runner holds on; the yellow one is "let go now", landing on the far side of the pit. The bars run across the lane, seen almost end-on.](../images/screens/ch11_monkey_bars.png)
+![A screenshot from Step 3, when the bars hung 0.3 m higher and the arms were 1 m long: crossing the monkey bars, 0.3 s after catching the second bar, hanging by the left hand (Q) from the third and swinging forward. The green prediction is the swing if the runner holds on; the yellow one is "let go now", landing on the far side of the pit. The bars run across the lane, seen almost end-on.](../images/screens/ch11_monkey_bars.png)
 
-The rope course is simpler, because a rope has one decision: when to let go.
+The rope course, `assets/courses/rope.course.ron`, is simpler, because a rope has one
+decision: when to let go. Its rope too hangs 0.3 m lower than in Step 3.
 
 ```ron
 {{#include ../../assets/courses/rope.course.ron}}
@@ -444,34 +476,39 @@ The rope course is simpler, because a rope has one decision: when to let go.
 ```text
   tick    t (s)       x       y      vx      vy  mode                     input          events
    379    3.158  20.687   0.010   7.000   4.118  Airborne                 RIGHT|JUMP|DOWN JUMPED
-   412    3.433  22.553   0.762   6.875  -0.456  Hanging { hold: 0, ... } RIGHT|GRAB_R   GRABBED
-   578    4.817  28.100   3.728   0.469   0.833  Airborne                 RIGHT          RELEASED
-   693    5.775  30.402   0.000   4.302   0.000  Running                  RIGHT|DOWN     LANDED|BRACED
-  1036    8.633  50.058   0.000   7.000   0.000  Finished                 RIGHT          FINISHED
+   413    3.442  22.617   0.773   6.896  -0.411  Hanging { hold: 0, ... } RIGHT|GRAB_R   GRABBED
+   573    4.775  27.885   3.691   0.460   0.862  Airborne                 RIGHT          RELEASED
+   688    5.733  30.179   0.000   4.294   0.000  Running                  RIGHT|DOWN     LANDED|BRACED
+  1034    8.617  50.008   0.000   7.000   0.000  Finished                 RIGHT          FINISHED
 ```
 
-The runner catches the rope 4.35 m below its anchor, near the bottom, swings out over
-the pit on the run's momentum alone, and lets go 1.4 s later, 3.7 m up, to land braced
-on the far side, which starts 9.5 m from the edge it jumped from.
+The runner catches the rope 4.34 m below its anchor, near the bottom, and swings out
+over the pit on the run's momentum, helped by the D its base input holds throughout. It
+lets go 1.3 s later, still on the first forward swing, 3.69 m up, to land braced on the
+far side, which starts 9.5 m from the edge it jumped from.
 
-![Swinging on the rope over the pit, hanging by E. The figure lies along the rope at the simulator's angle; the yellow "let go now" prediction lands on the far platform.](../images/screens/ch11_rope.png)
+![A screenshot from Step 3, when the rope hung 0.3 m higher: swinging over the pit, hanging by E. The figure lies along the rope at the simulator's angle; the yellow "let go now" prediction lands on the far platform.](../images/screens/ch11_rope.png)
 
 ## The view follows the angle
 
-The game draws a hanging figure on the line from its feet to its hands, at exactly the
-simulator's angle, interpolated between the last two ticks like the position. A raised
-pair of arms, hidden the rest of the time, puts the hands on the hold. A rope's pivot
-turns to the same angle while someone holds it; when nobody does, the view lets it fall
-back to vertical smoothly, for looks only, since the referee considers a free rope
-straight:
+In Step 3 the game drew a hanging figure on the line from its feet to its hands, at
+exactly the simulator's angle, interpolated between the last two ticks like the
+position, with a raised pair of arms, hidden the rest of the time, to put the hands on
+the hold. Since Step 8 the rigged runner does the same with a skeleton: its body turns
+to the swing's angle, and two-bone IK bends the arms onto the hold (Chapter 20). A
+rope's pivot turns to the same angle while someone holds it; when nobody does, the view
+lets it fall back to vertical smoothly, for looks only, since the referee considers a
+free rope straight (`crates/cc-game/src/view.rs`):
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:swing_ropes}}
 ```
 
-The debug view draws the arm's reach as a circle around the shoulder, green with a line
-to the hold or ledge when something is in reach, and while hanging its second
-prediction is "let go now" instead of "jump now":
+`swing_ropes` looks for a holder among the runner and the ghost, and interpolates the
+angle by the fixed clock's overstep when the rope was held on both of the last two
+ticks. The debug view (`crates/cc-game/src/debug.rs`) draws the arm's reach as a circle
+around the shoulder, green with a line to the hold or ledge when something is in reach,
+and while hanging its second prediction is "let go now" instead of "jump now":
 
 ```rust
 {{#include ../../crates/cc-game/src/debug.rs:draw_reach}}
@@ -504,6 +541,18 @@ The autopilot changes and the sample courses came last, and the courses are wher
 cap on the grab's swing came from: no test had made the swing from a running catch big
 enough to matter.
 
+The revision after Step 10 that shortened the arm (Chapter 20) changed this chapter's
+numbers but none of its rules. With `arm_reach` at 0.7 m, $2r$ is 1.4 m instead of 2 m,
+so the monkey-bar test's bars went from 0.8 m to 0.6 m apart, and the test fixtures, the
+bars course and the rope came down by 0.3 m. Shortening only the arm would have dropped
+the upright center of mass, `overhead_reach − swing_length`, from 0.9 m to 0.6 m, near
+the knees, so `swing_length` went from 1.5 to 1.2 m in the same revision and the center
+of mass stayed at the hips. The bar became a shorter pendulum: its small-swing period
+went from 2.46 s to 2.20 s, and a swing carries less. No release of the lache test
+reached bars 2.2 m apart any more, so they moved to 1.9 m. In `release_a_rope`, whose
+rope stayed where it was, the body now hangs about 0.3 m higher on it, and the farthest
+flight forward went from 2.93 m to 3.06 m.
+
 ## Common pitfalls
 
 - **Holding both keys on monkey bars.** A held key doesn't grab; the free hand needs a
@@ -511,12 +560,13 @@ enough to matter.
 - **Pumping against the swing.** A push against the motion does nothing (it doesn't
   slow you either). Push the way you are going, or alternate A and D in time.
 - **Expecting to reach the next bar from a hang.** Reach needs a swing:
-  $d \le 2r\sin\theta$. Bars 1 m apart need 30°.
+  $d \le 2r\sin\theta$. Bars 0.75 m apart, as on the bars course, need 32°; bars more
+  than 1.38 m apart can't be reached at all.
 - **Letting go at the bottom of the swing.** The speed is highest there, but it is
   horizontal; you fly lowest and land soonest. Let go on the way up.
 - **Designing a pit wider than a swing can cross.** The farthest a pumped bar swing
-  throws you is under 3 m past the bar; `cc-cli autopilot` will tell you if a course is
-  impossible for it, though not why.
+  throws you is about 2.5 m past the bar; `cc-cli autopilot` will tell you if a course
+  is impossible for it, though not why.
 
 ## Summary
 
@@ -551,4 +601,4 @@ enough to matter.
 4. Write the pendulum test for a bar instead of a rope, and explain why a bar's period
    doesn't depend on where you hold it.
    *Hint:* on a bar the grip is always zero, so $L$ is `swing_length` and
-   $T_0 = 2\pi\sqrt{1.5/9.81} = 2.46$ s, the number `cc-cli params` prints.
+   $T_0 = 2\pi\sqrt{1.2/9.81} = 2.20$ s, the number `cc-cli params` prints.

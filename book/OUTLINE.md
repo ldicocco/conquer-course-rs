@@ -27,7 +27,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 1. One deterministic simulator at 120 Hz is the referee for everything.
 2. No AI at runtime: search, optimization and fixed rules instead.
-3. `cc-sim` depends on nothing but `serde`; Bevy only wraps it.
+3. `cc-sim` depends on nothing but `serde` and `libm`; Bevy only wraps it.
 4. Same inputs, same bits: golden files, stable hashes, a determinism lint.
 5. The primitives table (moves × obstacles) is decided before the code.
 
@@ -42,17 +42,17 @@ Status: every chapter is **written** (Steps 0–10).
 
 ### Part I · The Project
 
-1. **A Referee for an Obstacle Course** (written). The original ConquerCourse and
-   what made it work (one simulator as referee). What this project keeps, replaces and
-   drops, and why there is no AI at runtime. The architecture: `cc-sim`, `cc-share`,
-   `cc-solve`, `cc-lab`, `cc-rig`, `cc-slice`, `cc-cli`, `cc-server`, `cc-game`. The plan
-   in eleven steps and
-   how the book follows it. Sources: PLAN.md, workspace `Cargo.toml`.
+1. **A Referee for an Obstacle Course** (written). The original ConquerCourse and what
+   made it work (one simulator as referee). What this project keeps, replaces and drops,
+   and why there is no AI at runtime. The architecture: `cc-sim`, `cc-share`,
+   `cc-solve`, `cc-lab`, `cc-rig`, `cc-slice`, `cc-cli`, `cc-server`, `cc-game`. The
+   plan in eleven steps and how the book follows it. Sources: PLAN.md, workspace
+   `Cargo.toml`.
 2. **Primitives First: Moves × Obstacles** (written). Step 0. Why the original's
    author would start here. Moves and obstacle kinds, the `listed_enum!` macro, the
    table as data, statuses, the test that fails on an empty cell, `cc-cli table`. The
-   body's numbers decided up front (arm reach 1 m, not 2.4 m). Sources:
-   `cc-sim/src/primitives.rs`, `params.rs`.
+   body's numbers decided up front (arm reach 1 m, not 2.4 m; lowered to 0.7 m after
+   Step 10, Chapter 20). Sources: `cc-sim/src/primitives.rs`, `params.rs`.
 
 ### Part II · The Referee
 
@@ -72,7 +72,7 @@ Status: every chapter is **written** (Steps 0–10).
    airtime within explained bounds; gravity scaling). Sources: `hash.rs`, `tape.rs`,
    `tests/golden.rs`, `tests/physics.rs`, `clippy.toml`.
 6. **Headless Tools and a Greedy Autopilot** (written). `cc-cli`: table, run with
-   trace, autopilot, golden, bench (about 60 M steps/s). The autopilot's development
+   trace, autopilot, golden, bench (over 60 M steps/s). The autopilot's development
    as a case study: time look-ahead, last-moment rule, distance look-ahead, the
    4-cm edge bug found by tracing, settle ticks, minimum gain. What it is not (the
    solver). Sources: `cc-cli/src/*.rs`.
@@ -90,8 +90,8 @@ Status: every chapter is **written** (Steps 0–10).
    camera. Sources: `view.rs`.
 9. **Instruments** (written). The debug view: hitbox, velocity, two predicted futures
    computed by cloning the simulator. The HUD and the ASCII-only default font.
-   Unattended runs: `--tape`, `--record`, `--screenshot`, exit. How screenshots caught
-   two bugs. Sources: `debug.rs`, `hud.rs`, `capture.rs`, `main.rs`.
+   Unattended runs: `--tape`, `--record`, `--screenshot`, exit. How screenshot reviews
+   found four problems. Sources: `debug.rs`, `hud.rs`, `capture.rs`, `main.rs`.
 
 ### Part IV · Obstacles (Step 3)
 
@@ -159,16 +159,17 @@ Status: every chapter is **written** (Steps 0–10).
 
 ### Part IX · Characters and Community (Steps 8–10)
 
-20. **Characters Driven by the Simulator** (written). Step 8. Where the character
-    comes from (a program, `cc-rig`); one skeleton built from `Params` and its long
-    arms; poses as data, `libm` quaternions, forward kinematics, fit tests against the
-    referee's boxes; a GLB written by hand and checked like a golden file (and in
-    Blender); `drive`: clips and phases from state with no clock, hands that reach only
-    when the referee would grab; two-bone IK by the law of cosines, never stretching;
-    the game side (embedded asset, paused clips seeked each frame, cross-fades, IK
-    between animation and propagation); the end-to-end test over the golden runs and
-    the rope hand it caught. Sources: `cc-rig`, `cc-game/src/character.rs`,
-    `cc-rig/tests/rig.rs`.
+20. **Characters Driven by the Simulator** (written). Step 8. Where the character comes
+    from (a program, `cc-rig`); one skeleton built from `Params`, and the arms it showed
+    to be too long (reach lowered from 1 m to 0.7 m, the swing shortened with it to keep
+    the center of mass at the hips); poses as data, `libm` quaternions, forward
+    kinematics, fit tests against the referee's boxes; a GLB written by hand and
+    checked like a golden file (and in Blender); `drive`: clips and phases from state
+    with no clock, hands that reach only when the referee would grab; two-bone IK by the
+    law of cosines, never stretching; the game side (embedded asset, paused clips seeked
+    each frame, cross-fades, IK between animation and propagation); the end-to-end test
+    over the golden runs and the rope hand it caught. Sources: `cc-rig`,
+    `cc-game/src/character.rs`, `cc-rig/tests/rig.rs`.
 21. **A Server that Replays Every Run** (written). Step 9. Only shared things go to the
     server; what it stores (no address, no free text); names from two word lists and
     hashed tokens; the messages in `cc-share` (64-bit numbers as hex); the referee on
@@ -190,14 +191,18 @@ Status: every chapter is **written** (Steps 0–10).
 
 ### Appendices (started at Step 0, extended with every step)
 
-- **A. Setting Up and Building**: toolchain, platform needs, building the
-  workspace and the book.
-- **B. Command Reference**: `cc-cli`, `cc-game`, `tools/build_book.py`.
+- **A. Setting Up and Building**: toolchain, platform needs, building and testing the
+  workspace, the browser build, the server, the extras and the book.
+- **B. Command Reference**: `cc-cli`, `cc-game` (with its keys and films),
+  `cc-server`, the browser build, `tools/build_book.py`.
 - **C. The Body's Numbers**: every field of `Params` with its value and the derived
   quantities.
 - **D. The Primitives Table**: the full table, generated from the source.
-- **E. File Formats**: courses, tapes, golden files.
+- **E. File Formats**: courses, tapes, golden files, share links, stored runs and
+  saved courses, the character's glTF file, the server's messages and database, shot
+  lists, the slicer's input and its courses.
 - **F. Glossary**.
 - **G. Development Log**: dated decisions, measurements and bugs.
 - **H. Further Reading**: the article, the chapters of *Bevy Beyond Games* each step
-  relies on, crates.
+  relies on, simulation and determinism, search, the server, maps, light and film,
+  characters and animation, crates.

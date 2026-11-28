@@ -110,14 +110,17 @@ center, so a runner pressed against a 4 m face is not hidden behind it.
 The same block declares the marker components. `PlayerView` marks the runner's root
 entity and `FollowCamera` the camera. Until Step 8, `Pose` marked the child that leaned
 and crouched, and `Arms` (Step 3's) the figure's arms; the rigged character that
-replaced them has markers of its own (Chapter 20). (`RopeView` and `BallView` are
-Step 3's, for ropes and cannonballs. `Who`, `Figure` and `CourseView` are Step 4's:
-there are two figures since then, the runner and the ghost, and the course can be
-replaced from the menu; Chapter 13.) Bevy queries select entities by components, so markers are how systems
-find "the runner" and "the camera". The `CameraTransform` alias is there for clippy; the
-camera section explains it.
+replaced them has markers of its own (Chapter 20). The others came with later steps:
+`RopeView`, `BallView` and its pool size `BALL_POOL` with Step 3, for ropes and
+cannonballs (Chapters 11 and 12); `Who`, `Figure` and `CourseView` with Step 4, since
+there are two figures, the runner and the ghost, and the course can be replaced from
+the menu (Chapter 13); `PieceView` with Step 6, for the editor (Chapter 16); and `Sun`
+with Step 10, for the time of day (Chapter 22). Bevy queries select entities by
+components, so markers are how systems find "the runner" and "the camera". The
+`CameraTransform` alias is there for clippy; the camera section explains it.
 
-The plugin installs a sky color, ambient light and the systems:
+The plugin installs a sky color, ambient light (both of which Step 10's `sky.rs`
+changes with the time of day) and the systems:
 
 ```rust
 pub struct ViewPlugin;
@@ -159,15 +162,20 @@ impl Plugin for ViewPlugin {
 ```
 
 A startup system builds the camera and the light once; until Step 8 a second one built
-the figures, which `CharacterPlugin` spawns now (Chapter 20). The course is
-built in `Update` whenever `ActiveCourse` changes, which includes the first frame (a
-resource that was just added counts as changed) and, since Step 4, every change of
-course in the menu. The update systems that move things run every frame, chained so
-that they run in order: place the figures, then move the camera to where the runner now
-is. (Until Step 8 the chain had a third system between them, which posed the figures.)
-Without the chain, the camera could follow last frame's position, one frame of lag that
-shows up as jitter. The two systems outside the chain,
-`swing_ropes` and `place_balls`, came with Step 3 (Chapters 11 and 12).
+the figures, which `CharacterPlugin` spawns now (Chapter 20). The course is built in
+`Update` whenever `ActiveCourse` changes, which includes the first frame (a resource
+that was just added counts as changed) and, since Step 4, every change of course, in
+the menu or (since Step 6) in the editor. The update systems that move things run every
+frame, chained so that they run in order: place the figures, then move the camera to
+where the runner now is. Without the chain, the camera could follow last frame's
+position, one frame of lag that shows up as jitter. Until Step 8 the chain had a pose
+system between the two; the character's animation now runs after `place_figures`
+(Chapter 20). Since Step 10 the camera is one of two systems, `follow_camera` beside
+the lane or `first_person` at the runner's eyes, chosen by the `CameraMode` resource
+that C toggles (`toggle_camera`, in `PreUpdate`), and `lens` sets the field of view
+when the mode changes (Chapter 22). Neither runs in the editor, which moves the camera
+itself (Chapter 16). The two systems outside the chain, `swing_ropes` and
+`place_balls`, came with Step 3 (Chapters 11 and 12).
 
 The camera and the sun:
 
@@ -196,21 +204,24 @@ fn spawn_scene(mut commands: Commands) {
 
 The camera is placed by `spawn_course`, so that it jumps to a new course's spawn: 11 m
 in front of the lane (positive z), 2.6 m above the spawn and 3 m ahead of it, looking
-slightly down at the lane. The directional light has shadows on,
-coming from the upper left and slightly toward the camera so that shadows fall on the
-ground in front of walls and beams, where the player can see them. A cascade shadow
-configuration with a 60 m maximum distance keeps shadow resolution where the action is.
-*Bevy Beyond Games*, Volume 1, Chapter 18 explains cameras, lights and cascades.
+slightly down at the lane. The directional light has shadows on, coming from the upper
+left and slightly toward the camera so that shadows fall on the ground in front of walls
+and beams, where the player can see them. A cascade shadow configuration with a 60 m
+maximum distance keeps shadow resolution where the action is. *Bevy Beyond Games*,
+Volume 1, Chapter 18 explains cameras and lights, and Volume 3, Chapter 13 covers shadow
+cascades.
 
 ### The pieces
 
 `spawn_course` turns the course's pieces into boxes, under one root entity that a
-change of course despawns with everything below it (Chapter 13). It looks the course up
-in
-`ActiveCourse` (Chapter 7) and reads `Course`, not `Track`, because it needs to know
-what each piece *is* (ground, wall or beam) to color it, while `Track` has only solid
-boxes, which since Step 3 carry what touching them does but not what they are
-(Chapter 10). The arms of the `match` after the beam draw Step 3's pieces:
+change of course despawns with everything below it (Chapter 13); the work is done by
+`build_course`, which it calls. It looks the course up in `ActiveCourse` (Chapter 7)
+and reads `Course`, not `Track`, because it needs to know what each piece *is* (ground,
+wall or beam) to color it, while `Track` has only solid boxes, which since Step 3 carry
+what touching them does but not what they are (Chapter 10). Since Step 6 each piece
+also has a root of its own, a `PieceView` with the piece's index, which the editor
+picks and drags (Chapter 16). The arms of the `match` after the beam draw Step 3's
+pieces, and `holds` numbers ropes the way `Track::holds` does (Chapter 11):
 
 ```rust
 // Holds are numbered in the order of the pieces, as `Track::holds` numbers them.
@@ -433,8 +444,8 @@ let floor = active
     .iter()
     .filter(|s| s.x0 <= fx && s.x1 >= fx)
     .map(|s| s.y1)
-    .fold(f32::NEG_INFINITY, f32::max);
-let floor = if floor.is_finite() { floor } else { 0.0 };
+    .reduce(f32::max)
+    .unwrap_or(0.0);
 for z in [-LANE_DEPTH * 0.5, LANE_DEPTH * 0.5] {
     commands.spawn((
         Mesh3d(meshes.add(Cylinder::new(0.08, 3.0))),
@@ -450,9 +461,11 @@ commands.spawn((
 ```
 
 The gate's floor is the highest top among the solids that span `finish_x`, computed from
-the `Track`. On the training course the finish is on the lower ground at -2.5 m, after
-the drop, and the gate stands there instead of floating at y = 0. The material is
-slightly emissive, so the gate glows a little and stands out against the sky.
+the `Track`, or 0 if no solid does. `reduce(f32::max)` starts from the first top it
+finds rather than from 0, so a floor below zero is found too: on the training course
+the finish is on the lower ground at -2.5 m, after the drop, and the gate stands there
+instead of floating at y = 0. The material is slightly emissive, so the gate glows a
+little and stands out against the sky.
 
 ## The runner as a hierarchy
 
@@ -465,7 +478,8 @@ and a dark band for the eyes. Two details make it more than a capsule:
 - The eye band is on the +x side of the head, so you can tell which way the runner
   faces.
 
-Step 3 added a pair of raised arms, hidden unless the hands hold or reach. Step 4 made
+Step 3 added a pair of raised arms, hidden unless the hands hold or reach; they were
+1 m long, the arm reach of the time, which Chapter 20 lowered to 0.7 m. Step 4 made
 the function build any figure from a palette, so the ghost is the same figure in one
 see-through material (Chapter 13). Step 8 replaced the whole figure with a rigged
 character posed by clips (Chapter 20); the listing below is its last version, from
@@ -597,11 +611,12 @@ fn spawn_figure(
 ```
 
 The root entity, with `Figure` (and, for the runner, `PlayerView`), has its origin at
-the feet and is moved to the simulator's position every frame. Its only child, with `Pose`, also has its origin at
-the feet and is rotated and scaled to show the runner's mode. The meshes are children of
-`Pose`, positioned in the figure's own frame (the head at 1.55 m, and so on).
+the feet and is moved to the simulator's position every frame. Its only child, with
+`Pose`, also has its origin at the feet and is rotated and scaled to show the runner's
+mode. The meshes are children of `Pose`, positioned in the figure's own frame (the head
+at 1.55 m, and so on).
 
-![A figure is a three-level hierarchy: place_figures writes the root's position, pose_figures writes the Pose child's rotation, scale and shift, and the meshes never move relative to Pose.](../images/ch08-runner.svg)
+![The placeholder figure of Steps 2 to 7 is a three-level hierarchy: place_figures writes the root's position, pose_figures writes the Pose child's rotation, scale and shift, and the meshes never move relative to Pose.](../images/ch08-runner.svg)
 
 The split gives each system one transform to own. `place_figures` writes the root's
 translation, `pose_figures` writes the pose's rotation, scale and translation, and
@@ -687,9 +702,9 @@ Two details from Chapter 7 make the interpolation safe:
 
 Since Step 4, `states` returns the pair of states for either figure, the run's or the
 ghost's, and a figure with no states (no ghost) is hidden. Only x and y are
-interpolated. Everything else the view reads, such as the mode and the
-facing, comes from `current`, because it is discrete: there is no "half airborne". The
-pose smoothing below hides the moment a mode changes.
+interpolated. Everything else the view reads, such as the mode and the facing, comes
+from `current`, because it is discrete: there is no "half airborne". The pose
+smoothing below hides the moment a mode changes.
 
 ## A pose from the state
 
@@ -777,8 +792,9 @@ fn pose_figures(
 ```
 
 The table in the `match` is the whole "animation system" of Step 2. Step 3 added
-rows for its modes, and draws a hanging body exactly at the simulator's angle, with no
-smoothing, so that the hands stay on the hold (Chapter 11):
+rows for its modes, and drew a hanging body exactly at the simulator's angle, with no
+smoothing, so that the hands stayed on the hold (Chapter 11). Step 2's rows, besides
+the neutral pose of `Fallen` and `Finished`, were:
 
 | Mode | Lean (rad) | Squash | Reads as |
 |---|---|---|---|
@@ -874,8 +890,8 @@ It does three things:
    a steady offset, and a sudden change, such as a jump or a drop, is mostly caught up
    within half a second instead of jerking the view.
 3. **It never swings.** The camera looks at a point at a fixed offset from *itself*
-   (1.6 m below and 11 m behind its own position, which is the lane), not at the runner.
-   Its orientation is therefore constant, and only its position moves. Looking at the
+   (1.6 m below it and 11 m away in z, on the lane), not at the runner. Its
+   orientation is therefore constant, and only its position moves. Looking at the
    runner directly would rotate the view every time the runner moved relative to the
    lagging camera, which on a side-scroller feels like the world tilting.
 
@@ -897,14 +913,14 @@ mut camera: Single<
 ```
 
 The `Without` filters are needed because the same system reads the runner's transform,
-and Bevy refuses to run a system whose queries could alias a mutable component. Clippy
-called the type "very complex", and the `CameraTransform` alias in the markers block
-gives it a name. Step 4 added `Without<Figure>`, because the pose and placement systems
-now query every figure, and keeping `Without<PlayerView>` turned out to matter
-(Chapter 13 tells how). Step 8 dropped `Without<Pose>` with the component. *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint
-queries.
-Volume 3, Chapter 4 builds full inspection cameras with orbit and zoom, which this
-game doesn't need yet.
+and Bevy rejects a system whose queries could alias a mutable component (error B0001).
+Clippy called the type "very complex", and the `CameraTransform` alias in the markers
+block gives it a name. Step 4 added `Without<Figure>`, because the pose and placement
+systems now query every figure, and keeping `Without<PlayerView>` turned out to matter
+(Chapter 13 tells how). Step 8 dropped `Without<Pose>` with the component, and Step 10's
+`first_person` camera uses the same alias. *Bevy Beyond Games*, Volume 1, Chapter 3
+explains disjoint queries. Volume 3, Chapter 4 builds full inspection cameras with orbit
+and zoom, which this game doesn't need.
 
 ## How it was built
 
@@ -917,14 +933,12 @@ working.
 
 The review that mattered was visual. The first unattended runs took screenshots of the
 training course on the approach to the first gap (tick 330) and mid-slide (tick 690),
-and the screenshots were
-looked at before anything else was done. The slide screenshot showed the problem
-described above: the figure lying back *behind* the white hitbox of the debug view, with
-its head poking out
-behind the near end of the beam. The simulator was right, as
-the hitbox fitting under the beam showed. The picture was wrong.
+and the screenshots were looked at before anything else was done. The slide screenshot
+showed the problem described above: the figure lying back *behind* the white hitbox of
+the debug view, with its head poking out behind the near end of the beam. The simulator
+was right, as the hitbox fitting under the beam showed. The picture was wrong.
 
-The first version of `pose_player` had no shift:
+The first version of `pose_player` (Step 4 renamed it `pose_figures`) had no shift:
 
 ```rust
 // The first version: the figure pivots at the feet, so lying back moves it
@@ -968,13 +982,15 @@ window hashes stayed the same.
 
 ## Summary
 
-- The view reads `ActiveCourse` and `Run` and writes only transforms (and, since
-  Step 3, the arms' visibility); it never feeds back into the simulation.
+- The view reads `ActiveCourse`, `Run` and `Ghost` and writes only transforms,
+  visibility and (since Step 10) the camera's field of view; it never feeds back into
+  the simulation.
 - The lane gets depth for the eye only (`LANE_DEPTH`, `GROUND_DEPTH`). Piece widths and
   heights are the simulator's, so on-screen edges are the referee's edges.
-- The runner is a hierarchy: the root carries the interpolated position, the `Pose`
-  child the lean, squash and slide shift, and the meshes are fixed relative to it.
-  Step 8's rigged character keeps the root and a child that turns (Chapter 20).
+- The placeholder runner of Steps 2 to 7 is a hierarchy: the root carries the
+  interpolated position, the `Pose` child the lean, squash and slide shift, and the
+  meshes are fixed relative to it. Step 8's rigged character keeps the root and a child
+  that turns (Chapter 20).
 - `place_figures` interpolates x and y between `prev` and `current` by
   `Time<Fixed>::overstep_fraction()`, trading one tick of latency for smooth motion at
   any frame rate.
@@ -992,16 +1008,17 @@ window hashes stayed the same.
    runner visibly snap?
    *Hint:* look at the frames around the wall jump and the landing after the drop, when
    the velocity changes abruptly.
-2. Make the pose depend on vertical speed in the air: lean back while rising and forward
+2. Make the figure lean with vertical speed in the air: back while rising and forward
    while falling.
-   *Hint:* `run.current.vy` is available; keep the smoothing so the change of sign at
+   *Hint:* Step 8's `turn_body` (Chapter 20) already eases the body toward a tilt about
+   z; add a term in `s.vy` while airborne, and keep the easing so the change of sign at
    the apex doesn't flip the figure.
 3. Add a vertical dead zone to the camera so it follows small jumps less and big drops
    fully.
    *Hint:* smooth x and y separately, with a different target for y that only moves when
    the runner leaves a band around it.
 4. Draw the distance markers of the course (a short post every 10 m outside the lane) in
-   `spawn_course`.
+   `build_course`, which `spawn_course` calls.
    *Hint:* iterate from the spawn to `finish_x` and place thin cuboids at
-   z = `LANE_DEPTH` / 2 + 0.3, like the beam posts.
+   z = `LANE_DEPTH` / 2 + 0.2, where the beam posts stand.
 

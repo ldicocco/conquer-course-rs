@@ -45,10 +45,10 @@ would need Bevy to check a run.
 The project inverts the relationship. The simulation state is a plain Rust value,
 `cc_sim::SimState`, owned by a Bevy *resource*. Bevy's job is to call `cc_sim::step`
 at the right moments with the right input, and to draw whatever state results. The
-ECS is used for what it is good at, the scene, the camera, the text and the overlays,
+ECS is used for what it is good at (the scene, the camera, the text and the overlays)
 and not for the thing that has to be exact.
 
-`cc-game` is split into six modules, listed at the top of
+In Step 2, `cc-game` had six modules, listed at the top of
 `crates/cc-game/src/lib.rs`:
 
 - `run`: the simulator stepped at 120 Hz in `FixedUpdate`. It needs no window, no
@@ -58,14 +58,19 @@ and not for the thing that has to be exact.
   (Chapter 8).
 - `debug`, `hud` and `capture`: the instruments (Chapter 9).
 
-Only `run` and `keyboard` touch the simulator's inputs, and only `run` calls `step`.
-Everything else reads.
+Later steps added twelve more (the menu and its phases, the rigged character, the
+solver, the editor, the labs, the leaderboard, the sky and films, and their helpers),
+and the list at the top of `lib.rs` names them all. None of them changes the shape
+described here. Only `run` and `keyboard` touch the simulator's inputs, and only `run`
+advances the run. Everything else reads. Where another module calls `step` (the debug
+view's predictions in Chapter 9, later the solver and the editor), it steps a copy.
 
 The rule "the game never decides anything" has a precise meaning: no system in
 `cc-game` writes a value that `step` later reads, except `HeldInput`, which is the
-player's hands. Smoothing, camera motion, poses and predictions all happen downstream
-of the state and never flow back into it. That is also what makes it safe to give
-`cc-game` a different lint policy from `cc-sim`, as the last section shows.
+player's hands, and the fresh state at the spawn that a new run starts from. Smoothing,
+camera motion, poses and predictions all happen downstream of the state and never flow
+back into it. That is also what makes it safe to give `cc-game` a different lint policy
+from `cc-sim`, as "How it was built" shows.
 
 ## The run as resources
 
@@ -97,7 +102,9 @@ impl ActiveCourse {
 `Course` is what the HUD needs (the name, the finish line) and `Track` is what `step`
 needs (the solid boxes, the parameters, the fingerprint). Chapter 3 explains why the two
 are separate types. Here it is enough that `Track::new` runs once, when the plugin is
-built, and never again during a run.
+built (or when the course is changed), and never during a run. The third field,
+`builtin`, came with Step 4's share links: a built-in course is named in a link instead
+of being carried in it (Chapter 13).
 
 The run itself is a second resource:
 
@@ -123,9 +130,9 @@ view draws the runner somewhere between `prev` and `current` (Chapter 8). Keepin
 
 The `tape` records every input of the run as it happens, in the run-length format of
 Chapter 5. It is what makes a live run reproducible: when the run ends, the tape plus
-the course is a complete description of it, which the command-line tool, a future
-ghost or a future server can replay. `summary` is set once, when the run ends; until
-then it is `None`.
+the course is a complete description of it, which the command-line tool, the ghost of
+Step 4 or the server of Step 9 can replay. `summary` is set once, when the run ends;
+until then it is `None`.
 
 A new run starts from the spawn, with `prev` equal to `current`, so the first frame has
 nothing to interpolate:
@@ -173,9 +180,10 @@ pub struct HeldInput(pub Input);
 ```
 
 `InputSource::Live` reads `HeldInput`, which the keyboard plugin writes every frame.
-`InputSource::Replay` reads a tape, which is how `cc-game --tape` plays a golden file
-and since Step 4 a second runner, the ghost, reads its tape the same way (Chapter 13). The fixed step doesn't care which
-one it gets: both produce an `Input` for the current tick.
+`InputSource::Replay` reads a tape, which is how `cc-game --tape` plays a golden file;
+since Step 4 a second runner, the ghost, reads its own tape the same way (Chapter 13).
+The fixed step doesn't care which source it gets: both produce an `Input` for the
+current tick.
 
 `HeldInput` is the whole interface between the keyboard and the referee: one `u16`
 bitmask of the buttons held right now. Its doc comment states the design decision this
@@ -197,11 +205,12 @@ pub struct RunEnded(pub RunSummary);
 pub struct SimStep;
 ```
 
-`EventLog` keeps the last 32 simulator events with their tick, for the HUD's "recent
-events" list. `RunEnded` is sent once, when the run finishes or falls; Chapter 9's
-capture plugin listens for it to print the summary and write the tape. `SimStep` is a
-system set around the step, so that later steps can order their own fixed-step systems
-before or after it; since Step 4 it holds the run's step and the ghost's (Chapter 13).
+`EventLog` keeps the events of the last 32 ticks that had any, each with its tick, for
+the HUD's "recent events" list. `RunEnded` is sent once, when the run finishes or
+falls; Chapter 9's capture plugin listens for it to print the summary and write the
+tape. `SimStep` is a system set around the step, so that later steps can order their
+own fixed-step systems before or after it; since Step 4 it holds the run's step and the
+ghost's (Chapter 13).
 In Step 2 the file also had a `RestartRun` message, the request the R key sent; the
 section on restarting below tells what replaced it. *Bevy Beyond Games*, Volume 1,
 Chapter 7 covers messages, and Chapter 6 covers system sets.
@@ -245,13 +254,15 @@ impl Plugin for RunPlugin {
 }
 ```
 
-The plugin as shown is Step 4's: it also starts the game in a `Phase` (a Bevy state),
-adds the ghost, and runs the step only while the phase is `Running`. Chapter 13
-explains those additions; this chapter is about the clock and the step.
+The plugin as shown is the current one. Since Step 4 it also starts the game in a
+`Phase` (a Bevy state), adds the ghost, runs the step only while the phase is `Running`,
+and resets the run on entering a phase; Step 6 added the reset on entering the editor's
+`Edit` phase. Chapter 13 explains the phases; this chapter is about the clock and the
+step.
 
-The first line is the one that matters most. `Time::<Fixed>::from_hz(120.0)` sets
-Bevy's fixed timestep to 1/120 s, the simulator's tick (`cc_sim::TICK_HZ`, defined once
-in `cc-sim`):
+The first resource it inserts matters most. `Time::<Fixed>::from_hz` sets Bevy's fixed
+timestep to 1/120 s, the simulator's tick (`cc_sim::TICK_HZ`, defined once in
+`cc-sim`):
 
 ```rust
 /// Ticks per simulated second.
@@ -260,8 +271,9 @@ pub const TICK_HZ: u32 = 120;
 pub const DT: f32 = 1.0 / TICK_HZ as f32;
 ```
 
-Bevy's default fixed rate is 64 Hz. Using the constant from `cc-sim` rather than typing
-`120.0` keeps the two in step if the tick rate ever changes.
+Bevy's default fixed rate is 64 Hz. Passing `f64::from(TICK_HZ)` rather than typing
+`120.0` keeps the two in step if the tick rate ever changes; `f64::from` is a lossless
+conversion from `u32`, so no `as` cast is needed.
 
 Recall how Bevy's fixed timestep works (*Bevy Beyond Games*, Volume 1, Chapter 9
 explains it in depth). Every frame, the main schedule runs `RunFixedMainLoop`, which
@@ -318,16 +330,17 @@ In order:
    last two states; since Step 4 that is done once, on entering the `Ended` phase.)
 2. Choose the input with `InputSource::input_at`: the held mask for a live run, the
    tape's input at the current tick for a replay. `tape.input_at(tick)` is the same
-   lookup the command-line
-   replay uses, so a replay inside Bevy and a replay in `cc-cli` read the same
-   inputs.
+   lookup the command-line replay uses, so a replay inside Bevy and a replay in
+   `cc-cli` read the same inputs.
 3. Record the input on the run's own tape, at the tick it applies to. For a replay this
    rebuilds the input tape, and the wiring test below checks that it is identical.
 4. Keep `prev`, then call `cc_sim::step`. This is the only place in the whole game that
-   advances the simulation.
-5. Log any events for the HUD.
+   advances the run.
+5. Log any events for the HUD, dropping the oldest entry beyond `LOG_LEN` (32).
 6. If the run just ended, compute the summary with `cc_sim::summarize`, the same
    function `replay` uses, store it, send `RunEnded`, and ask for the `Ended` phase.
+   The phase changes in the next frame's `StateTransition`, which is why the first
+   branch must stop the ticks still left in this one.
 
 Each tick does a little bookkeeping around one call into the referee, and none of the
 bookkeeping feeds back into it.
@@ -358,20 +371,21 @@ fn restart_run(
 }
 ```
 
-Restart happened in `PreUpdate`, before the fixed loop, so it never happened in the
-middle of the fixed loop. The keyboard system that sent `RestartRun` also ran in
-`PreUpdate`, and two systems in the same schedule with no ordering between them may run
-in either order. So `restart_run` sat in a public set, `ApplyRestart`, and the keyboard
-plugin ordered its system `.before(ApplyRestart)`. Without that, the restart could wait
+The restart ran in `PreUpdate`, before the fixed loop, so it could never land between
+two ticks. The keyboard system that sent `RestartRun` also ran in `PreUpdate`, and two
+systems in the same schedule with no ordering between them may run in either order. So
+`restart_run` sat in a public set, `ApplyRestart`, and the keyboard plugin ordered its
+system `.before(ApplyRestart)`. Without that, the restart could wait
 one frame while the old run went on ticking. With it, the first tick after R was
 pressed was tick 0 of the new run.
 
 Step 4 made restarting a change of phase, and the set went away. The R key now asks
-for the `Countdown` phase, and the reset runs when the game enters it:
+for the `Countdown` phase, and the reset runs when the game enters it (or enters the
+menu, or the editor):
 
 ```rust
-/// Entering `Menu` or `Countdown`: a fresh run from the spawn, and the ghost back at
-/// the start.
+/// Entering `Menu`, `Edit` or `Countdown`: a fresh run from the spawn, and the ghost
+/// back at the start.
 /// State transitions run after `PreUpdate` (where keys are read) and before the fixed
 /// loop, so a restart never waits a frame and never lands between two ticks.
 fn restart_run(
@@ -397,9 +411,11 @@ fn freeze(mut run: ResMut<Run>, mut ghost: ResMut<Ghost>) {
 ```
 
 The guarantee is the same, and now it comes from Bevy's main schedule instead of a set
-of the project's own: `StateTransition` runs after `PreUpdate`, where keys are read,
-and before `RunFixedMainLoop`. A phase asked for in `PreUpdate` is entered, and the run
-reset, in the same frame, before any tick. Chapter 13 has the rest of the phases.
+of the project's own: `StatesPlugin` inserts `StateTransition` right after `PreUpdate`,
+where keys are read, and so before `RunFixedMainLoop`. A phase asked for in `PreUpdate`
+is entered, and the run reset, in the same frame, before any tick. The listing ends
+with `freeze`, the copy of `current` into `prev` on entering `Ended` that the first item
+of the list above mentioned. Chapter 13 has the rest of the phases.
 
 ![One frame of cc-game: the keyboard writes a held mask in PreUpdate, a phase asked for there is entered (and the run reset) before the fixed loop, the fixed loop calls cc_sim::step zero or more times, and the systems in Update only read the run.](../images/ch07-frame.svg)
 
@@ -507,9 +523,11 @@ impl Action {
 ```
 
 Six actions hold a simulator button. The others are commands for the shell and never
-reach the simulator: `Restart` and `ToggleDebug` since Step 2, and Step 4's `Start`,
-`Back`, `MenuUp`, `MenuDown` and `Share` for the menu and the results (Chapter 13). `BUTTONS` pairs each of the six with the
-button it holds. The list is explicit because leafwing 0.22's `Actionlike` no
+reach the simulator: `Restart` and `ToggleDebug` since Step 2; Step 4's `Start`,
+`Back`, `MenuUp`, `MenuDown` and `Share` for the menu and the results (Chapter 13); and
+the later steps' `Edit` (Chapter 16), `Lab` (Chapters 18 and 19), `Publish` and
+`BoardPeriod` (Chapter 21), `TimeOfDay` and `Camera` (Chapter 22). `BUTTONS` pairs each of the six
+with the button it holds. The list is explicit because leafwing 0.22's `Actionlike` no
 longer provides a way to enumerate variants (see "How it was built" below), and an
 explicit list is clearer anyway: it says which actions are part of the simulator's
 input.
@@ -552,10 +570,10 @@ pub fn default_map() -> InputMap<Action> {
 ```
 
 Every direction has two keys, WASD for players who keep a hand on the left of the
-keyboard and the arrows for those who don't. A key may serve two actions: since Step 4,
-W and S also move the menu's cursor, which is harmless because no tick runs in the
-menu. Jump has three. The hands are Q and E,
-next to WASD, so the left hand never crosses to the other side of the keyboard. The
+keyboard and the arrows for those who don't, and jump has a third, the space bar. A key
+may serve two actions: since Step 4, W, S and the up and down arrows also move the
+menu's cursor, which is harmless because no tick runs in the menu. The hands are Q and
+E, next to WASD, so the left hand never crosses to the other side of the keyboard. The
 original game made the same choice for its monkey bars. In Step 2, Q and E didn't do
 anything yet, though the simulator already had buttons for them (`GRAB_L`, `GRAB_R`);
 Step 3 gave them the grabs (Chapter 10).
@@ -597,7 +615,8 @@ required component of the map and arrives with it. The ordering
 the action state for this frame (`ManualControl` is itself ordered after
 `InputManagerSystem::Update` in leafwing's plugin), so the mask reflects the keys of
 the current frame, not the previous one. The public set `ReadKeys` lets other plugins
-read the actions after that point too; Step 4's phase keys do.
+read the actions after that point too; Step 4's phase keys do, and so does Step 10's
+camera toggle.
 
 The reading system builds the mask:
 
@@ -619,20 +638,20 @@ fn read_keys(
 }
 ```
 
-The buttons of the actions leafwing says are pressed (held) are OR-ed into one mask,
-starting from `Input::NONE`, and the mask is written to `HeldInput` with a plain
-assignment. This system
-runs once per frame in `PreUpdate`, so every fixed tick in the frame's `FixedUpdate`
-sees the same mask. That is the definition of "held during the tick" for a live run.
+The buttons of the actions that leafwing reports as pressed (held) are OR-ed into one
+mask, starting from `Input::NONE`, with `Input`'s `|` operator (its `BitOr`), and the
+mask is written to `HeldInput` with a plain assignment. This system runs once per frame
+in `PreUpdate`, so every fixed tick in the frame's `FixedUpdate` sees the same mask.
+That is the definition of "held during the tick" for a live run.
 
-`Single<&ActionState<Action>>` is Bevy 0.20's way of saying "exactly one entity has
-this component". If there were none or several, the system would simply not run.
+`Single<&ActionState<Action>>` is the system parameter for "exactly one entity has
+this component". If there were none or several, Bevy would skip the system instead of
+running it.
 
-The debug toggle *does* use `just_pressed`, and so do Step 4's restart and menu keys,
-and that is correct: they run in `PreUpdate`, once per frame, where a frame-based event
-is exactly what you want. The
-rule is not "never use `just_pressed`". It is "never use it for the simulator's
-input".
+The debug toggle *does* use `just_pressed`, and so do the restart, menu and other
+command keys added since Step 4, and that is correct: they run in `PreUpdate`, once per
+frame, where a frame-based event is exactly what you want. The rule is not "never use
+`just_pressed`". It is "never use it for the simulator's input".
 
 ## Proving the wiring: golden tapes through Bevy
 
@@ -669,17 +688,17 @@ const NAMES: [&str; 8] = [
 ];
 ```
 
-`MinimalPlugins` gives the app a schedule runner, time and task pools, but no window,
-renderer or input (*Bevy Beyond Games*, Volume 1, Chapter 11 builds headless apps this
-way, and Chapter 14 tests them). `RunPlugin` needs nothing else but `StatesPlugin`,
-which Step 4 added for its phases, and that is why it was kept separate from the
-keyboard and the view. The tests start it in `Phase::Running`, as a replay does.
+`MinimalPlugins` gives the app a schedule runner, time, task pools and a frame
+counter, but no window, renderer or input (*Bevy Beyond Games*, Volume 1, Chapter 11
+builds headless apps this way, and Chapter 14 tests them). Besides those, `RunPlugin`
+needs only `StatesPlugin`, which Step 4 added for its phases; keeping it apart from the
+keyboard and the view is what makes that possible. The tests start it in
+`Phase::Running`, as a replay does.
 
-The interesting line is
-`TimeUpdateStrategy::ManualDuration(frame)`. Normally Bevy measures how much real time
-passed between frames. With this strategy, every `app.update()` advances time by
-exactly `frame`, so the test controls the frame rate precisely and runs as fast as the
-machine allows.
+The interesting line is `TimeUpdateStrategy::ManualDuration(frame)`. Normally Bevy
+measures how much real time passed between frames. With this strategy, every
+`app.update()` advances time by exactly `frame`, so the test controls the frame rate
+precisely and runs as fast as the machine allows.
 
 The first test replays every golden tape at three frame rates:
 
@@ -791,15 +810,20 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 Nine replays at different frame rates plus three live runs, 12,544 ticks through a
 full Bevy schedule, in a third of a second. Since Step 3, `NAMES` lists all eight
-courses: 24 replays and eight live runs, 37,428 ticks, which took 1.17 s and 3.21 s in
-two runs after Step 3.
+courses: 24 replays and eight live runs, 37,428 ticks at the time, which took 1.17 s
+and 3.21 s in two runs after Step 3. (Since the arm and swing change of Chapter 20,
+the bars run is longer and the warped and rope runs shorter, and the total is 37,552
+ticks.) Step 4 added three tests
+of its own, for the ghost, the restart and the built-in courses (Chapter 13); the five
+tests now take 2.5 to 3 s.
 
 ### And in the real window
 
 The headless tests cover the plugin. The real binary adds a window, a renderer and a
 real frame clock, and a replay through it should still produce the same hash.
 `cc-game` prints the summary when a run ends (Chapter 9 shows how), and replaying the
-golden tapes of the three Step 1 courses in the window gives:
+golden tapes of the three Step 1 courses in the window (with `--course`, `--tape` and
+`--exit-on-end`, which Chapter 9 explains) gives:
 
 ```text
 run ended: Finished after 539 ticks (4.492 s), hash 9006ce3c613b91f3, 1 presses
@@ -807,13 +831,12 @@ run ended: Finished after 1191 ticks (9.925 s), hash 8090792e3ed3bbdc, 13 presse
 run ended: Finished after 1406 ticks (11.717 s), hash 049e14e27c3256b3, 9 presses
 ```
 
-The golden files store the hashes in decimal. In hexadecimal they are
-`9006ce3c613b91f3`, `8090792e3ed3bbdc` and `049e14e27c3256b3`, the same three. (These
-are the hashes since Step 3; at the end of Step 2 the window printed that step's
-hashes, `9fb0f6ce17fb57f3`, `3884d8169e812844` and `5148a49ce1c74eb3`, which matched
-that step's golden files in the same way.) The run
-in the window, at whatever frame rate the machine happened to produce, is the referee's
-run.
+The golden files store the hashes in decimal; `cc-cli golden` prints them in
+hexadecimal, and they are the same three. (These are the hashes since Step 3; at the
+end of Step 2 the window printed that step's hashes, `9fb0f6ce17fb57f3`,
+`3884d8169e812844` and `5148a49ce1c74eb3`, which matched that step's golden files in
+the same way.) The run in the window, at whatever frame rate the machine happened to
+produce, is the referee's run.
 
 ## Keeping Bevy out of the fast loop
 
@@ -850,11 +873,14 @@ default-members = [
 
 `default-members` lists the crates Cargo builds when you don't name one with `-p`.
 Leaving `cc-game` out means `cargo build` and `cargo test` in the workspace root build
-only `cc-sim` and `cc-cli`, which compile in seconds. Most of the work in Parts II and
-IV is in the simulator, and its edit-test loop should not pay for Bevy. To include the
+every crate except the game. In Step 2 that was only `cc-sim` and `cc-cli`; the crates
+added since (the formats, the solver, the labs, the rig, the slicer and the server) are
+in the list too, and none of them depends on Bevy. Most of the work in Parts II and IV
+is in the simulator, and its edit-test loop should not pay for Bevy. To include the
 game, pass `-p cc-game` or `--workspace`.
 
-Bevy and leafwing are defined once, for the whole workspace:
+Every dependency is defined once, for the whole workspace. Bevy and leafwing joined
+the list in Step 2, and most later entries say in a comment which step added them:
 
 ```toml
 [workspace.dependencies]
@@ -896,7 +922,8 @@ wasm-bindgen = "=0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
 # The server (Step 9): axum on tokio, SQLite through rusqlite (bundled: no system
 # library), per-address rate limits from tower_governor, CORS and the web build's
-# files from tower-http. Tokens and addresses are kept only as SHA-256 hashes.
+# files from tower-http. Tokens are stored only as SHA-256 hashes; addresses are not
+# stored at all (the limit on new players counts them in memory).
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
 tower = { version = "0.5.3", features = ["util"] }
@@ -909,8 +936,8 @@ getrandom = "0.4.3"
 ehttp = { version = "0.7.3", features = ["json"] }
 ```
 
-leafwing's default features would pull in gamepad, mouse and picking support. The game
-needs only the keyboard, so the dependency turns the defaults off and asks for
+leafwing's default features would pull in gamepad, mouse, picking and asset support.
+The game needs only the keyboard, so the dependency turns the defaults off and asks for
 `keyboard` alone, the same choice *Bevy Beyond Games*, Volume 3, Chapter 5 made for
 its trial.
 
@@ -947,9 +974,9 @@ while `run.rs`, `keyboard.rs`, `view.rs`, `debug.rs`, `hud.rs`, `capture.rs`,
 `main.rs` and the replay test were being written. The first real compile then had only
 the project's own code to build.
 
-Before writing any Bevy code, the API names were checked against the book's 0.20 code
-rather than against memory: `GlobalAmbientLight` (the 0.20 name of the ambient light
-resource), `shadow_maps_enabled` on `DirectionalLight`, `FontSize::Px`,
+Before writing any Bevy code, the API names were checked against the 0.20 code of *Bevy
+Beyond Games* rather than against memory: `GlobalAmbientLight` (the 0.20 name of the
+ambient light resource), `shadow_maps_enabled` on `DirectionalLight`, `FontSize::Px`,
 `Screenshot::primary_window` and `save_to_disk`, `MessageWriter` and `add_message`,
 leafwing's `InputManagerSystem::ManualControl` ordering, and `Isometry3d` for gizmos.
 Bevy's API moves quickly between releases, and most material online describes older
@@ -978,7 +1005,7 @@ for action in Action::variants() {
 
 The fix was the explicit `Action::BUTTONS` list shown above, which turned out to be the
 better design: it lists only the actions that are simulator buttons, instead of
-iterating over all eight and filtering.
+iterating over all eight actions of the time and filtering.
 
 With that fixed, `cargo test -p cc-game` ran the replay test for the first time, and
 both tests passed on the first run: golden tapes replayed at 120 fps, 60 fps and one
@@ -1029,29 +1056,31 @@ flagged a "very complex type" in the camera system's parameters, which became th
 - **Reading `just_pressed` for simulator input.** Even with leafwing's fixed-update
   support, it creates a second definition of a press next to the simulator's. Pass held
   masks and let `step` find the edges.
-- **Forgetting the fixed rate.** Bevy's default fixed rate is 64 Hz. Without
-  `Time::<Fixed>::from_hz(120.0)` the game would run the simulator at 64 ticks per
+- **Forgetting the fixed rate.** Bevy's default fixed rate is 64 Hz. Without the
+  `Time::<Fixed>::from_hz` resource the game would run the simulator at 64 ticks per
   second, slow motion by a factor of almost two, and every run would still replay
   correctly, so the mistake would be easy to miss.
 - **Expecting a tick on the first update.** The first `app.update()` starts the clocks
   and runs no fixed tick. Tests that feed inputs per frame must account for it.
 - **Mutating the run outside `step_run`.** Any system that writes `Run::current` makes
-  the game a second referee. Only `step_run` and the resets on entering a phase touch
-  it (Chapter 13 adds the menu's change of course).
+  the game a second referee. Only `step_run` advances it; the other writes replace it
+  with a fresh run at the spawn: the resets on entering a phase and `Switch::to`, the
+  change of course that the menu (Chapter 13) and the editor (Chapter 16) share.
 - **Building Bevy for every simulator change.** Keep `default-members` free of the
   game crate, and use `-p cc-game` when you mean it.
 
 ## Summary
 
 - `cc-game` is a shell around `cc-sim`: it reads the keyboard and draws, and the only
-  value it feeds to the referee is the held-button mask.
+  value it feeds to the referee is the held-button mask (besides starting each run
+  from the spawn).
 - `RunPlugin` sets the fixed clock to `cc_sim::TICK_HZ`, keeps the run in resources
   (`ActiveCourse`, `Run` with `prev`, `current`, `tape` and `summary`, `InputSource`,
   `HeldInput`, `EventLog`), and calls `cc_sim::step` once per `FixedUpdate`.
 - The simulator receives held masks and derives presses itself, so live play, tapes,
-  tests and the future server share one definition of a press.
-- leafwing-input-manager maps two or three keys to each action. `read_keys` runs once
-  per frame in `PreUpdate`, after leafwing's update, and writes `HeldInput`.
+  tests and the server of Step 9 share one definition of a press.
+- leafwing-input-manager maps two or three keys to each button action. `read_keys`
+  runs once per frame in `PreUpdate`, after leafwing's update, and writes `HeldInput`.
 - A headless test replays every golden tape through `RunPlugin` at 1, 2 and a varying
   number of ticks per frame, and through the live path, and requires identical hashes
   and an identical recorded tape. The real window reproduces the same hashes.

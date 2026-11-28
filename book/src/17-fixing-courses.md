@@ -19,7 +19,8 @@ book can show why those and not others.
 - how to score a course with the solver, resumably: route, farthest progress, narrowest
   timing window;
 - how "make it easier" climbs, one 10 cm or 5 cm move at a time, around the hardest
-  press, and what it found on the warped course;
+  press, and what it finds on the bars and rope courses, a tall wall and the warped
+  course;
 - how "suggest fixes" anneals the positions of the pieces around where a course stops
   its runners, with a seeded generator;
 - why the raw results of annealing need polishing, and how the polish was made cheap;
@@ -82,7 +83,9 @@ rounds.
 Two choices keep it cheap. Only the pieces near the hardest press move: a piece 30 m
 away can't change a press that happens here. And it is plain hill climbing, taking the
 best single move each round. A move that helps only together with another move is
-missed, which is what local search gives up for speed.
+missed, which is what local search gives up for speed. `candidates` keeps the indices
+of the pieces near the press and maps each to its four moves; `moved` gives `None` for
+a move that makes the course invalid, and `flatten` drops those.
 
 The state machine is the same shape as the search's: an `Evaluation` in progress, the
 candidates of the round still to judge, and the best so far. `run(budget)` advances
@@ -92,46 +95,98 @@ drive it a slice per frame.
 ### What it found
 
 ```sh
+cargo run -p cc-cli --release -- easier bars
+```
+
+```text
+before: clearable in 9.950 s; narrowest window 2 ticks (16 ms) at x = 22.7 m
+after:  clearable in 9.900 s; narrowest window 5 ticks (41 ms) at x = 22.7 m
+1 pieces moved, 8.7 s of search
+  piece  2 Ground     (25.30, -0.50) -> (25.20, -0.60)  moved 0.20 m
+```
+
+The bars course's hardest press, on the route of the weighted search the helpers use,
+is a let go over the monkey bars at x = 22.7 m, with 2 ticks of room. The climb
+moved the platform beyond the monkey bars 10 cm earlier and 10 cm lower, and the let go
+now has 5 ticks; the route became 0.05 s faster too. The likely reason is that flights
+from releases a tick or two off the route's now still reach the platform, but the climb
+doesn't say why; it measured it.
+
+```sh
+cargo run -p cc-cli --release -- easier rope
+```
+
+```text
+before: clearable in 7.358 s; narrowest window 31 ticks (258 ms) at x = 24.7 m
+after:  clearable in 7.358 s; narrowest window 35 ticks (291 ms) at x = 25.1 m
+1 pieces moved, 3.4 s of search
+  piece  1 Rope       (23.00, 7.20) -> (23.10, 7.25)  moved 0.15 m
+```
+
+On the rope course the hardest press, as the helpers measure it, is the release. It
+can't come a tick early, and its late side is cut at 30 ticks, because the helpers
+measure only a quarter of a second each way (Chapter 15's full measurement of this
+window is 48 ticks). Hanging the rope 10 cm farther along and 5 cm higher lets the
+release come up to four ticks early, at no cost to the route: a change a designer would
+probably not have tried, which is the point of asking a search.
+
+On a short course with a 2.9 m wall, which takes a jump and a grab of the top (the
+test's course below, saved as a RON file and passed to `cc-cli easier` by its path):
+
+```text
+before: clearable in 5.233 s; narrowest window 19 ticks (158 ms) at x = 11.8 m
+after:  clearable in 4.933 s; narrowest window 25 ticks (208 ms) at x = 11.8 m
+1 pieces moved, 3.6 s of search
+  piece  1 Wall       (12.00, 2.90) -> (12.00, 2.30)  moved 0.60 m
+```
+
+The climb lowered the wall 5 cm at a time. The window stopped widening at 25 ticks long
+before the end (a 2.8 m wall already has it); the later rounds made the route faster
+(the tie-break), 0.30 s in all. That is the climb's objective at work, and a reminder
+that "easier" here means "a wider narrowest window, then faster", not necessarily what
+a designer means.
+
+On the warped course, the example when this chapter was first written, the climb now
+finds nothing to widen:
+
+```sh
 cargo run -p cc-cli --release -- easier warped
 ```
 
 ```text
-before: clearable in 11.933 s; narrowest window 2 ticks (16 ms) at x = 47.8 m
-after:  clearable in 11.942 s; narrowest window 26 ticks (216 ms) at x = 47.6 m
-1 pieces moved, 29.0 s of search
-  piece  3 Wall       (48.00, 2.20) -> (47.80, 2.30)  moved 0.30 m
-```
-
-The warped course's hardest press was the grab of the second wall, 16 ms wide (Chapter
-15). Moving that wall 20 cm earlier and making it 10 cm taller widens the window to
-216 ms, for 9 ms of route time. Why a taller wall makes its grab easier the climb
-doesn't say; it measured it. It is a change a designer would probably not have tried,
-which is the point of asking a search.
-
-On a short course with a 3.2 m wall, which takes a jump and a grab of the top:
-
-```text
-before: clearable in 5.383 s; narrowest window 20 ticks (166 ms) at x = 11.8 m
-after:  clearable in 4.933 s; narrowest window 25 ticks (208 ms) at x = 11.8 m
+before: clearable in 11.775 s; narrowest window 2 ticks (16 ms) at x = 47.8 m
+after:  clearable in 11.767 s; narrowest window 2 ticks (16 ms) at x = 47.8 m
 1 pieces moved, 6.0 s of search
-  piece  1 Wall       (12.00, 3.20) -> (12.00, 2.30)  moved 0.90 m
+  piece  2 Ground     (33.00, 0.00) -> (33.00, -0.05)  moved 0.05 m
 ```
 
-The climb lowered the wall 5 cm at a time. The window stopped widening at 25 ticks long
-before the end; the later rounds made the route faster (the tie-break), 0.45 s in all.
-That is the climb's objective at work, and a reminder that "easier" here means "a wider
-narrowest window, then faster", not necessarily what a designer means.
+The warped course's hardest press is the grab of its last wall, 16 ms wide (Chapter 15),
+and no single move of a piece near it widens that window. The one move the climb kept
+lowered the ground the wall stands on (piece 2, from the back of the warped wall to the
+end of the course) by 5 cm: the window stayed at 2 ticks, and the route became one tick
+faster, which is the tie-break. In the next round no move was easier, and the climb
+stopped. Why a lower floor saves a tick the climb doesn't say; it measured it.
 
-On the bounce course no single move helps: its hardest press, a 58 ms jump on the bed,
-is a local optimum for 10 cm and 5 cm moves, and the climb stops at once. The test uses
-the 3.2 m wall, where the answer is known:
+When this chapter was first written, the arms reached 0.3 m farther and that wall was
+2.2 m tall, and the same command moved the wall 20 cm earlier and made it 10 cm taller,
+which widened the window from 16 ms to 216 ms, after 29 s of search. With today's reach
+and a 1.9 m wall, the same move leaves the window at 2 ticks.
+
+On the other built-in courses no single move helps. The bounce course's hardest press,
+a 58 ms jump on the bed, is a local optimum for 10 cm and 5 cm moves. On gaps, training
+and cannons the narrowest window, as the helpers measure it, is a press that can't come
+a tick early and whose late side reaches the quarter of a second they look at
+(31 ticks, 258 ms), and no move near it lets the press come earlier. The test
+uses the 2.9 m wall, where the answer is known:
 
 ```rust
 {{#include ../../crates/cc-solve/tests/tune.rs:easier_test}}
 ```
 
-Its first version started from a 2.6 m wall and failed: at 2.6 m the window is already as
-wide as lowering makes it, and there was nothing to climb.
+Its first version started from a 2.6 m wall and failed: at 2.6 m the window was already
+as wide as lowering makes it, and there was nothing to climb. The wall then stood at
+3.2 m, until the arms were shortened (Chapter 20); a 3.2 m wall has no route now, and
+the test's wall came down by the same 0.3 m as the courses.
 
 ## Suggest fixes
 
@@ -147,19 +202,23 @@ only a place where every runner stops. `assets/courses/broken.course.ron` is one
 Making it took three tries, because the solver kept finishing it. A gap of 6.6 m, wider
 than a jump at full speed carries (about 6 m), was crossed by catching the far edge with
 the hands and pulling up; so were gaps of 7, 7.5, 8 and 8.5 m. A wall is a better
-obstacle to break: a jump and a grab of its top clear a 3.2 m wall and not a 3.4 m one,
-so at 3.6 m the course is broken by 0.2 to 0.4 m.
+obstacle to break: with the arms of the time, a jump and a grab of its top cleared a
+3.2 m wall and not a 3.4 m one, so at 3.6 m the course was broken by 0.2 to 0.4 m.
+The shorter arms of Chapter 20 lowered that limit by 0.3 m, to between 2.95 m (which
+the solver clears) and 3.0 m (which it doesn't), so the same course is now broken by
+0.6 m or more. The numbers about it below are today's, except where they are marked as
+the first version's.
 
 ```sh
 cargo run -p cc-cli --release -- solve broken
 ```
 
 ```text
-A*: 36696 expanded, 37853 kept, 128005 duplicates, 1006309 steps, 0.045 s
+A*: 36434 expanded, 37489 kept, 123506 duplicates, 996174 steps, 0.046 s
 NoRoute: no route found; the farthest state reached x = 44.80 m
 ```
 
-A* proves there is no route by exhausting the reachable states, 36,696 of them; the
+A* proves there is no route by exhausting the reachable states, 36,434 of them; the
 farthest any got is 44.80 m, the foot of the wall. (The editor's live verdict says the
 same: "no route; stuck at x = 44.8 m".)
 
@@ -195,7 +254,7 @@ gives the same fixes even when the work is sliced differently:
 ### Polishing
 
 The first version kept every clearable course it met, the smallest three. On the broken
-course, in 8.8 seconds:
+course, with the arms of the time, in 8.8 seconds:
 
 ```text
 proposal 1: clearable in 10.275 s, 0.80 m of change
@@ -237,36 +296,40 @@ cargo run -p cc-cli --release -- fix broken
 
 ```text
 course: no route; stuck at x = 44.80 m
-1 proposals in 14.1 s
-proposal 1: clearable in 10.408 s, 0.35 m of change
-  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.35)  moved 0.35 m
-```
-
-Raise the ground before the wall by 35 cm. Seeds 1 and 2:
-
-```text
-proposal 1: clearable in 10.408 s, 0.35 m of change
-  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.30)  moved 0.30 m
+3 proposals in 10.8 s
+proposal 1: clearable in 10.267 s, 0.65 m of change
+  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.65)  moved 0.65 m
+proposal 2: clearable in 10.267 s, 0.65 m of change
+  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.60)  moved 0.60 m
   piece  3 Wall       (45.00, 3.60) -> (45.00, 3.55)  moved 0.05 m
+proposal 3: clearable in 10.267 s, 0.65 m of change
+  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.30)  moved 0.30 m
+  piece  3 Wall       (45.00, 3.60) -> (45.00, 3.25)  moved 0.35 m
 ```
 
+Raise the ground before the wall by 65 cm, or raise it less and lower the wall by the
+rest. Seeds 1 and 2 (`--seed 1`, `--seed 2`) give these proposals:
+
 ```text
-proposal 1: clearable in 10.408 s, 0.35 m of change
-  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.05)  moved 0.05 m
-  piece  3 Wall       (45.00, 3.60) -> (45.00, 3.30)  moved 0.30 m
-proposal 2: clearable in 10.408 s, 0.35 m of change
-  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.10)  moved 0.10 m
+proposal 1: clearable in 10.267 s, 0.65 m of change
+  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.40)  moved 0.40 m
   piece  3 Wall       (45.00, 3.60) -> (45.00, 3.35)  moved 0.25 m
-proposal 3: clearable in 10.408 s, 0.35 m of change
-  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.30)  moved 0.30 m
-  piece  3 Wall       (45.00, 3.60) -> (45.00, 3.55)  moved 0.05 m
 ```
 
-Every fix closes the same 35 cm, split differently between raising the ground and
-lowering the wall: the wall may stand at most 3.25 m above the ground in front of it.
-Annealing moved other pieces too, and pieces along the course; the polish removed every
-one of those moves, because none was needed. The suggestions together state the course's constraint more clearly than any
-single one: an explanation a designer can use on the next course.
+```text
+proposal 1: clearable in 10.267 s, 0.65 m of change
+  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.65)  moved 0.65 m
+proposal 2: clearable in 10.267 s, 0.65 m of change
+  piece  2 Ground     (37.50, 0.00) -> (37.50, 0.40)  moved 0.40 m
+  piece  3 Wall       (45.00, 3.60) -> (45.00, 3.35)  moved 0.25 m
+```
+
+Every fix closes the same 65 cm, split differently between raising the ground and
+lowering the wall: the wall may stand at most 2.95 m above the ground in front of it,
+the limit given above for a jump and a grab. Annealing moved other pieces
+too, and pieces along the course; the polish removed every one of those moves, because
+none was needed. The suggestions together state the course's constraint more clearly
+than any single one: an explanation a designer can use on the next course.
 
 Each suggestion's route is real: the test of the fixer replays every proposal's route on
 its course with the referee, and checks that only pieces near the stuck point moved:
@@ -280,16 +343,17 @@ its course with the referee, and checks that only pieces near the stuck point mo
 Both helpers are buttons in the editor's panel (Chapter 16): "Make it easier" when the
 verdict has a route, "Suggest fixes" when it has none. They run as `Work`, natively on
 the async pool and a slice per frame in a browser. When they finish, the changes are
-drawn as teal outlines where the pieces would go, with the route found on the changed
-course as a teal line, and the camera moves to them. "Apply" turns the changes into one
-edit, which one undo takes back.
+drawn as teal outlines where the pieces would go (for a fix, with the route found on
+the changed course as a teal line), and the camera moves to them. "Apply" turns the
+changes into one edit, which one undo takes back.
 
-![The World Editor in a browser, on the broken course after "Suggest fixes": the panel lists one fix, piece 2 raised by 0.35 m (its teal outline), and the teal line is the route the solver found on the fixed course: the second gap, then a jump onto the wall, a grab of its top, the climb and the drop beyond. The verdict for the course as it is still says "no route; stuck at x = 44.8 m".](../images/screens/ch17_suggest_fixes.png)
+![The World Editor on the broken course after "Suggest fixes": the panel lists three fixes, the smallest (piece 2 raised by 0.65 m) shown in teal, its outline above the ground it replaces, and the teal line is the route the solver found on the fixed course: the second gap, then a jump onto the wall, a grab of its top, the climb and the drop beyond. The verdict for the course as it is still says "no route; stuck at x = 44.8 m".](../images/screens/ch17_suggest_fixes.png)
 
-The screenshot was taken in headless Chrome (Chapter 16 explains why), 150 seconds
-after the page started loading, with the fix found. Natively the fixer takes 14 seconds;
-in a browser it has one thread, 2,000 nodes per frame and WebAssembly rather than native
-code.
+The first version of this screenshot was taken in headless Chrome (Chapter 16 explains
+why), 150 seconds after the page started loading; this one was taken natively
+(`--edit --course broken --edit-run fix`), once the fixes were found. Natively the
+fixer takes about 11 seconds; in a browser it has one thread, 2,000 nodes per frame and
+WebAssembly rather than native code.
 
 ## How it was built
 
@@ -301,9 +365,10 @@ was visible in one run of `cc-cli fix`, which is why the command prints every ch
 every proposal.
 
 "Make it easier" was simpler: its only surprise was the test's first wall, already as
-easy as lowering could make it. Its runs are slow (29 s on the warped course, natively)
-because each candidate's windows are measured with the scripted probes of Chapter 15;
-measuring only a quarter of a second each way was the main saving.
+easy as lowering could make it. Its runs are slow because each candidate's windows are
+measured with the scripted probes of Chapter 15 (29 s on the warped course, natively,
+when the climb made several moves there; 6.3 s now that it stops after one); measuring
+only a quarter of a second each way was the main saving.
 
 ## Common pitfalls
 
@@ -326,12 +391,14 @@ measuring only a quarter of a second each way was the main saving.
   a resumable `Evaluation`: weighted A* and windows measured a quarter of a second each
   way.
 - "Make it easier" is hill climbing over 10 cm and 5 cm moves of the pieces within 6 m of
-  the hardest press, keeping the best move each round; on the warped course it widened
-  the hardest press from 16 ms to 216 ms by moving one wall 20 cm earlier and 10 cm
-  higher.
+  the hardest press, keeping the best move each round. It widened the bars course's
+  hardest press from 16 to 41 ms by moving the platform after the monkey bars, the
+  rope's release from 258 to 291 ms by moving the rope, and a 2.9 m wall's from 158 to
+  208 ms by lowering it; on the warped course, whose 16 ms grab no single move widens,
+  it only made the route a tick faster.
 - "Suggest fixes" anneals the pieces around the stuck point, with SplitMix64 as a seeded
   counter-based generator, then polishes the six smallest results by undoing and
-  shrinking changes. On the broken course every fix closes the same 0.35 m between the
+  shrinking changes. On the broken course every fix closes the same 0.65 m between the
   ground and the wall.
 - Every suggestion carries the route that proves it, is reproducible by its seed, and
   is shown in the editor as teal outlines and a route, applied as one undoable edit.

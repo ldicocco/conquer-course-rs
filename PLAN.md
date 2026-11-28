@@ -1,15 +1,16 @@
 # ConquerCourse in Rust and Bevy: a step-by-step plan
 
 A plan for a partial equivalent of *ConquerCourse* (Han Qi, Level Up Coding, Nov 2026;
-a local copy may be kept in `references/`, which git ignores), built in Rust with **Bevy 0.20.1** (the newest release on
-crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
-volumes, written for Bevy 0.20) as the reference text.
+a local copy may be kept in `references/`, which git ignores), built in Rust with
+**Bevy 0.20.1** (the newest release on crates.io as of 2026-11-22), using *Bevy Beyond
+Games* (`../bevy-beyond-games`, three volumes, written for Bevy 0.20) as the reference
+text.
 
 **Status (2026-11-28):** all eleven steps are done (`crates/cc-sim`, `crates/cc-share`,
 `crates/cc-solve`, `crates/cc-lab`, `crates/cc-rig`, `crates/cc-slice`, `crates/cc-cli`,
 `crates/cc-server`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1); see README.md.
-Step 10 built three of its extras and a fourth (first person) and left three out.
-Sections 2 and 3 describe what was built where it differs from the first draft.
+Step 10 built four of its seven extras and left three out. Sections 2 and 3 describe
+what was built where it differs from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
 code and inverse kinematics, Tripo, SAM 3D and Muse Image for characters, Kimodo for
@@ -54,13 +55,15 @@ needs no AI, and Rust suits it well. The plan is built around it.
 conquer-course-rs/                 Cargo workspace, bevy = "0.20.1" defined once
   crates/
     cc-sim/      PURE RUST. Course model, character state machine, step(), input tape,
-                 state hash. Depends on serde only (libm when it needs sin/cos).
+                 state hash. Depends on serde and libm only (libm since Step 3).
     cc-solve/    Search (greedy, A*), timing windows, "make easier", "fix course".
-                 Depends on cc-sim only.
-    cc-share/    Share links: tapes and courses in a URL (Step 4).
+                 Depends on cc-sim (and libm for one cosine).
+    cc-share/    Share links: tapes and courses in a URL (Step 4); the built-in
+                 courses and the server's messages (Step 9).
     cc-cli/      Headless: solve, verify, bench, write golden hashes.      (Vol 1 Ch 11)
     cc-game/     The Bevy app: render, input, camera, animation, UI, editor, Dojo, Labs.
-    cc-server/   axum + SQLite: verify tapes, leaderboard, rate limits (Step 9).
+    cc-server/   axum + SQLite (rusqlite): verify tapes, leaderboard, rate limits
+                 (Step 9).
     cc-lab/, cc-rig/, cc-slice/   lessons (Step 7), the runner (Step 8), the World
                  Slicer (Step 10); pure crates, no Bevy.
   assets/
@@ -119,13 +122,15 @@ the tick and the seed instead of stored (book, Chapters 10–12).
 Rules that keep it deterministic (Vol 2 Ch 11 covers the same rules for Avian):
 
 - `f32` with only `+ - * / sqrt`, which IEEE 754 makes exact on every platform,
-  WebAssembly included. Take `sin`, `cos`, `atan2` and `powf` from the `libm` crate, never
-  from `std`, because `std` uses the platform's math library (Vol 2 Ch 11 measured the
-  last-bit differences on macOS). If glam is ever added, turn on its `libm` feature.
+  WebAssembly included. Take `sin`, `cos`, `atan2` and `powf` from the `libm` crate,
+  never from `std`, because `std` uses the platform's math library (Vol 2 Ch 11 measured
+  the last-bit differences on macOS). glam came in with `cc-rig` (Step 8) with only its
+  `std` feature: its `libm` feature would be unified into Bevy's glam and change Bevy's
+  math, so `cc-rig` takes its sines and cosines from `libm` directly.
 - No `HashMap` iteration in `step`. No wall-clock time. No `rand` without a seed
   (Vol 2 Ch 2).
-- Golden tests: replay committed tapes and compare the final `hash`. Run them in CI on
-  native and on `wasm32` (with `wasm-bindgen-test`).
+- Golden tests: replay committed tapes and compare the final `hash`, natively and on
+  `wasm32` (with `wasm-bindgen-test`, under node); in CI once the project has one.
 - **Don't use a general physics engine for the character.** The article's character is
   kinematic: moves have reach numbers ("grab if hands are within X m"), and a pendulum
   for the rope. A hand-written state machine is deterministic, cheap to clone (search
@@ -158,6 +163,8 @@ differently: decide the *moves × obstacles* interaction table before writing an
   `Implemented` cell.
 - Fix the body numbers here: hip height, arm reach of about 1.0 m (the article cheated
   with 2.4 m and then had to fake the animation), jump impulse, run speed, gravity 9.81.
+  (As built: 1.0 m until the rigged runner of Step 8 showed it was still too long; it
+  is 0.7 m now, a real arm's length from shoulder to grip.)
 
 ### Step 1: the headless simulator (2–3 days)
 
@@ -270,17 +277,19 @@ Book: Vol 1 Ch 10, 15, 28; Vol 2 Ch 3 (saving) and Ch 17 (recording and replay).
   budget. The article mentions UI blocking from its simulator's searches. Plan for this
   from the start.
 
-As built: the base policy and choices moved from the autopilot into
-`cc_solve::policy`; a node expands into every useful choice on each tick of a 24-tick
-window, plus a pass; duplicates by a quantized key, ties by fewer presses. A*'s
-heuristic uses the center of mass (a grab moves the feet by up to 1 m) and a speed bound
-from `Params`, less 1 cm per hold. The first search drowned in slack (slides on open
+As built: the base policy and choices moved from the autopilot into `cc_solve::policy`;
+a node expands into every useful choice on each tick of a 24-tick window, plus a pass;
+duplicates by a quantized key, ties by fewer presses. A*'s heuristic uses the center of
+mass (a grab moved the feet by a meter in one tick on the bars course) and a speed bound
+from `Params`, less 1 cm per hold (30 cm since the arm and the swing were shortened: a
+grab pushes the body farther). The first search drowned in slack (slides on open
 ground); offering a slide only near something to slide under made plain A* solve all
-eight courses (0.000–2.55 s). Greedy and weighted A* are strategies too. A timing
-window is where a moved press still lets the route's remaining keys, in order, finish
-within 0.25 s (a scripted re-plan); fixing later presses or re-planning freely both gave
-nonsense. The game solves on the async pool natively and 2,000 nodes per frame in a
-browser; the route is the ideal ghost and the drum lane (book, Chapters 14–15).
+eight courses (0.000–2.55 s then; under 2 s now). Greedy and weighted A* are strategies
+too. A timing window is where a moved press still lets the route's remaining keys, in
+order, finish within 0.25 s (a scripted re-plan); fixing later presses or re-planning
+freely both gave nonsense. The game solves on the async pool natively and 2,000 nodes
+per frame in a browser; the route is the ideal ghost and the drum lane (book, Chapters
+14–15).
 
 Book: Vol 1 Ch 12 (performance, parallelism), Ch 13 (async tasks); Vol 2 Ch 12
 (routing and A*).
@@ -308,11 +317,11 @@ As built: `Phase::Edit` (F2), a `PieceView` root per piece, mesh picking with ob
 drags snapped to 10 cm and committed at the end, `Edit` diffs with undo/redo, an
 anchored egui window (egui 0.36 has no `SidePanel`), the live verdict with weighted A*
 (300,000 nodes) while editing. `cc_solve::tune`: "make it easier" hill-climbs around the
-hardest press (warped: 16 ms to 216 ms); "suggest fixes" anneals around the stuck point
-with a seeded SplitMix64, then polishes the best results by undoing and shrinking
-changes (`broken`: the wall may be at most 3.25 m above the ground before it). Both run
-on the async pool natively and sliced in a browser; `cc-cli easier`, `cc-cli fix`
-(book, Chapters 16–17).
+hardest press (warped, when it was built: 16 ms to 216 ms); "suggest fixes" anneals
+around the stuck point with a seeded SplitMix64, then polishes the best results by
+undoing and shrinking changes (`broken`: the wall may be at most 2.95 m above the ground
+before it; 3.25 m with the longer arms of the time). Both run on the async pool natively
+and sliced in a browser; `cc-cli easier`, `cc-cli fix` (book, Chapters 16–17).
 
 ### Step 7: Dojo and Labs (3–5 days, more as you add lessons)
 
@@ -360,16 +369,24 @@ contrast (book, Chapters 18–19).
 
 As built: no asset pack and no Blender work; a program makes the character. A new pure
 crate, `cc-rig`, builds a 16-joint skeleton from `Params` (shoulders at
-`shoulder_height`, grips `arm_reach` below them: long arms, kept on purpose), keys 11
-clips as data, makes a body of simple solids bound rigidly to joints, and writes
-`assets/characters/runner.glb` byte-identically (libm, serde structs); `cc-cli rig`
-checks it like a golden file and `rig --write` rewrites it. `cc_rig::drive` maps a
-state to clips and phases with no clock (the run cycle by distance, the jump by vy,
-...) and to hand targets; free hands reach only when the referee's reach test would let
-them grab. Two-bone IK by the law of cosines, clamped to the bones. The game embeds the
-file, seeks paused clips each frame, cross-fades weights, and runs the IK between
-Bevy's animation systems and transform propagation. Tests hold poses to the referee's
-boxes and put every hand on its hold over the golden runs (book, Chapter 20).
+`shoulder_height`, grips `arm_reach` below them), keys 11 clips as data, makes a body
+of simple solids bound rigidly to joints, and writes `assets/characters/runner.glb`
+byte-identically (libm, serde structs); `cc-cli rig` checks it like a golden file and
+`rig --write` rewrites it. `cc_rig::drive` maps a state to clips and phases with no
+clock (the run cycle by distance, the jump by vy, ...) and to hand targets; free hands
+reach only when the referee's reach test would let them grab. Two-bone IK by the law
+of cosines, clamped to the bones. The game embeds the file, seeks paused clips each
+frame, cross-fades weights, and runs the IK between Bevy's animation systems and
+transform propagation. Tests hold poses to the referee's boxes and put every hand on
+its hold over the golden runs (book, Chapter 20). The skeleton made the reach visible:
+1.0 m arms put the hands at knee height. They were kept at first, to show the
+referee's reach instead of hiding it; after Step 10 the rules changed, not the mesh,
+which may never fake reach: `arm_reach` is 0.7 m and the overhead reach 2.1 m, and the
+bars, the rope and the walls of the warped course were lowered 0.3 m so that a hanging
+body's feet stay where they were. In the same revision `swing_length` went from 1.5 to
+1.2 m, so that a hanging body's center of mass stays at the hips, 0.9 m above the feet;
+the swings got shorter and faster. Every golden file (a course's fingerprint includes
+its `Params`) and the character were regenerated.
 
 ### Step 9: server, leaderboard, abuse limits (3–4 days)
 
@@ -387,17 +404,17 @@ As built: `cc-server` on axum 0.8 and rusqlite 0.43 (bundled SQLite; every reque
 already runs on a blocking thread for its replay, so sqlx's async buys nothing), with
 tower_governor (20 requests, then one per 250 ms, per address) and tower-http (CORS,
 `--web` serves the browser build). A ranked run must finish and match the tick and hash
-the game reported (the claim), or it is refused with both results. A shared course
-comes with a run that finishes it, replayed instead of searched (21 µs against up to
-2.55 s), and is listed once another player finishes it. Names are word-word-number
-from two lists of 64 words; tokens are kept as SHA-256 hashes; no address and no free
-text is stored. Policy: 30 runs and 3 courses per player per day, 3 new players per
-address per day; boards of all time and of this week (Monday UTC); expiry after 30 days
-(unlisted) or 14 (listed), keepers at 10 players; `cc-server sweep` and `audit`. The
-messages and the built-in courses moved to `cc-share`. The game's client is ehttp 0.7
-with an inbox: P publishes, B switches the board, the board's best is replayed before
-it races, the editor shares courses with the solver's route as proof, and the menu
-lists community courses (book, Chapter 21).
+the game reported (the claim), or it is refused with both results. A shared course comes
+with a run that finishes it, replayed instead of searched (21 µs against up to 2.55 s
+then, about 2 s now), and is listed once another player finishes it. Names are
+word-word-number from two lists of 64 words; tokens are kept as SHA-256 hashes; no
+address and no free text is stored. Policy: 30 runs and 3 courses per player per day, 3
+new players per address per day; boards of all time and of this week (Monday UTC);
+expiry after 30 days (unlisted) or 14 (listed), keepers at 10 players; `cc-server sweep`
+and `audit`. The messages and the built-in courses moved to `cc-share`. The game's
+client is ehttp 0.7 with an inbox: P publishes, B switches the board, the board's best
+is replayed before it races, the editor shares courses with the solver's route as proof,
+and the menu lists community courses (book, Chapter 21).
 
 ### Step 10: optional extras
 
@@ -457,5 +474,15 @@ worth reproducing.
 `serde`, `ron`, `glam` (feature `libm`), `libm`, `bevy_common_assets` /
 `bevy_asset_loader`, `bevy_rand` / `bevy_prng` (for cosmetic randomness only; `cc-sim`
 needs a seeded generator for cannonballs, to be chosen in Step 3 within its serde-only
-rule, for example a hand-written SplitMix64), `base64`, `zstd` (or `lz4_flex` for a pure-Rust
-wasm build), `axum`, `sqlx`, `tower_governor`. Avian 0.8 only for decoration.
+rule, for example a hand-written SplitMix64), `base64`, `zstd` (or `lz4_flex` for a
+pure-Rust wasm build), `axum`, `sqlx`, `tower_governor`. Avian 0.8 only for decoration.
+
+As built (the root `Cargo.toml` defines them once): `bevy 0.20.1`,
+`leafwing-input-manager 0.22` (keyboard only), `bevy_egui 0.43` and `egui_plot 0.37`,
+`serde`, `ron`, `clap`, `libm`; `glam` with only `std` (see section 2), `serde_json`,
+and `gltf` in tests, for the character; `base64` and `miniz_oxide` (deflate) for links,
+since tapes need no compression; `wasm-bindgen` and `web-sys` for the browser;
+`axum`, `tokio`, `tower`, `tower-http`, `tower_governor`, `rusqlite` (not sqlx), `sha2`
+and `getrandom` for the server; `ehttp` for the game's client. Courses load without an
+asset plugin, cannonballs need no random crate (a SplitMix64 in `cc-sim`), and Avian
+was not needed.

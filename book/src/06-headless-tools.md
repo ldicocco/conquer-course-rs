@@ -17,15 +17,15 @@ policy that runs a deterministic simulator.
 
 **In this chapter you will learn:**
 
-- what each `cc-cli` command does, and how to read a tick-by-tick trace;
+- what the `cc-cli` commands of Step 1 do, and how to read a tick-by-tick trace;
 - how a rollout policy decides when to press a button, by simulating the future;
 - why a look-ahead measured in time can be fooled by slowing down, and one measured in
   distance can't;
 - how a goal that falls a few centimeters before an edge makes success depend on where
   ticks happen to land, and how instrumenting the rollouts found it;
 - why "press only if it clearly helps" is a better rule than "press if it works";
-- how fast the referee is (60 to 100 million ticks per second on one core) and how to
-  measure it honestly.
+- how fast the referee is (tens of millions of ticks per second on one core) and how
+  to measure it honestly.
 
 ## The command-line tool
 
@@ -35,7 +35,11 @@ policy that runs a deterministic simulator.
 {{#include ../../crates/cc-cli/src/main.rs:commands}}
 ```
 
+`cc-cli --help` prints the doc comments as a list:
+
 ```text
+Headless tools for the ConquerCourse simulator
+
 Usage: cc-cli <COMMAND>
 
 Commands:
@@ -45,14 +49,26 @@ Commands:
   autopilot  Make a tape with the greedy rollout policy
   golden     Check the golden files against the current simulator, or rewrite them
   bench      Measure simulator steps per second
+  solve      Search for the fastest route over decision points (Step 5)
+  easier     Widen a course's narrowest timing window by small moves of pieces (Step 6)
+  fix        Propose small moves of pieces that make an uncleared course clearable (Step 6)
+  lab        Print a lesson of the Dojo or the Labs as a table (Step 7)
+  rig        Check the runner's glTF file against the rig builder, or rewrite it (Step 8)
   link       Make a share link, or check one with the referee (Step 4)
+  slice      Slice OpenStreetMap buildings along a line into a rooftop course, at the largest scale the solver clears (Step 10)
   help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
 ```
 
-`table` and `params` were introduced in Chapters 2 and 3; with `--markdown` they produce
-the tables of Appendices C and D, so those appendices are generated from the code and
-can't fall out of date. `golden` was the subject of Chapter 5, and `link`, added in Step 4, belongs to
-Chapter 13. Appendix B lists every option.
+The first six came with Steps 0 to 2. `table` and `params` were introduced in
+Chapters 2 and 3; with `--markdown` they produce the tables of Appendices D and C, so
+those appendices are generated from the code and can't fall out of date. `golden` was
+the subject of Chapter 5; `run`, `autopilot` and `bench` are this chapter's. Each later
+command belongs to the chapter of its step: `link` to Chapter 13, `solve` to Chapters 14
+and 15, `easier` and `fix` to Chapter 17, `lab` to Chapters 18 and 19, `rig` to
+Chapter 20 and `slice` to Chapter 22. Appendix B lists every option.
 
 Every command that takes a course accepts either a name from `assets/courses/` or a
 path:
@@ -66,8 +82,9 @@ course the simulator accepts, with the same validation errors (Chapter 3).
 
 ## Reading a trace
 
-`cc-cli run COURSE TAPE` replays a tape and prints its summary. With `--trace N`, it
-also prints the state every N ticks and on every tick with an event:
+`cc-cli run COURSE TAPE` replays a tape and prints its summary. The tape can be a
+`.tape.ron` file or a golden file, whose tape it reads. With `--trace N`, it also prints
+the state every N ticks and on every tick with an event:
 
 ```rust
 {{#include ../../crates/cc-cli/src/main.rs:trace_run}}
@@ -77,7 +94,13 @@ The trace replays the tape itself with `input_at` and `step`, instead of calling
 `replay`, so that it can print between ticks. Each line shows the state *after* the
 tick, together with the input that was held *during* it. Printing every tick with an
 event, not just every N, means no landing or slide is ever skipped. Here is the
-autopilot's run of the training course, printed every 60 ticks (half a second):
+autopilot's run of the training course, from its golden file, printed every 60 ticks
+(half a second):
+
+```sh
+cargo run -p cc-cli --release -- run training \
+    crates/cc-sim/tests/golden/training.golden.ron --trace 60
+```
 
 ```text
   tick    t (s)       x       y      vx      vy  mode                     input          events
@@ -111,17 +134,18 @@ autopilot's run of the training course, printed every 60 ticks (half a second):
 RunSummary { outcome: Finished, ticks: 1406, final_hash: 332726385450833587 }  (11.717 s, 9 presses)
 ```
 
-Read it with the course from Chapter 3 next to it. The runner reaches 7.000 m/s after 84
-ticks and keeps it. The first jump takes off at x = 20.162, *past* the end of the first
-ground at 20.0: the body is 0.4 m wide and stays supported until its center is 20 cm
-past the edge, and the autopilot uses that margin. The wall at 30.0 is cleared at a
-height of 0.785 m. The slide shows on trace tick 673 (tape tick 672: Chapter 5 explains
-the difference of one), when the front of the body is 2 cm from the beam's face at 38.0
-(the center was at 37.779 one tick earlier, plus half the 0.4 m width): the last
-possible moment. By tick 780 the runner has stood up and is back to full speed. The run
-off the step at 60.0 is a fall, not a jump (no `JUMPED`), and the landing at -2.5 m is
-braced. A trace is the cheapest debugger the project has, and the autopilot's story
-below is mostly a story of traces.
+Read it with the course from Chapter 3 next to it. The runner gains 5 m/s in the first
+half second (10 m/s²), reaches 7.000 m/s on tick 84 and keeps it. The first jump starts
+from x = 20.104 (trace tick 369, not printed) and is at 20.162 after its first tick,
+*past* the end of the first ground at 20.0: the body is 0.4 m wide and stays supported
+until its center is 20 cm past the edge, and the autopilot uses that margin. On trace
+tick 540 the feet are 0.785 m up, above the 0.7 m wall that starts at 30.0. The slide
+shows on trace tick 673 (tape tick 672: Chapter 5 explains the difference of one). It
+started from x = 37.779, with the front of the body (the center plus half the 0.4 m
+width) 2 cm from the beam's face at 38.0: the last possible moment. By tick 780 the
+runner has stood up and is back to full speed. The run off the step at 60.0 is a fall,
+not a jump (no `JUMPED`), and the landing at -2.5 m is braced. A trace is the cheapest
+debugger the project has, and the autopilot's story below is mostly a story of traces.
 
 ## A policy that looks ahead
 
@@ -132,9 +156,9 @@ sequences of presses, the solver of Step 5. In Step 1 something much simpler was
 a **greedy rollout policy**.
 
 A rollout policy decides what to do *now* by simulating what would happen next. The
-referee makes this cheap: clone the small state (32 bytes in Step 1), step the clone a
-few hundred times with some inputs, look at the result, throw the clone away. The
-autopilot does this for every tick of a run:
+referee makes this cheap: clone the small state (32 bytes in Step 1, 48 since Step 3),
+step the clone a few hundred times with some inputs, look at the result, throw the
+clone away. The autopilot does this for every tick of a run:
 
 1. Hold the **base input**: RIGHT, and DOWN while falling (a brace costs nothing on a
    soft landing and saves 0.7 s on a hard one, Chapter 4).
@@ -146,7 +170,7 @@ Step 3 taught the same loop to grab and to let go, with two more candidates and 
 input that holds on (Chapter 11); for running, jumping and sliding it decides exactly as
 before. That is the whole idea. The hard part, it turned out, is the word "fine".
 
-![The autopilot's decision on every tick: roll out the base input; if it fails, look for a press that succeeds and clearly helps, and make it only if waiting a tick would no longer work.](../images/ch06-autopilot.svg)
+![The autopilot's decision on every tick, as Step 1 built it: roll out the base input; if it fails, try JUMP, then DOWN, and press the first that succeeds and clearly helps, but only if waiting a tick would no longer work.](../images/ch06-autopilot.svg)
 
 ## Seven versions of "fine"
 
@@ -186,11 +210,10 @@ fn survives(track: &Track, s: &SimState, first: Input, steps: &mut u64) -> bool 
 }
 ```
 
-All three courses finished: flat in 539 ticks with one press (RIGHT, at tick 0), gaps
-in 1229 ticks with 13
-presses, training in 1556 ticks with 13 presses. But the tapes were strange. The first
-action on the gaps course was a slide, at tick 132, more than 8 m before the first gap.
-The training course started with a slide too, at tick 226.
+All three courses finished: flat in 539 ticks with one press (RIGHT, at tick 0), gaps in
+1229 ticks with 13 presses, training in 1556 ticks with 13 presses. But the tapes were
+strange. The first action on the gaps course was a slide, at tick 132, more than 8 m
+before the first gap. The training course started with a slide too, at tick 226.
 
 The reason is visible in the definition. A gap 1.6 s ahead makes the base input fail,
 because the fall happens inside the 1.5 s horizon. A jump *now* lands short, in the gap,
@@ -225,8 +248,8 @@ because both of its problems had the same root and the next version removed it. 
 slides were still the horizon trick, now played one tick later each time. The timeout
 came from the new rule having no floor: a runner that is not moving produces the same
 future one tick later, so "this still works next tick" is true forever, and the policy
-waits forever. The next version added a minimum speed for waiting (`MIN_WAIT_SPEED`, 0.5
-m/s).
+waits forever. The next version added a minimum speed for waiting (`MIN_WAIT_SPEED`,
+0.5 m/s).
 
 ### Version 3: look ahead in distance
 
@@ -247,8 +270,8 @@ ticks with 14 presses, still began with a slide:
    131    1.092   6.221   0.000   7.000   0.000  Sliding { ticks_left: 72 } RIGHT|DOWN     SLID
 ```
 
-That slide is at x = 6.2. The first gap starts at 15.0, so the 9 m goal (at 15.22) is
-just past it.
+That slide is at x = 6.2. The first gap starts at 15.0, so the 9 m goal, read from the
+trace as 15.22, is just past it.
 
 ### Version 4: accept any state at the goal
 
@@ -292,9 +315,9 @@ x = 7.8 printed this:
 ```
 
 Every failing rollout ended the same way: the runner falls into the first gap and hits
-the side of the far ground at x = 16.8 (its face is at 17.0, minus the half-width), 0.3
-m below the top. Now look at the rollout that *succeeded*: the slide that started at x =
-7.7958. Its goal was $7.7958 + 9 = 16.7958$. The falling body reached 16.7958, four
+the side of the far ground at x = 16.8 (its face is at 17.0, minus the half-width),
+0.3 m below the top. Now look at the rollout that *succeeded*: the slide that started at
+x = 7.7958. Its goal was $7.7958 + 9 = 16.7958$. The falling body reached 16.7958, four
 millimeters before the wall stopped it at 16.8, and Version 4 counted any state at the
 goal as success. A runner falling to its death passed the test because it crossed the
 goal line a few millimeters before hitting the wall. The base runner from the same
@@ -313,12 +336,13 @@ slides:
 ```
 
 The goal of that rollout was $6.1625 + 9 = 15.1625$. The ground ends at 15.0, and the
-body stays supported until its center passes $15.0 + 0.2 = 15.2$. So the goal sat **3.75
-cm before the edge**. The sliding runner, moving at a slightly different speed, had a
-tick that landed at x = 15.1667: past the goal, still on the ground, success. The base
-runner from the same point, at 7 m/s, moves 5.83 cm per tick; its ticks straddled that
-3.75 cm window differently, and its first sample past the goal was already in the air.
-Same course, same goal, opposite verdicts, decided by where the ticks happened to fall.
+body stays supported until its center passes $15.0 + 0.2 = 15.2$. So the goal sat
+**3.75 cm before the edge**. The sliding runner, moving at a slightly different speed,
+had a tick that landed at x = 15.1667: past the goal, still on the ground, success. The
+base runner from the same point, at 7 m/s, moves 5.83 cm per tick; its ticks straddled
+that 3.75 cm window differently, and its first sample past the goal was already in the
+air. Same course, same goal, opposite verdicts, decided by where the ticks happened to
+fall.
 
 This is the bug in its general form: **a pass/fail test at a sharp boundary, evaluated
 on discrete samples, depends on the phase of the samples**. Slowing down changes the
@@ -361,9 +385,9 @@ blocked at the beam's face, gains the length of the beam. It is accepted. The th
 doesn't need tuning to be "about right", only to be much larger than one tick of travel
 (5.8 cm) and much smaller than any real obstacle.
 
-All three courses came out clean, and they have been the golden tapes since: flat in 539
-ticks with one press, gaps in 1191 ticks with 13, training in 1406 ticks with 9. Every
-press in them has a purpose you can name.
+All three courses came out clean, and their golden tapes have held these inputs ever
+since: flat in 539 ticks with one press, gaps in 1191 ticks with 13, training in 1406
+ticks with 9. Every press in them has a purpose you can name.
 
 ## The autopilot as it is
 
@@ -374,12 +398,17 @@ The constants record the whole story:
 ```
 
 The base input braces while falling. Since Step 3 it also holds on, grabs and catches
-lips, which Chapter 11 explains. Since Step 5 it lives in `crates/cc-solve/src/policy.rs`,
-because the solver uses the same policy between its decisions (Chapter 14):
+lips, which Chapter 11 explains. Since Step 5 it lives in
+`crates/cc-solve/src/policy.rs`, because the solver uses the same policy between its
+decisions (Chapter 14):
 
 ```rust
 {{#include ../../crates/cc-solve/src/policy.rs:base_input}}
 ```
+
+The block also holds two helpers. `over_bed` keeps the brace off a trampoline, where it
+would stop the bounce (Chapter 12). `something_to_slide_under` is the solver's: it
+decides where a slide is worth trying (Chapter 14), and the autopilot never calls it.
 
 And the main loop puts the pieces together, with the last-moment rule and its speed
 floor inside. In Step 1 the candidates were the two buttons `JUMP` and `DOWN`; the
@@ -389,9 +418,16 @@ floor inside. In Step 1 the candidates were the two buttons `JUMP` and `DOWN`; t
 {{#include ../../crates/cc-cli/src/autopilot.rs:autopilot}}
 ```
 
-Only a *fresh* press is tried: if JUMP is already held, holding it again does nothing,
-because the simulator derives presses itself (Chapter 4). The output on the training
-course lists every input change and the cost of all the looking ahead:
+`find_map` walks `Choice::ALL` in order and stops at the first choice that is worth it.
+Inside the closure, `?` skips a choice that does nothing in this state: `Choice::input`
+returns `None` for a press of a button already held, because the simulator derives
+presses itself (Chapter 4), and for a release with nothing to let go of. The
+last-moment rule then asks whether the same choice, taken one tick later from the state
+after one tick of base input, would still beat the base rollout measured now. If it
+would, and the runner is moving at least `MIN_WAIT_SPEED`, and the waited tick neither
+ends the run nor runs into a wall or a cannonball, the policy holds the base input and
+asks again on the next tick. The output on the training course lists every input
+change and the cost of all the looking ahead:
 
 ```text
 RunSummary { outcome: Finished, ticks: 1406, final_hash: 332726385450833587 }  (11.717 s, 9 presses, 411160 steps of look-ahead)
@@ -421,14 +457,14 @@ candidates account for the difference, and the input changes are the same.
 
 ### What the autopilot is not
 
-The autopilot is greedy: it considers one press at a time, one tick ahead of its
-decision, and never plans a sequence. It can't find the faster of two routes, it can't
-tell you how forgiving a course is, and on a course that needs two presses in quick
-succession (jump, then immediately slide on landing) it may fail where a person
-succeeds. It exists to make golden tapes and nothing more. Step 5's solver (Chapter 14)
-searches over decision points with the same base policy and choices, and its A* routes
-are as fast as the autopilot's on five courses and faster on three: by 0.80 s on
-`warped`, 1.28 s on `rope` and 3.14 s on `bars`.
+The autopilot is greedy: it considers one press at a time, looks one tick past it only
+to decide whether to wait, and never plans a sequence. It can't find the faster of two
+routes, it can't tell you how forgiving a course is, and on a course that needs two
+presses in quick succession (jump, then immediately slide on landing) it may fail where
+a person succeeds. It exists to make golden tapes and nothing more. Step 5's solver
+(Chapter 14) searches over decision points with the same base policy and choices, and
+its A* routes are as fast as the autopilot's on five courses and faster on three: by
+0.66 s on `warped`, 1.26 s on `rope` and 3.53 s on `bars`.
 
 ## How fast is the referee?
 
@@ -440,23 +476,23 @@ number of ticks by the time:
 ```
 
 ```text
-2000 replays, 2812000 steps in 0.046 s: 60.7 M steps/s on one core (check 078609a3e516d670)
-5000 replays, 5955000 steps in 0.060 s: 99.2 M steps/s on one core (check e29c79c7ca9a7020)
+2000 replays, 2812000 steps in 0.042 s: 66.5 M steps/s on one core (check 1303296a49455670)
+5000 replays, 5955000 steps in 0.077 s: 77.0 M steps/s on one core (check 05becf3b176d20e0)
 ```
 
 The first line is the training course, the second the gaps course with `--runs 5000`,
-both in release builds on an Apple Silicon Mac. The numbers move around: a run of the
-dev build (our code at opt-level 1) gave 82.6 M steps/s on the training course, *faster*
-than the release run above, which says less about the builds than about noise: a
-measurement of 30 to 60 ms is short enough for scheduling and frequency scaling to
-matter. Take the order of magnitude: **tens of millions of ticks per second on one
-core**, around 10 to 16 nanoseconds per tick. For the solver of Step 5, that means a
-million candidate ticks cost 10 to 20 ms, which is what makes searching on every edit in
-the World Editor (Chapter 16) plausible.
-
-Step 3 made the tick larger without changing the order of magnitude. After Step 3,
-three release runs on the training course on an Apple Silicon Mac gave 61.7, 66.9 and
-70.2 M steps/s, and the gaps course with `--runs 5000` gave 75.0 M steps/s.
+both release builds on an Apple Silicon Mac (an M4 Pro). The numbers move around: three
+runs in a row on the training course gave 66.2, 66.9 and 66.5 M steps/s, and two on the
+gaps course 77.0 and 73.6. In Step 1 the same two commands measured 60.7 and
+99.2 M steps/s, and a run of the dev build (our code at opt-level 1) gave 82.6 M steps/s
+on the training course, *faster* than that release run, which says less about the builds
+than about noise: a measurement of a few tens of milliseconds is short enough for
+scheduling and frequency scaling to matter. Step 3 made the tick larger, and the numbers
+barely moved (61.7 to 70.2 M steps/s on the training course right after it). Take the
+order of magnitude: **tens of millions of ticks per second on one core**, around 10 to
+16 nanoseconds per tick. For the solver of Step 5, that means a million candidate ticks
+cost 10 to 20 ms, which is what makes searching on every edit in the World Editor
+(Chapter 16) plausible.
 
 The `check` value guards against a compiler too clever for the benchmark: if nothing
 used the replay results, the optimizer could remove the replays. It sums the final
@@ -509,7 +545,8 @@ need it.
 ## Summary
 
 - `cc-cli` runs everything headless: the primitives table, the body's numbers, replays
-  with traces, the autopilot, golden checks and a benchmark.
+  with traces, the autopilot, golden checks and a benchmark; later steps add their own
+  commands.
 - A trace prints the state after each tick with the input held during it, and every tick
   with an event; it is the project's cheapest debugger.
 - The autopilot is a greedy rollout policy: hold RIGHT (and brace while falling),
@@ -525,8 +562,9 @@ need it.
 
 1. Remove the minimum gain (set `MIN_GAIN_M` to 0) and run `cc-cli autopilot gaps`.
    Where does the first slide appear now?
-   *Hint:* it should reproduce one of the versions above; compare the tick with 120, 131
-   and 159.
+   *Hint:* it should reproduce one of the versions above. The autopilot lists tape
+   ticks, one less than the trace ticks quoted for the versions (Chapter 5); compare
+   with 120, 131 and 159.
 2. Add an `--explain` flag to `cc-cli autopilot` that prints, for every press, the reach
    of the base rollout and of the chosen press.
    *Hint:* `Rollout` already has `reach`; return it from `worth_it` too.

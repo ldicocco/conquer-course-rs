@@ -36,7 +36,7 @@ game:
 
 - `crates/cc-share`, which turns a course and a tape into a link and back. It is a
   crate of its own because `cc-sim` depends on no format crate (Chapter 1's rule), and
-  a link needs base64 and deflate. The future server will link it too.
+  a link needs base64 and deflate. The server of Step 9 links it too.
 - `crates/cc-game/src/flow.rs`, the game around a run: the menu, the countdown, the
   results, best runs and the choice of ghost.
 - `crates/cc-game/src/store.rs`, where best runs are kept (a file natively,
@@ -62,18 +62,19 @@ because the step depends on them:
 ```
 
 The plan called the last phase `Finished`; a fall ends a run too, so it is `Ended`.
-The plugin of Chapter 7 now inserts the state, chosen by whoever builds the app:
-`Menu` for play, `Running` for replays, screenshots and tests, which have no one to
-press Enter.
+The last two variants came later: `Edit` with the World Editor (Chapter 16) and `Lab`
+with the Dojo (Chapter 18). The plugin of Chapter 7 now inserts the state, chosen by
+whoever builds the app: `Menu` for play, `Running` for replays, screenshots and tests,
+which have no one to press Enter.
 
 ```rust
 {{#include ../../crates/cc-game/src/run.rs:plugin}}
 ```
 
-Three lines carry the phases. The step runs only `in_state(Phase::Running)`, so no
-tick happens in the menu or during the countdown. Entering `Menu` or `Countdown`
-resets the run. Entering `Ended` freezes the view. `step_run` asks for `Ended` itself,
-in the tick that ends the run.
+A few lines carry the phases. The step runs only `in_state(Phase::Running)`, so no
+tick happens in the menu or during the countdown. Entering `Menu` or `Countdown` (and,
+since Step 6, `Edit`) resets the run. Entering `Ended` freezes the view. `step_run`
+asks for `Ended` itself, in the tick that ends the run.
 
 ### A restart is a transition
 
@@ -147,12 +148,12 @@ it, filled from the phase every frame:
 {{#include ../../crates/cc-game/src/flow.rs:draw_screens}}
 ```
 
-`ScreenData` is another `SystemParam`, for the same reason as `Switch`: seven resources
-and two text nodes as separate arguments would trip Clippy's `too_many_arguments`, and
-the struct says
-what the screens are drawn from. The banner has a text shadow. Chapter 9 removed Bevy's
-default shadow from the HUD because it doubled small text; at 44 pixels over a light
-sky, a shadow is what makes the banner readable.
+`ScreenData` is another `SystemParam`, for the same reason as `Switch`: eight resources
+(the solver's `Verdict` joined them in Step 5) and two text nodes as separate arguments
+would trip Clippy's `too_many_arguments`, and the struct says what the screens are
+drawn from. The banner has a text shadow. Chapter 9 removed Bevy's default shadow from
+the HUD because it doubled small text; at 44 pixels over a light sky, a shadow is what
+makes the banner readable.
 
 ![The menu, opened from a link: the eight built-in courses with your best times (none yet), and the ghost, a shared run of 11.72 s. The runner waits at the spawn of the course under the cursor.](../images/screens/ch13_menu.png)
 
@@ -215,24 +216,29 @@ the countdown:
 
 ### Drawing it
 
-The view had one figure, marked `PlayerView`. Now it has two, built by one function
-with a palette: the runner in its navy gi, the ghost in a single pale, see-through,
-unlit material. Each figure carries `Figure(Who)`, and the systems that place and pose
-figures look up whose states to draw:
+The view had one figure, marked `PlayerView`. Step 4 made it two, built by one
+function with a palette: the runner in its navy gi, the ghost in a single pale,
+see-through, unlit material. (Since Step 8 both figures are the rigged runner of
+Chapter 20, and the ghost's copy gets the same pale material.) Each figure carries
+`Figure(Who)`, and the systems that place and pose figures look up whose states to
+draw:
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:place_player}}
 ```
 
 `states` returns `None` when there is no ghost, and the ghost figure is hidden. The
-pose system does the same for the lean, the crouch, the hanging angle and the arms.
-Ropes follow whoever hangs on them, the runner first. Cannonballs need nothing: they
-are a formula of the tick (Chapter 12), and the run and the ghost are at the same tick.
+system that poses the figures calls it too: in Step 4 for the lean, the crouch, the
+hanging angle and the arms; since Chapter 20, to drive the rig. Ropes follow whoever
+hangs on them, the runner first. Cannonballs need nothing: they are a formula of the
+tick (Chapter 12), and the run and the ghost are at the same tick.
 
 The first screenshot of the race showed the ghost casting a solid, dark shadow on the
-ground, which looked wrong for something see-through. `spawn_figure` takes an extra
-bundle that goes on every mesh of the figure: `()` for the runner, `NotShadowCaster`
-for the ghost.
+ground, which looked wrong for something see-through. Step 4's `spawn_figure` took an
+extra bundle that went on every mesh of the figure: `()` for the runner,
+`NotShadowCaster` for the ghost. The rigged figures keep the rule: `glaze_ghost`, in
+`character.rs`, gives every mesh of the ghost's scene the pale material and
+`NotShadowCaster`.
 
 ![A replay of the training course racing a ghost that started half a second late: the see-through ghost is 3.5 m behind (0.5 s at 7 m/s), as the HUD says, and casts no shadow.](../images/screens/ch13_race.png)
 
@@ -248,10 +254,11 @@ The HUD gained one line:
 
 ### Which run is the ghost
 
-A ghost can come from three places: your best run on this machine, a share link, or a
-tape file given with `--ghost`. Two rules would be reasonable: "the ghost is your
-best" or "the ghost is the run you were sent". The game uses a third, which covers both
-and needs no setting:
+In Step 4 a ghost came from one of three places: your best run on this machine, a
+share link, or a tape file given with `--ghost` (later steps add the solver's route
+and the server's leaderboard). Two rules would be reasonable: "the ghost is your best"
+or "the ghost is the run you were sent". The game uses a third, which covers both and
+needs no setting:
 
 ```rust
 {{#include ../../crates/cc-game/src/flow.rs:ghost_rule}}
@@ -259,8 +266,12 @@ and needs no setting:
 
 The ghost is the run to beat: the fastest finished run known for this course. Open a
 link with a faster run than yours, and you race it. Beat it, and your run becomes the
-ghost. A tape given on the command line is kept whatever its time, because it was asked
-for; that is what the screenshots in this chapter use.
+ghost. A ghost that doesn't finish is replaced by any run that does. A tape given on
+the command line is kept whatever its time, because it was asked for; that is what the
+screenshots in this chapter use. The match on the origin is exhaustive, so each later
+origin had to say where it stands: the solver's route gives way to any finished run of
+yours (Chapter 14), and a leaderboard's run is compared by time like a shared one
+(Chapter 21).
 
 At the end of every live run, the records are kept by this rule:
 
@@ -318,21 +329,21 @@ cargo run -p cc-cli -- link make training crates/cc-sim/tests/golden/training.go
 run     Finished in 11.717 s; 17 changes of input, 9 presses
 tape    RON 180 bytes, binary 45 bytes (deflated it would be 39), base64url 60 characters
 link    82 characters
-?course=training&tape=ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
+?course=training&tape=ARoWgdm1_L62AALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
 ```
 
 For all eight golden runs:
 
 | Course | Changes | RON (bytes) | Binary (bytes) | Deflated binary |
 |---|---|---|---|---|
-| flat | 1 | 44 | 11 | 13 |
-| gaps | 21 | 218 | 53 | 48 |
+| flat | 1 | 43 | 11 | 13 |
+| gaps | 21 | 219 | 53 | 48 |
 | training | 17 | 180 | 45 | 39 |
-| warped | 11 | 132 | 35 | 40 |
-| bars | 27 | 277 | 65 | 70 |
-| rope | 8 | 104 | 27 | 29 |
-| bounce | 7 | 94 | 24 | 26 |
-| cannons | 11 | 128 | 33 | 30 |
+| warped | 11 | 133 | 35 | 40 |
+| bars | 27 | 279 | 65 | 70 |
+| rope | 8 | 105 | 27 | 29 |
+| bounce | 7 | 95 | 24 | 26 |
+| cannons | 11 | 130 | 33 | 30 |
 
 A run is tens of bytes, not hundreds. Tapes are run-length encoded from the start
 (Chapter 5), and a run changes its buttons a few times per second at most. At this
@@ -370,6 +381,11 @@ goes into a query string with no escaping:
 ```rust
 {{#include ../../crates/cc-share/src/lib.rs:text}}
 ```
+
+The `?` after a base64 decode turns its error into `LinkError::Base64`, through a
+`From` impl beside `LinkError`. A course that inflates past the limit, or to bytes that
+are not UTF-8, is `LinkError::Deflate`; RON that doesn't parse, or a course that fails
+validation, is `LinkError::Course`.
 
 ### Courses in a link
 
@@ -438,18 +454,21 @@ gained a check, the one change to the referee in this step:
 ```
 
 It is in `cc-sim`, not `cc-share`, because the invariants belong to `Tape`, and every
-other way a tape arrives (a file, a submitted run on the future server) needs the same
-check. The golden test now also checks every golden tape, which proves that recorded
-tapes pass. `Input::ALL` is the mask of the six buttons that exist.
+other way a tape arrives (a file, a run submitted to the server of Chapter 21) needs
+the same check. `array_windows` gives each pair of neighboring changes as a
+fixed-size array, so the pattern names both ticks and both inputs at once, and the
+index starts at 1 because the error points at the second change of the pair. The
+golden test now also checks every golden tape, which proves that recorded tapes pass.
+`Input::ALL` is the mask of the six buttons that exist.
 
 Does any of this matter, if the referee replays the tape anyway? A replay of an
 unchecked tape would not crash: `replay` walks the changes with a cursor and `input_at`
 searches them, both assuming sorted ticks, and on unsorted ticks they would pick some
-input, deterministically, so the run would just be nonsense. The checks are there for a different reason: two different
-byte strings should not mean the same run. With a repeated change allowed, one run has
-many encodings. That is harmless in a ghost, but the server of Step 9 stores a run as
-its text (Chapter 21), and one run should be one text; a check made in Step 4 cost
-nothing then.
+input, deterministically, so the run would just be nonsense. The checks are there for
+a different reason: two different byte strings should not mean the same run. With a
+repeated change allowed, one run has many encodings. That is harmless in a ghost, but
+the server of Step 9 stores a run as its text (Chapter 21), and one run should be one
+text; a check made in Step 4 cost nothing then.
 
 The test throws damaged bytes at the decoder:
 
@@ -470,20 +489,21 @@ decode, load the course, replay, and believe only the referee.
 ```
 
 With the training link from above, then with the `4` near its end changed to `5`
-(`...Cl5C`), then with the same tape under another course's name:
+(`...Cl5C`), then with the same tape under another course's name (gaps):
 
 ```text
-course  training (fingerprint c8b53158f0d63f35), finish at x = 80 m
+course  training (fingerprint b6befcb5d981161a), finish at x = 80 m
 run     Finished in 11.717 s (1406 ticks, 9 presses), final hash 049e14e27c3256b3
 exit 0
 error: bad tape: change 16: unknown button
 exit 1
-error: the tape was recorded on course c8b53158f0d63f35, not 157d590e76c1cd6b
+error: the tape was recorded on course b6befcb5d981161a, not cf336cf0acf1164e
 exit 1
 ```
 
-The final hash is the golden file's. A test makes that a rule for all eight golden
-runs, with the course named and carried inline:
+The final hash is the golden file's. A test makes that a rule for every golden run,
+with the course named and carried inline; its last line requires at least eight golden
+files, so an empty directory can't pass:
 
 ```rust
 {{#include ../../crates/cc-share/tests/golden_links.rs:golden_links}}
@@ -607,7 +627,10 @@ send key events, read `location.search`, take a screenshot. The checks:
 
    `0x9006ce3c613b91f3` is 10378209150046540275, the final hash in
    `flat.golden.ron`. A run recorded by a person's key presses in a browser, replayed
-   by the native referee, gives the golden bits.
+   by the native referee, gives the golden bits. (That link no longer opens: when
+   Chapter 20 shortened the arms and the swing, `Params` changed, and with it every
+   course's fingerprint. `link check` now refuses the tape as recorded on course
+   `0de57e6590864f56`, not `07b262d9409ee51b`, which is what the fingerprint is for.)
 5. `?course=nope/../x`, a link whose name is a path, opened the menu on the training
    course with the line "link: a course name is a-z, 0-9, _ and -" above the keys.
 
@@ -723,7 +746,7 @@ the strongest evidence in this chapter that one referee judges everywhere.
   the golden runs, uncompressed because deflate doesn't help at that size.
 - Links are hostile input: `Tape::check` in `cc-sim`, names that are never paths, a
   limit on inflating, and the referee's replay. `cc-cli link check` does what the
-  server will do.
+  server of Step 9 does.
 - The browser build is the same game: courses compiled in, the query string as the
   command line, the address bar as the share button. The golden replays pass on
   `wasm32` in node, and a run recorded in Chrome replays natively to the golden hash.

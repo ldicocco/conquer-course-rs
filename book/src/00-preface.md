@@ -11,10 +11,10 @@ you race and the server that checks submitted runs all ask that one simulator, s
 never disagree.
 
 This book is about rebuilding that idea in Rust. The project is a partial equivalent
-of ConquerCourse. It keeps the simulator-as-referee design and drops nearly everything
-that depended on AI at runtime: suggestions come from search, moderation from policy,
-the character from a program that builds it from the referee's numbers. The rendering, input and interface are written with
-Bevy 0.20.
+of ConquerCourse. It keeps the simulator-as-referee design and replaces or drops
+everything that depended on AI at runtime: suggestions come from search, moderation
+from policy, the character from a program that builds it from the referee's numbers.
+The rendering, input and interface are written with Bevy 0.20.
 
 ## A book that grows with its project
 
@@ -71,13 +71,14 @@ and search it, and an application that draws it.
   Tools are enough; Appendix A lists the rest.
 - For rebuilding this book: Python 3.11+, pandoc 3, Typst 0.13+ and Graphviz.
 
-The simulator and its tools build in seconds. The first build of the game compiles
-Bevy and takes a few minutes.
+Everything but the game (the simulator, its tools and the server) builds from a clean
+checkout in about half a minute. The first build of the game compiles Bevy and takes a
+few minutes.
 
 ```sh
-cargo test                                  # the simulator and its tools
+cargo test                                  # everything but the game
 cargo run -p cc-cli -- table                # the moves × obstacles table
-cargo run -p cc-game                        # play the training course
+cargo run -p cc-game                        # play: the menu opens on training
 ```
 
 ## Conventions

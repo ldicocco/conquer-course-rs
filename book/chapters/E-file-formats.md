@@ -6,10 +6,10 @@
 > file, the server's messages and database (Step 9), and the shot lists, the slicer's
 > input and its courses (Step 10).
 
-Courses, tapes and golden files are RON (Rusty Object Notation), read and written with the `ron`
-crate through `serde`. RON looks like Rust literals: structs in parentheses with named
-fields, tuples in parentheses, lists in brackets, enum variants by name, and `//`
-comments.
+Courses, tapes and golden files are RON (Rusty Object Notation), read and written with
+the `ron` crate through `serde`. RON looks like Rust literals: structs in parentheses
+with named fields, tuples in parentheses, lists in brackets, enum variants by name, and
+`//` comments.
 
 ## Courses
 
@@ -63,9 +63,9 @@ The last five pieces came with Step 3 (Chapters 10 to 12). These lines from the
 Step 3 courses in `assets/courses/` show one of each:
 
 ```ron
-WarpedWall(x0: 30.0, x1: 33.0, top: 4.3),                  // warped
-Bars(x0: 21.0, y: 2.9, spacing: 0.75, count: 6),           // bars
-Rope(x: 23.0, top: 7.5, length: 4.5),                      // rope
+WarpedWall(x0: 30.0, x1: 33.0, top: 4.0),                  // warped
+Bars(x0: 21.0, y: 2.6, spacing: 0.75, count: 6),           // bars
+Rope(x: 23.0, top: 7.2, length: 4.5),                      // rope
 Trampoline(x0: 4.0, x1: 14.0, top: 0.0, restitution: 0.8), // bounce
 Cannon(x: 40.0, y: 0.3, radius: 0.25, speed: 8.0, every_ticks: 360, range: 32.0),
 ```
@@ -79,14 +79,15 @@ cannon's index, so the same seed always fires the same balls, and a reseeded cou
 different course (Chapter 12). The `cannons` course sets `seed: 7`.
 
 A course is validated when it is loaded (Chapter 3). It is rejected if a number is not
-finite, a field of `params` fails `Params::check` (lengths, speeds and gravity must be
-positive, the rest zero or more, `slide_height` at most `body_height`,
-`stumble_speed_factor` at most 1, `max_swing_angle` less than a quarter turn,
-`bounce_min_speed` at most `bounce_max_speed`, and `jump_buffer_ticks`, `slide_ticks`,
-`stumble_ticks` and `grab_buffer_ticks` at least 1), a piece breaks a rule of its kind,
-the finish is not ahead of the spawn, `kill_y` is not below the spawn, the course has
-more than 65,535 bars and ropes, the body at the spawn overlaps a piece, or the spawn
-doesn't stand on a surface. The rules of the pieces: `x1` greater than `x0` for every
+finite, a field of `params` fails `Params::check` (gravity, the body's dimensions, the
+main speeds and accelerations, `swing_length` and a few factors must be positive, and
+the rest, `arm_reach` and the minimum speeds among them, zero or more; `slide_height`
+at most `body_height`, `stumble_speed_factor` at most 1, `max_swing_angle` less than a
+quarter turn, `bounce_min_speed` at most `bounce_max_speed`, and `jump_buffer_ticks`,
+`slide_ticks`, `stumble_ticks` and `grab_buffer_ticks` at least 1), a piece breaks a
+rule of its kind, the finish is not ahead of the spawn, `kill_y` is not below the
+spawn, the course has more than 65,535 bars and ropes, the body at the spawn overlaps a
+piece, or the spawn doesn't stand on a surface. The rules of the pieces: `x1` greater than `x0` for every
 piece that has both; a beam's `thickness` positive; bars need a `count` of at least 1
 and, if there is more than one, a positive `spacing`; a rope's `length` positive; a
 trampoline's `restitution` between 0 and 1; and a cannon's `radius`, `speed` and `range`
@@ -104,7 +105,7 @@ training course's tape):
 
 ```ron
 (
-    course: 14462520036437671733,
+    course: 13168240218446304794,
     changes: [
         (0, 2),
         (369, 6),
@@ -152,7 +153,7 @@ A golden file pairs a tape with the exact result it must reproduce. They live in
         final_hash: 332726385450833587,
     ),
     tape: (
-        course: 14462520036437671733,
+        course: 13168240218446304794,
         changes: [(0, 2), (369, 6), (370, 2), (421, 10), (471, 2), (506, 6), (507, 2), (558, 10), (608, 2), (672, 10), (673, 2), (864, 6), (865, 2), (916, 10), (944, 2), (1066, 10), (1160, 2)],
     ),
 )
@@ -175,14 +176,14 @@ fixed-step schedule (Chapter 7). `cc-game --tape` accepts a golden file directly
 A share link (Step 4, Chapter 13) is a query string, alone or after any address:
 
 ```text
-?course=training&tape=ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
+?course=training&tape=ARoWgdm1_L62AALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
 ?custom=<course>&tape=<tape>
 ```
 
 | Key | Value |
 |---|---|
 | `course` | a built-in course's name: 1 to 32 of `a-z 0-9 _ -`, never a path |
-| `custom` | a whole course: compact RON without the name and without `params` if they are `Params::EARTH`, deflated (at most 64 KiB inflated), base64url |
+| `custom` | a whole course: compact RON with an empty name and without `params` if they are `Params::EARTH`, deflated (at most 64 KiB inflated), base64url |
 | `tape` | optional: a binary tape, base64url |
 
 A link has exactly one of `course` and `custom`. Other keys and a `#fragment` are
@@ -198,7 +199,7 @@ The binary tape, version 1:
 
 A varint holds seven bits per byte, low bits first, with the high bit set on every byte
 except the last; a `u32` takes at most five bytes. The training run above is 45 bytes:
-`01`, the fingerprint `35 3f d6 f0 58 31 b5 c8`, then `00 02` (tick 0: RIGHT),
+`01`, the fingerprint `1a 16 81 d9 b5 fc be b6`, then `00 02` (tick 0: RIGHT),
 `f1 02 06` (369 ticks later: RIGHT and JUMP), `01 02` (one tick later: RIGHT), and so
 on.
 
@@ -222,9 +223,10 @@ that fails or doesn't finish is ignored.
 
 The World Editor's "Save" (Step 6, Chapter 16) writes the course as RON, the course
 format above (with `params` left out when they are `Params::EARTH`), to
-`~/.conquer-course/courses/<fingerprint>.course.ron`. `cc-game --course` and `cc-cli`
-accept the path. In a browser the course is kept in the address bar instead, as a
-`custom=` share link.
+`~/.conquer-course/courses/<fingerprint>.course.ron`, with the fingerprint as 16 hex
+digits. `cc-game --course` and `cc-cli` accept the path. In a browser the course is
+kept in the address bar instead, as a `custom=` share link; with `--fresh` nothing is
+saved.
 
 ## The character
 
@@ -269,7 +271,7 @@ a browser reads JSON numbers as `f64`.
 A real answer to a ranked run:
 
 ```text
-{"course":"c8b53158f0d63f35","ticks":1406,"improved":true,"best":1406,"rank":1,
+{"course":"b6befcb5d981161a","ticks":1406,"improved":true,"best":1406,"rank":1,
  "runs_left":{"left":29,"of":30}}
 ```
 

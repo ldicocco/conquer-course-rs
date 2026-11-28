@@ -364,10 +364,9 @@ def about_page(date: str) -> str:
 
 Copyright © 2026 #book-author
 
-Working edition, {date}. This book grows with the project it describes: chapters for
-the steps that are not built yet are listed in the contents of `book/README.md` as
-planned, and the appendices are extended as the project advances. It targets Rust
-1.100 (edition 2024) and Bevy 0.20.1.
+Working edition, {date}. This book grew with the project it describes: each chapter
+was written when its step was built, and the appendices were extended with every
+step. It targets Rust 1.100 (edition 2024) and Bevy 0.20.1.
 
 Every program shown in this book is part of the project's Cargo workspace and was
 compiled and run while the book was produced. Code excerpts are included verbatim from

@@ -39,7 +39,7 @@ glossary, development log), and rebuild. A chapter is never written ahead of its
 book/src/SUMMARY.md       chapters in order, planned ones too
 book/src/NN-slug.md       chapter sources; A-…H- appendices
 book/diagrams/chNN-*.dot  Graphviz sources (rendered to book/images/*.svg)
-book/images/screens/     screenshots taken with cc-game --screenshot
+book/images/screens/      screenshots (cc-game --screenshot or --film, headless Chrome)
 book/generated/           generated: Appendices C and D's tables, from cc-cli
 book/chapters/            generated: chapters with code inlined
 book/.build/              generated: build intermediates (not committed)
@@ -58,6 +58,7 @@ contents, PDF). Preview one chapter with `python3 tools/build_book.py pdf --only
   "Common pitfalls" (optional), "Summary" (bullets), "Exercises" (3–5, each with a
   "*Hint:*" line).
 - Length: 3,000–6,000 words of prose per chapter, plus code.
+- Lines wrapped near 88 columns, like the code (`rustfmt.toml`).
 - Includes, with paths relative to the Markdown file:
 
   ````markdown
@@ -90,4 +91,8 @@ cargo run -p cc-game -- --tape crates/cc-sim/tests/golden/training.golden.ron \
     --screenshot book/images/screens/ch09_debug_gap.png --shot-tick 330
 ```
 
-Look at every screenshot before embedding it; the caption must say what it shows.
+Look at every screenshot before embedding it; the caption must say what it shows. A
+screenshot keeps the scene as it was when it was taken, so a caption must not quote a
+number (a height, a time) that the picture contradicts. Native screenshots of an idle
+session can come out black (a 15,057-byte PNG): retake them, or use a film frame
+(`--film` renders offscreen) or the browser build in headless Chrome.

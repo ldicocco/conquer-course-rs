@@ -9,7 +9,7 @@ runs. None of them can tell the others apart, which is the point.
 This chapter reads that function, `step` in `crates/cc-sim/src/sim.rs`, from top to
 bottom as Step 1 wrote it: about two hundred lines. (Step 3 moved its five phases,
 unchanged, into a private function `fly` and added a path for bodies that hang from
-their hands; Chapter 10 shows the split.) They hold the whole of Step 1's game:
+their hands; Chapter 10 shows the split.) Those lines hold the whole of Step 1's game:
 running, jumping with the two forgiveness rules every platform game needs, sliding
 under beams, crawling when a slide ends in the wrong place, and landing well or badly.
 On the way you will see why the order inside a tick is fixed and written down, why
@@ -155,8 +155,8 @@ The last three, `WallRun`, `Hanging` and `Ledge`, came with Step 3 (Chapters 10 
 11); this chapter is about the first six. Two modes carry a counter, which makes the
 state machine's timing part of the mode itself: you can't be sliding without knowing
 for how much longer. Two modes are final. Once a run has fallen or finished, `step`
-returns immediately, and nothing about the state changes again. Helpers name the
-groupings the rest of the code needs (`is_attached` came with Step 3):
+returns immediately, and the run never moves again. Helpers name the groupings the rest
+of the code needs (`is_attached` came with Step 3):
 
 ```rust
 pub const fn is_final(self) -> bool {
@@ -212,16 +212,19 @@ pub const FELL: Events = Events(1 << 7);
 pub const FINISHED: Events = Events(1 << 8);
 ```
 
-Step 3 added six more flags, from `WALL_RUN` to `HIT` (Chapter 10). In Step 1 the
-simulator never used its own events to make decisions, and Step 3 made only one
-exception, inside a single tick: a body that let go of a hold this tick can't grab again
-until the next. Events exist for everyone downstream: the HUD prints "land, braced"
-(Chapter 9), the debug view's prediction marks the ticks where a landing happens, the
-autopilot treats `BLOCKED` (and, since Step 3, `HIT`) as failure, tests assert on them,
-and sound and animation will react to them. Because `events` is cleared at the start of
-every step, it describes exactly one tick. A consumer that runs less often than the
-simulator, like a game frame that covers two or three ticks, must collect them as they
-happen; Chapter 7 shows how the game does that.
+Step 3 added six more flags, from `WALL_RUN` to `HIT` (Chapter 10). `Events::has` is
+true if *any* of the given flags is set, so `e.has(Events::BLOCKED | Events::HIT)` asks
+for either one, and `is_empty` says that nothing happened. In Step 1 the simulator never
+used its own events to make decisions, and Step 3 made only one exception, inside a
+single tick: a body that let go of a hold this tick can't grab again until the next.
+Events exist for everyone downstream: the HUD prints "land, braced" (Chapter 9), the
+debug view's prediction marks the ticks where a landing happens, the autopilot treats
+`BLOCKED` (and, since Step 3, `HIT`) as failure, tests assert on them, and lessons read
+them. (The rigged runner of Chapter 20 doesn't read them: its animation is a function of
+the state.) Because `events` is cleared at the start of every step, it describes exactly
+one tick. A consumer that runs less often than the simulator, like a game frame that
+covers two or three ticks, must collect them as they happen; Chapter 7 shows how the
+game does that.
 
 ### Input
 
@@ -290,6 +293,13 @@ pub const fn direction(self) -> i8 {
 }
 ```
 
+`has` asks whether *all* the given buttons are held, and is false for the empty mask, so
+a test of `NONE` never passes by accident. `pressed_since` keeps the buttons held now
+that were not held before. `Input` also implements `BitOr` and `BitOrAssign`, so code
+writes `Input::RIGHT | Input::JUMP`; `with` is the same operation for `const` items,
+where trait operators can't be called. `BitXor` toggles buttons (`held ^ Input::JUMP`),
+which the Labs use to flip one press and see what changes (Chapter 19).
+
 **Held in, presses out.** The input of a tick is what is *held*, never what was
 *pressed*. A press is derived inside `step` by comparing with `prev_input`. This has two
 large consequences. First, a recording of a run needs to store only held masks: replay
@@ -300,13 +310,13 @@ per frame, so reading it in a fixed step either misses a press or counts it twic
 Chapter 7 returns to this; here it is enough that the referee has no such problem.
 
 **Opposite directions cancel.** Holding LEFT and RIGHT together gives direction 0.
-This is the "neutral" resolution of SOCD (simultaneous opposite cardinal directions),
+This is the "neutral" resolution of SOCD (simultaneous opposing cardinal directions),
 the rule fighting games adopted when keyboards and leverless controllers made
 pressing both directions at once physically possible. The original article mentions
 SOCD in its appendix. Here the reason is simple: neither key should win just because
 of the order the keyboard reported them in.
 
-The input test checks all three operations and the debug format:
+The input test checks presses, the direction and the debug format:
 
 ```rust
 fn edges_and_direction() {
@@ -316,7 +326,7 @@ fn edges_and_direction() {
     assert_eq!(prev.pressed_since(now), Input::NONE);
     assert_eq!((Input::LEFT | Input::RIGHT).direction(), 0);
     assert_eq!(Input::LEFT.direction(), -1);
-    assert_eq!(format!("{:?}", now), "RIGHT|JUMP");
+    assert_eq!(format!("{now:?}"), "RIGHT|JUMP");
 }
 ```
 
@@ -325,7 +335,7 @@ fn edges_and_direction() {
 For a body that isn't holding on with its hands, `step` does five things, always in
 the same order (since Step 3 they are in `fly`, which `step` calls for such a body):
 
-![Inside one tick: presses are derived from the held mask, then velocity, gravity, horizontal movement, vertical movement and mode changes follow in a fixed order.](../images/ch04-tick.svg)
+![Inside one tick of a free body: presses are derived from the held mask; velocity, gravity, horizontal movement, vertical movement and mode changes follow in a fixed order; then grabs, cannonballs, the kill plane and the finish line are checked.](../images/ch04-tick.svg)
 
 The order is part of the rules. Moving along x before y means that a body hitting a
 corner diagonally is stopped by the wall before it is lifted by the floor; the
@@ -369,9 +379,11 @@ pub fn step(track: &Track, s: &mut SimState, input: Input) {
     }
 ```
 
-Final modes return before anything is touched, including `tick`. A finished run
-stays exactly as it was when it crossed the line, so its hash is stable no matter how
-many more times something calls `step` on it.
+Final modes return right after `events` is cleared, before anything else is touched,
+including `tick`. A finished run keeps the position, tick and mode it had when it
+crossed the line, however many more times something calls `step` on it. (Its hash,
+which includes the events, changes once, on the first such call; `replay` stops when a
+run ends, so it never makes that call.)
 
 `pressed` holds the buttons that went down this tick. `dir` is -1, 0 or +1, and `facing`
 follows it whenever a direction is held. A JUMP press doesn't jump directly: it loads
@@ -472,8 +484,8 @@ fn approach(v: f32, target: f32, rate: f32) -> f32 {
 `approach` makes acceleration a rate in m/s², independent of the tick rate, and makes
 top speed exact: at 10 m/s² from rest the runner reaches exactly 7.0 m/s after 84
 ticks (0.7 s), not 6.9999 or 7.0001. The unit test `reaches_top_speed` checks both
-the 83rd and the 84th tick, and the trace in Chapter 6 shows `vx` at exactly `7.000`
-from tick 84 onward.
+the 83rd and the 84th tick, and a trace of every tick (Chapter 6) shows `vx` going from
+`6.917` on tick 83 to `7.000` on tick 84 and staying there.
 
 ### Running
 
@@ -655,9 +667,9 @@ held for one tick only: the slide doesn't need it held.
 ### Stumbling and bracing
 
 `Stumbling` is the only mode without control: the runner slows down at the ground rate
-for 48 ticks (0.4 s) and then runs again. It is entered from a hard landing, in phase 5.
-The `bracing` flag is set at the end of phase 1, from this tick's input: DOWN held
-while in the air.
+for 48 ticks (0.4 s) and then runs again. It is entered from a hard landing, in phase 5
+(and, since Step 3, from a cannonball hit). The `bracing` flag is set at the end of
+phase 1, from this tick's input: DOWN held while in the air.
 
 ## Phase 2: gravity
 
@@ -754,9 +766,12 @@ make this robust:
   clamped again. A runner pushing against a wall stays exactly against it, with
   `vx = 0` and a `BLOCKED` event every tick.
 
-The speed in one tick is at most 7 m/s × 1/120 s ≈ 6 cm, much less than the thinnest
-box, so a body can't tunnel through a wall between two ticks. Cannonballs, the fast
-obstacles of Step 3, are judged separately, after the free path (Chapter 12).
+The test is swept: it compares where the body was before the move with where it would
+be after, never the end position alone. So a body can't tunnel through a wall, however
+thin the wall and however fast the body: a move that would end beyond the far face
+still started in front of the near one, and stops there. (In Step 1 a body moved at
+most 7 m/s × 1/120 s ≈ 6 cm along x per tick anyway.) Cannonballs, the fast obstacles of
+Step 3, are judged separately, after the free path (Chapter 12).
 
 ## Phase 4: moving along y
 
@@ -807,8 +822,8 @@ A head bump sets `vy` to zero and the body starts falling on the next tick. It n
 beam high enough to run under: on the training course the beam's underside is at 1.0 m,
 so a standing runner is stopped by its face (phase 3) long before it could be under it,
 and a sliding runner can't jump. Under a beam at 2.0 m, a running jump would be cut off
-when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground (Exercise
-4).
+when the head reaches 2.0 m, that is, when the feet are 0.3 m off the ground
+(Exercise 4).
 
 ## Phase 5: mode changes
 
@@ -937,8 +952,8 @@ brace, the autopilot's run lands like this:
   1406   11.717  80.034  -2.500   7.000   0.000  Finished                 RIGHT          FINISHED
 ```
 
-The same tape with the two brace entries deleted lands at the same tick, at 7.8 m/s,
-and stumbles:
+The same tape with the last brace deleted (its two entries, `(1066, 10)` and
+`(1160, 2)`, Chapter 5) lands at the same tick, at 7.8 m/s, and stumbles:
 
 ```text
   1160    9.667  65.684  -2.500   2.800   0.000  Stumbling { ticks_left: 48 } RIGHT          LANDED|HARD_LANDING
@@ -957,10 +972,12 @@ comparisons and `min`/`max`. There was no `sin`, no `sqrt`, no random number, no
 no iteration over a hash map. Step 3 added square roots, which IEEE 754 rounds exactly,
 the pendulum's `sinf`, `cosf` and `atan2f` from the `libm` crate, and seeded cannonballs
 (Chapters 5, 11 and 12); there is still no clock and no hash map. The loops over
-`track.solids` go in a fixed order, and their results don't depend on it anyway. That is
-why the state can be hashed after any tick and compared across runs, machines and,
-eventually, the browser. Chapter 5 is about making that property hold and keep holding;
-the last unit test of `sim.rs` is its simplest form:
+`track.solids` go in a fixed order (sorted by left edge when the track is built,
+Chapter 3), so even a result that could depend on it (which of two faces in the same
+place sets `front`) comes out the same every time. That is why the state can be hashed
+after any tick and compared across runs, machines and, eventually, the browser.
+Chapter 5 is about making that property hold and keep holding; the last unit test of
+`sim.rs` is its simplest form:
 
 ```rust
 fn clone_and_continue_matches() {
@@ -1088,8 +1105,8 @@ Chapter 8.
    released while rising, cut `vy` in half once. Which golden tapes change, and why?
    *Hint:* the autopilot's tapes release JUMP after one tick; run `cc-cli golden` and
    compare the hashes.
-2. Allow a jump out of a slide when the slide has at least 20 ticks left, and add a row
-   change to the primitives table to match.
+2. Allow a jump out of a slide when the slide has at least 20 ticks left, and change
+   the primitives table to match.
    *Hint:* the `Sliding` arm needs the same buffer check as `Running`; then update the
    `Slide × Ground` rule.
 3. Swap phases 3 and 4 (y before x) and find a course where a runner now reaches a

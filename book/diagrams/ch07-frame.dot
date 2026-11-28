@@ -19,7 +19,7 @@ digraph G {
   }
   run [label="Run, Ghost\nprev, current, tape", fillcolor="#f3e8ff", color="#7e22ce"];
   subgraph cluster_update { label="Update"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
-    view [label="place_figures\npose, camera", fillcolor="#ffedd5", color="#c2410c"];
+    view [label="place_figures, camera,\nanimate_figures", fillcolor="#ffedd5", color="#c2410c"];
     dbg [label="draw_debug, update_hud,\nscreens, capture", fillcolor="#ffedd5", color="#c2410c"];
   }
   leaf -> keys -> held -> steprun -> sim;

@@ -4,7 +4,8 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It was extended with every step, and covers the whole
-> project: Steps 0–10, the start of this book and the review after Step 2.
+> project: Steps 0–10, the start of this book, and the reviews and revisions between
+> and after them.
 
 ## 2026-11-22 · The plan
 
@@ -586,17 +587,17 @@ record:
   the light got a `Sun` marker. T, `--time-of-day`, `&time=`.
 - **First person** (`view.rs`): the eyes from `SimState::shoulder` and the center of mass,
   interpolated between ticks; the camera 15 cm in front of the face; an 80° lens. C,
-  `--camera first`, `&camera=first`. Bevy 0.20's `.and()` on run conditions was not in
-  scope; two `run_if` calls.
+  `--camera first`, `&camera=first`. Bevy 0.20's run conditions have no `.and()` (their
+  combinators are `and_then` and `and_eager`); two `run_if` calls.
 - **Films** (`film.rs`, and a second app in `main.rs`): no window and no winit, a
   scheduler running frames back to back, `TimeUpdateStrategy::ManualDuration(1/fps)`,
   the camera drawing into an image, `Screenshot::image` every frame; the run starts
   after 30 warm-up frames and once the runner is rigged, and the film holds a second
-  after the finish. It worked on the first run; the only change was to log warnings
-  only. Rope: 288 frames at 30 fps in 4.4 s (debug build). Bars: 415 frames, 133 MB of
-  PNG, a 772 KB MP4 of 13.83 s with ffmpeg. Two films of the training run: 379 of 381
-  frames identical; two differ by one pixel each (channel differences 23 and 6). Of
-  3,754 frames filmed, none black.
+  after the finish. It worked on the first run; the only change was to log nothing
+  below warnings. Rope: 288 frames at 30 fps in 4.4 s (debug build). Bars: 415 frames,
+  133 MB of PNG, a 772 KB MP4 of 13.83 s with ffmpeg. Two films of the training run:
+  379 of 381 frames identical; two differ by one pixel each (channel differences 23 and
+  6). Of 3,754 frames filmed, none black.
 - **World Slicer** (`cc-slice`, `cc-cli slice`): Overpass JSON; meters from a flat
   projection with one `libm::cos`; edge crossings by sign change with `> 0`; a merged
   skyline; a course starting on the first roof; six scales judged by weighted A*
@@ -621,11 +622,102 @@ record:
 
 ## 2026-11-28 · Checks at the end
 
-- **`cc-cli golden` had failed since Step 6.** It lists the course files and expected a
-  golden file for each; `broken.course.ron`, which no run can finish, has none, so the
+- **`cc-cli golden` had failed since Step 6.** It listed the course files and expected
+  a golden file for each; `broken.course.ron`, which no run can finish, has none, so the
   command stopped with "No such file or directory" after `bounce`. The golden test in
   `cc-sim`, which lists golden files instead, was unaffected, so nothing caught it.
   The command now reports `broken: no golden file` and goes on.
 - **The whole workspace:** 128 tests pass (`cargo test --workspace`), the eight golden
   replays match their files (unchanged since Step 3), `cc-cli rig` confirms the
   committed character, and Clippy reports nothing.
+
+## 2026-11-28 · Human arms, the swing, idiomatic Rust, and a revision of everything
+
+- **Arms like a gibbon's.** Looking at the rigged runner, the owner found its arms too
+  long. With `arm_reach = 1.0` m from shoulder to grip on a 1.7 m body, hands hanging
+  straight came to 0.4 m above the feet, knee height; a real arm reaches about
+  0.65–0.7 m to the middle of the hand (0.75 m to the fingertips). The skeleton is
+  built from `Params` (rule 8), so the mesh could not be shortened alone: a hand drawn
+  on a bar must be where the referee holds it. `arm_reach` is now 0.7 m: overhead reach
+  2.1 m (was 2.4), about 3.0 m at the top of a jump (3.3), a warped wall's lip in reach
+  at 3.7 m running and 4.6 m with a jump (4.0 and 4.9), monkey bars reachable when
+  d ≤ 1.4·sin θ (2·sin θ). The `arm_reach` doc comment said "to fingertips"; the referee
+  measures to the grip, and the comment now says so.
+- **Measured in a separate worktree first.** With only the reach changed, the autopilot
+  no longer finished bars, rope and warped, and A* found no route on rope (the farthest
+  state at x = 29.3 m): the holds had been placed for a 2.4 m reach. Lowering every hold
+  and wall top by the 0.3 m the arms lost puts a hanging body's feet back where they
+  were: bars at 2.6 m and 2.3 m (2.9 and 2.6), the rope's top at 7.2 m (7.5), the warped
+  wall 4.0 m (4.3) and the standing wall 1.9 m (2.2). The autopilot finished all eight
+  courses again.
+- **Seven tests were written for the old arms:** the plausible range of the overhead
+  reach (now 2.0–2.3 m), five cell tests whose bars and walls stood at heights chosen
+  for 1 m arms (lowered 0.3 m; the monkey bars spaced 0.6 m instead of 0.8 m, which
+  needs about the same swing angle with the shorter arm: at 0.8 m the test reached only
+  the fourth bar in its 10 s), and the "Tall" wall of the make-it-easier test (2.9 m,
+  was 3.2 m).
+- **Golden files and the character rewritten, deliberately.** A course's fingerprint
+  hashes its `Params`, so every tape's course field changed and all eight golden files
+  were regenerated (`golden --write`); `runner.glb` was regenerated too (277,424
+  bytes). The close-ups of Chapter 20 were retaken (`--zoom 3`, a ghost shifted 3 s;
+  two native shots came out black and were retaken), and an eight-panel montage
+  rebuilt from them. The editor's two pictures (Chapters 16 and 17) and the Labs' search
+  and timing pictures (Chapter 19) were retaken natively with the new numbers.
+- **A*'s bound broke on bars.** Revising Chapter 14, a probe found that plain A* on the
+  bars course moved the center of mass 0.26 m in one tick, 0.20 m more than the bound
+  allows: a grab hangs the center of mass `swing_length` from the bar, so a grab of a
+  bar already passed, from close below it, pushes the body forward. With the 1 m arm it
+  had already happened (18 steps, at most 8 cm), but the test only ran the weighted
+  search, which never reaches those states. A second test now runs plain A* on bars,
+  rope and warped, and `GRAB_SLACK` went from 1 cm per hold to 25 cm, then to 30 cm
+  with the swing below (largest push 0.31 m, 0.25 m more than a tick at 7 m/s). Before
+  the swing changed, the sound heuristic made A*'s bars route two ticks faster (9.692 s;
+  it had returned 9.708 s). Rule 7 in `CLAUDE.md` now says what the tests check.
+- **The swing, shortened with the arm.** With `swing_length` still 1.5 m, a hanging
+  body's center of mass sat 0.6 m above its feet (0.9 m before), lower than a real
+  body's (about 0.95 m). `swing_length` is now 1.2 m, so the center of mass is back at
+  0.9 m, and `body_numbers_are_plausible` checks it (0.85–1.0 m), which would have
+  caught the mismatch. A bar's swing is quicker (small swings: 2.20 s, was 2.46 s) and
+  carries less: no release reached a bar 2.2 m away any more, so the `lache` test's
+  bars are 1.9 m apart (49 releases catch the second, 134 fly backward). The golden
+  runs after both changes: bars 13.425 s (12.850 before the revision), rope 8.617 s
+  (8.633), warped 12.425 s (12.725), the other five unchanged. A* finishes bars in
+  9.892 s and rope in 7.358 s; "make it easier" widens the bars course's hardest press
+  from 16 to 41 ms and the rope's from 258 to 291 ms.
+- **Idiomatic Rust, crate by crate,** with no change in behavior (the first pass, after
+  Step 2, covered only Steps 0–2). Errors use the standard traits: `BadParam`
+  implements `Display` and `Error`, `LinkError` converts from base64's error, `Refused`
+  is an `Error`, `cc-game`'s `load_course` and `load_tape` return a `LoadError` instead
+  of `String`, and the game's and the server's launch code return boxed errors instead
+  of `map_err(|e| e.to_string())`. `Input` implements `BitXor` for the Labs' `flip`.
+  Iterators replaced index loops and counters (`array_windows` in `Tape::check`,
+  `next_multiple_of` and `repeat_n` in the glTF writer, `find_map` in the autopilot);
+  repetition went (the center of mass computed in one place, the server's four copies
+  of a limit check, five copies of the web build's query parsing); some allocations
+  and clones went (course validation, one `SimState` clone per tick in A*'s expand,
+  the editor's course per command). The strongest check: the golden files and the
+  character regenerated from the refactored code are byte for byte those regenerated
+  from the old code with the same change of reach.
+- **Fixes found on the way.** The server's `in_transaction` left a transaction open if
+  COMMIT failed (it now uses rusqlite's `Transaction`, which rolls back when dropped),
+  and a shared course and its daily count were two separate writes (now one
+  transaction, like a run). `golden --write` exited with a failure because `broken` has
+  no golden file. `Tape::record`, called twice in one tick, could leave a repeated
+  input that `check` refuses. Doc comments that disagreed with the code: `LinkError`'s
+  variants, `cc-sim`'s dependencies ("nothing but `serde`"; `libm` too), the root
+  `Cargo.toml` (addresses are not hashed: they are not stored), `restart_run` (also on
+  entering `Edit`), the slide clip's far hand (no longer on the ground with the shorter
+  arm), SplitMix64 (a counter, not the reference stream), the Labs' timing map label.
+- **The book revised against the code**, chapter by chapter: every claim checked
+  against the source, every output that the text presents as current re-run (traces,
+  solver tables, timing windows, labs, links, the server's session, the slicer, the
+  films), captions checked against their pictures, Bevy names against 0.20.1's source.
+  Among the corrections: a finished run's hash changes once more if stepped again
+  (events are cleared); the x test is swept, so no speed tunnels; only the apex error
+  halves with the tick rate; Bevy 0.20 has `and_then`/`and_eager`, not `.and()`; the
+  greedy search never jumps on gaps (it falls in and climbs out); the share link of the
+  README and Chapters 13 and 21 was refused (its fingerprint predated the arm change).
+  Screenshots older than the arm change say so in their captions.
+- **Numbers:** 130 tests pass (`cargo test --workspace`; new: the plain-A* bound and
+  `Tape::record` in one tick), Clippy reports nothing, the eight golden replays match
+  natively and under wasm, `cc-cli rig` confirms the character.

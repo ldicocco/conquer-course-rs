@@ -8,7 +8,8 @@ digraph G {
   grav  [label="2. gravity\nvy -= g dt", fillcolor="#dbeafe", color="#1d4ed8"];
   mx    [label="3. move x\nblock on sides", fillcolor="#dbeafe", color="#1d4ed8"];
   my    [label="4. move y\nland, bump head", fillcolor="#dbeafe", color="#1d4ed8"];
-  modes [label="5. mode changes\nland, fall off,\nfell, finished", fillcolor="#dbeafe", color="#1d4ed8"];
+  modes [label="5. mode changes\nland, bounce,\nrun off an edge", fillcolor="#dbeafe", color="#1d4ed8"];
+  end   [label="every body:\ngrabs, cannonballs,\nfell, finished", fillcolor="#dbeafe", color="#1d4ed8"];
   out   [label="state + events\ntick += 1", fillcolor="#f3e8ff", color="#7e22ce"];
-  in -> edges -> vel -> grav -> mx -> my -> modes -> out;
+  in -> edges -> vel -> grav -> mx -> my -> modes -> end -> out;
 }

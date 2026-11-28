@@ -219,12 +219,12 @@ pub fn profile(
     // Every stretch inside each building, clipped to the line.
     let mut inside: Vec<Roof> = Vec::new();
     for building in buildings {
-        let points: Vec<(f64, f64)> =
-            building.outline.iter().map(|&p| local(from, p)).collect();
         // Along the line (s) and to its left (d), for every corner.
-        let sd: Vec<(f64, f64)> = points
+        let sd: Vec<(f64, f64)> = building
+            .outline
             .iter()
-            .map(|&(x, y)| (x * ux + y * uy, ux * y - uy * x))
+            .map(|&p| local(from, p))
+            .map(|(x, y)| (x * ux + y * uy, ux * y - uy * x))
             .collect();
         // An edge crosses the line where d changes sign; a corner exactly on the line
         // counts as being on the right, so it is never counted twice.
@@ -283,12 +283,15 @@ fn skyline(stretches: &[Roof]) -> Vec<Roof> {
 Each corner of an outline is turned into two numbers: how far along the line it is
 (`s`) and how far to its left (`d`). An edge crosses the line where `d` changes sign,
 and the crossing is the edge's point where `d` is zero. Sorted along the line, the
-crossings pair up: in, out, in, out. The one subtle case is a corner exactly on the
-line, which belongs to two edges and could be counted twice or not at all. The test
-`(d0 > 0.0) != (d1 > 0.0)` counts a corner with `d = 0` as being on the right, for
-both of its edges, so a line through a corner crosses once if the outline passes
-through and not at all if it only touches. This is the crossing-number rule of
-point-in-polygon tests, used for a segment.
+crossings pair up: in, out, in, out. They are crossings of the whole line, so a
+building that straddles either end of the segment still pairs up, and each stretch is
+clipped to the segment afterward. The one subtle case is a corner exactly on the
+line, which belongs to two edges and could be counted twice or not at all. The filter
+`(w[0].1 > 0.0) != (w[1].1 > 0.0)` compares the signs of `d` at an edge's two ends
+and counts a corner with `d = 0` as being on the right, for both of its edges, so a
+line through a corner crosses once if the outline passes through and not at all if it
+only touches. This is the crossing-number rule of point-in-polygon tests, used for a
+segment.
 
 Where buildings overlap along the line, the tallest is the roof. `skyline` cuts the
 line at every start and end, keeps the tallest building over each piece, and merges
@@ -323,10 +326,14 @@ fn the_line_crosses_five_roofs() {
 
 ### Start on a roof
 
-The skyline becomes ground pieces. The first roof long enough to stand on is height 0
-and holds the spawn; every other roof is placed relative to it, and the street is a
-gap with the kill plane 4 m below the lowest roof. Positions are rounded to
-centimeters, so the file is short and the same on every machine:
+The skyline becomes ground pieces. The first roof long enough to stand on (2 m at the
+chosen scale) is height 0 and holds the spawn; every other roof is placed relative to
+it, roofs shorter than 30 cm are dropped, the finish is half a meter before the end of
+the last roof, and the street is a gap with the kill plane 4 m below the lowest roof.
+Positions are rounded to centimeters, so the file is short and the same on every
+machine. The kept roofs stay `(x0, x1, top)` tuples until the `Course` is built, so
+one `let ... else` can take the last roof's end and the lowest top, or report that no
+roof was kept:
 
 ```rust
 /// The default name, which carries the attribution the map data requires.
@@ -347,26 +354,21 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
         .position(|r| cm(r.s1 - r.s0) >= START_ROOM)
         .ok_or(SliceError::NoStart)?;
     let (s_start, h_start) = (roofs[start].s0, roofs[start].height);
-    let pieces: Vec<Piece> = roofs[start..]
+    // The roofs long enough to keep, as (x0, x1, top).
+    let kept: Vec<(f32, f32, f32)> = roofs[start..]
         .iter()
-        .map(|r| Piece::Ground {
-            x0: cm(r.s0 - s_start),
-            x1: cm(r.s1 - s_start),
-            top: cm(r.height - h_start),
+        .map(|r| {
+            (
+                cm(r.s0 - s_start),
+                cm(r.s1 - s_start),
+                cm(r.height - h_start),
+            )
         })
-        .filter(
-            |p| matches!(p, Piece::Ground { x0, x1, .. } if x1 - x0 >= SHORTEST_ROOF),
-        )
+        .filter(|&(x0, x1, _)| x1 - x0 >= SHORTEST_ROOF)
         .collect();
-    let (Some(Piece::Ground { x1: end, .. }), Some(lowest)) = (
-        pieces.last(),
-        pieces
-            .iter()
-            .filter_map(|p| match p {
-                Piece::Ground { top, .. } => Some(*top),
-                _ => None,
-            })
-            .min_by(f32::total_cmp),
+    let (Some(&(_, end, _)), Some(lowest)) = (
+        kept.last(),
+        kept.iter().map(|&(_, _, top)| top).min_by(f32::total_cmp),
     ) else {
         return Err(SliceError::NoRoof);
     };
@@ -377,7 +379,10 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
         finish_x: end - 0.5,
         kill_y: lowest.min(0.0) - 4.0,
         params: Params::EARTH,
-        pieces,
+        pieces: kept
+            .into_iter()
+            .map(|(x0, x1, top)| Piece::Ground { x0, x1, top })
+            .collect(),
     })
 }
 ```
@@ -490,15 +495,20 @@ cargo run -p cc-cli --release -- slice crates/cc-slice/tests/data/block.overpass
 6 buildings: 4 with a height, 1 with levels, 1 assumed 9 m
 line 103.0 m: 5 roofs from 9.0 to 15.0 m high
 scale  pieces  length    verdict
-1:1         5    99.5 m  no route: stuck at 79.80 m (97354 nodes)
+1:1         5    99.5 m  no route: stuck at 21.80 m (7463 nodes)
 1:2         5    49.5 m  cleared in 9.56 s
 1:3         5    32.8 m  cleared in 7.23 s
-1:4         5    24.5 m  no route: stuck at 19.80 m (28822 nodes)
+1:4         5    24.5 m  no route: stuck at 19.80 m (28614 nodes)
 1:6         5    16.2 m  cleared in 2.54 s
 1:8         5    12.0 m  cleared in 2.02 s
-judged in 0.19 s
+judged in 0.07 s
 chosen: 1:2
+wrote block.course.ron
 ```
+
+The `length` column is where the finish is. 1:1 fails where you would expect, at
+21.80 m, at the foot of the second roof's 3 m wall: at the top of a jump the hands
+reach about 3.0 m (Appendix C), and from beside a wall a little less.
 
 The chosen course is written with the credit the map data requires, in the file and
 in the course's name:
@@ -518,10 +528,11 @@ in the course's name:
         Ground(x0: 0.0, x1: 10.0, top: 0.0),
 ```
 
-(The block is made up; the header says what the slicer assumes of its input.) The
-game plays the file like any course (`--course block.course.ron`), and it is the course
-shared from the browser's editor in Chapter 21. The solver's route at 1:2 takes 9.56 s
-and seven presses, among them a ledge grab onto the taller second roof:
+(The block is made up; the header states what the slicer assumes its input is:
+OpenStreetMap data.) The game plays the file like any course
+(`--course block.course.ron`), and it is the course shared from the browser's editor
+in Chapter 21. The solver's route at 1:2 takes 9.56 s and seven presses, among them a
+ledge grab onto the taller second roof:
 
 ![The rooftop course at 1:2 at golden hour, from a film of the solver's route: the runner on the first roof; caught on the lip of the taller second roof by a ledge grab; running across the third; pulling up onto the last, with the finish gate beyond.](../images/screens/ch22_rooftops.png)
 
@@ -530,8 +541,9 @@ and seven presses, among them a ledge grab onto the taller second roof:
 The verdicts above are not monotonic. Shrinking a course should only make it easier,
 yet 1:3 clears and 1:4 doesn't, and 1:6 clears again. 1:4 is stuck at 19.80 m, at the
 foot of the step from the fourth roof to the fifth, which is 5 m in the city and
-1.25 m at 1:4. A probe with the solver on a course of one step settled what is wrong
-with 1.25 m:
+1.25 m at 1:4. A probe with the solver (`cc-cli solve`) on courses of one step (flat
+ground up to x = 10 m, the step, and the finish at 18 m) settled what is wrong with
+1.25 m:
 
 ```text
 step 0.85 m: route: Finished in 2.775 s (333 ticks), 1 presses, hash 94cbf0a06e3a375d
@@ -655,9 +667,14 @@ impl TimeOfDay {
         }
     }
 
+    /// The one after this in [`TimeOfDay::ALL`], back to the first after the last.
     fn next(self) -> TimeOfDay {
-        let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
+        match self {
+            TimeOfDay::Morning => TimeOfDay::Noon,
+            TimeOfDay::Noon => TimeOfDay::GoldenHour,
+            TimeOfDay::GoldenHour => TimeOfDay::Dusk,
+            TimeOfDay::Dusk => TimeOfDay::Morning,
+        }
     }
 }
 
@@ -683,9 +700,10 @@ Noon is the look of Steps 2 to 9: its elevation and azimuth are the old sun's po
 `(-4, 10, 6)` from the origin, written as angles (54.2° above the horizon, 56.3° from
 the lane's axis), and its sky and ambient light are the old values. Morning and golden
 hour put a low sun behind the start and behind the finish, so shadows stretch along the
-lane; dusk is nearly dark, with a strong blue ambient light so the runner stays
-readable. A system applies a preset when the resource changes; T cycles them,
-`--time-of-day dusk` or `&time=dusk` chooses one at start.
+lane; dusk is nearly dark, with a blue ambient light that is strong for so weak a sun,
+so the runner stays readable. A system applies a preset when the resource changes; T
+cycles them (`next` walks `ALL` in order), and `--time-of-day dusk` or `&time=dusk`
+chooses one at start.
 
 ```rust
 /// Set the sun, the sky and the ambient light from the preset.
@@ -716,9 +734,9 @@ now, so this system can find it among the scene's lights.
 
 "I was surprised to make it through the lache pair completely in first-person view,"
 the article says. The camera needs only one thing from the game: where the runner's
-eyes are. That is a question about the body, and the referee answers it. `SimState::shoulder`
-is the shoulder the referee uses for every grab, on the swing while hanging; the eyes
-are a little beyond it, along the body:
+eyes are. That is a question about the body, and the referee answers it.
+`SimState::shoulder` is the shoulder the referee uses for every grab, on the swing
+while hanging; the eyes are 25 cm beyond it, along the body:
 
 ```rust
 /// Where the camera is (Step 10): beside the lane, or at the runner's eyes. C
@@ -791,10 +809,10 @@ fn lens(
 
 While hanging, "along the body" is the direction from the center of mass to the
 shoulder, so the view tilts with the swing; while sliding, the eyes are low. The
-camera sits 15 cm in front of the face, so the head's own mesh is behind it and the
-arms are in front: a hand reaching for a bar comes into view, as in the frames below.
-The position is interpolated between ticks like the figures (Chapter 8), and the lens
-widens to 80°. C switches between the two cameras; `--camera first` or `&camera=first`
+camera sits 15 cm in front of the face, looking along the lane and a little down, so
+the head's own mesh is behind it and the arms are in front: a hand reaching for a bar
+comes into view, as in the frames below. The position is interpolated between ticks
+like the figures (Chapter 8), and the lens widens to 80°. C switches between the two cameras; `--camera first` or `&camera=first`
 starts in first person. Nothing here is read back by the run.
 
 ![The bars course at the same ticks from beside the lane (left) and from the runner's eyes (right): running toward the lache bars with a hand in view (top), and hanging from the first lache bar with the second bar and the platform ahead (bottom).](../images/screens/ch22_first_person.png)
@@ -861,13 +879,18 @@ fn film(launch: Launch, settings: FilmSettings) -> ExitCode {
 }
 ```
 
-The camera draws into an image instead of a window:
+Two settings are not obvious. `ExitCondition::DontExit` is needed because by default
+an app exits once it has no window left, which here would be at the first frame; the
+film sends `AppExit` itself when it is done. `synchronous_pipeline_compilation` asks
+the renderer to compile each pipeline before the frame that needs it instead of in the
+background, so no frame is drawn with a mesh missing (on macOS, Bevy always compiles
+them that way). The camera draws into an image instead of a window:
 
 ```rust
 /// The image the camera draws into: COPY_SRC so a screenshot can copy it out.
 fn make_target(
     commands: &mut Commands,
-    mut images: ResMut<Assets<Image>>,
+    images: &mut Assets<Image>,
     settings: FilmSettings,
 ) {
     let mut target = Image::new_target_texture(
@@ -900,10 +923,11 @@ fn aim_camera(
 ```
 
 and each frame asks for that image as a numbered PNG. The run starts in the menu
-phase, where nothing ticks, and moves to `Running` only once the assets have loaded and
-the runner is rigged, so the film begins when the run begins: its first frame shows the
-state after the first frame's ticks. After the run ends the film holds for a second,
-then waits until every file is written before it exits:
+phase, where nothing ticks, and moves to `Running` only after 30 warm-up frames (time
+for the assets to load and the pipelines to compile) and once the runner is rigged, so
+the film begins when the run begins: its first frame shows the state after the first
+frame's ticks. After the run ends the film holds for a second, then waits until the
+screenshots' observers have counted every file written before it exits:
 
 ```rust
 /// Warm up, start the run, then save every frame until a second after the run
@@ -993,10 +1017,9 @@ pub fn direct(
         (Some((_, z)), None) | (None, Some((_, z))) => z,
         (None, None) => 1.0,
     };
-    let latest =
-        |pick: fn(&Shot) -> bool| script.iter().rfind(|s| s.tick <= tick && pick(s));
-    let view = latest(|s| s.view.is_some()).and_then(|s| s.view);
-    let time = latest(|s| s.time.is_some()).and_then(|s| s.time);
+    let past = || script.iter().rev().filter(|s| s.tick <= tick);
+    let view = past().find_map(|s| s.view);
+    let time = past().find_map(|s| s.time);
     (zoom, view, time)
 }
 
@@ -1019,8 +1042,15 @@ pub fn default_script(ticks: u32) -> Vec<Shot> {
 }
 ```
 
-Without one, the film gets a default made for the run's length, which the referee gives
-by replaying the tape before the app starts:
+`direct` is a pure function of the tick, which `direct_camera` calls every frame with
+the run's current tick. The ease is smoothstep, $3a^2 - 2a^3$, so a zoom starts and
+ends without a jolt. `past` walks the shots backward from the tick, so `find_map`
+returns the latest view and the latest time of day set at or before it; a shot that
+only zooms leaves both as they were.
+
+Without a shot list, the film gets a default made for the run's length, which the
+referee gives by replaying the tape before the app starts. The tape is the one
+`native_launch` has already loaded and checked against the course:
 
 ```rust
 /// The film's settings: its shot list from a file, or one made for the run's
@@ -1029,12 +1059,13 @@ fn film_settings(
     args: &Args,
     dir: &Path,
     track: &Track,
-) -> Result<FilmSettings, String> {
+    tape: &Tape,
+) -> Result<FilmSettings> {
     let (width, height) = args
         .size
         .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        .ok_or(format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
+        .ok_or_else(|| format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
     let script = match &args.shots {
         Some(path) => {
             let text = std::fs::read_to_string(path)
@@ -1042,10 +1073,7 @@ fn film_settings(
             ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
         None => {
-            let tape =
-                cc_game::load_tape(args.tape.as_ref().expect("clap requires it"))?;
-            let ticks = cc_sim::replay(track, &tape, 10 * 60 * cc_sim::TICK_HZ)
-                .map_err(|e| e.to_string())?
+            let ticks = cc_sim::replay(track, tape, 10 * 60 * cc_sim::TICK_HZ)?
                 .1
                 .ticks;
             default_script(ticks)
@@ -1068,7 +1096,7 @@ The repository has an example, for the bars course:
 // A shot list for `cc-game --film` (Step 10): from each tick of the run on, the
 // camera does this. A zoom is reached at its tick, eased from the zoom before it; a
 // view (Side or FirstPerson) and a time of day (Morning, Noon, GoldenHour, Dusk) are
-// cuts. For the bars golden run (1,542 ticks):
+// cuts. For the bars golden run (1,507 ticks):
 //
 //   cargo run -p cc-game --release -- --course bars \
 //       --tape crates/cc-sim/tests/golden/bars.golden.ron \
@@ -1090,13 +1118,13 @@ cargo run -p cc-game --release -- --course bars \
 ```
 
 ```text
-film: 415 frames at 30 fps in /tmp/bars
+film: 432 frames at 30 fps in /tmp/bars
 ```
 
-The run's 1,542 ticks fill 386 frames at four ticks each, and the one-second hold,
-which starts with the frame in which the run finishes, brings the film to 415. Turning
-the frames into a video is ffmpeg's job; at 1280 × 720 the 415 frames are 133 MB of PNG
-and a 772 KB MP4 of 13.83 s:
+The run's 1,611 ticks fill 403 frames at four ticks each, and the one-second hold,
+which starts with the frame in which the run finishes, brings the film to 432. Turning
+the frames into a video is ffmpeg's job; at 1280 × 720 the 432 frames are 140 MB of PNG
+and a 681 KB MP4 of 14.40 s:
 
 ```sh
 ffmpeg -framerate 30 -i /tmp/bars/frame_%05d.png -c:v libx264 -pix_fmt yuv420p bars.mp4
@@ -1107,16 +1135,18 @@ ffmpeg -framerate 30 -i /tmp/bars/frame_%05d.png -c:v libx264 -pix_fmt yuv420p b
 ### How reproducible is a film?
 
 The referee is reproducible to the bit. A film adds a renderer, a GPU and a PNG
-encoder. Two films of the training run at noon, made one after the other from the same
-tape and shot list, have 381 frames each; 379 of them are identical files. The other
-two differ by one pixel each, with a channel difference of 23 and of 6 out of 255. The
-state in every frame is identical, because the clock is exact; the GPU's rasterization
-is not quite. For a demo video that is invisible. For a test that compared films, it
-would mean comparing pixels with a tolerance, not files.
+encoder. When this chapter was written, two films of the training run at noon at
+30 fps, made one after the other from the same tape and shot list, had 381 frames
+each, and 379 of them were identical files. The other two differed by one pixel each,
+with a channel difference of 23 and of 6 out of 255. Four films made the same way
+during a later revision were identical, file for file. The state in every frame is
+identical, because the clock is exact; the GPU's rasterization usually is too, but
+nothing promises it. For a demo video the difference is invisible. For a test that
+compared films, it would mean comparing pixels with a tolerance, not files.
 
-The film of the rope course, 288 frames at 30 fps (9.6 s of video), took 4.4 s of wall
-time with start-up, on a debug build. Of the 3,754 frames filmed for this chapter, none
-was black.
+The film of the rope course, 288 frames at 30 fps (9.6 s of video), takes about 2 s
+of wall time with start-up, on a debug build. Of the 3,754 frames filmed for this
+chapter, none was black.
 
 ## What Step 10 leaves out
 
@@ -1142,8 +1172,9 @@ image.
 ## How it was built
 
 The time of day and the first-person camera came first, each a few dozen lines of view.
-Their only interaction with the rest of the game was a run condition: Bevy 0.20's
-`.and()` on conditions was not in scope, and two `run_if` calls say the same thing.
+Their only interaction with the rest of the game was a run condition: Bevy 0.20 has
+no `.and()` on conditions (its combinators are `and_then` and `and_eager`), and two
+`run_if` calls say the same thing.
 
 The film worked on its first run, which is mostly *Bevy Beyond Games*' doing: the
 windowless app of Volume 1, Chapter 24, carried over almost line for line. Its only
@@ -1156,7 +1187,10 @@ the first run, and the solver test, which only printed the verdicts at first, pr
 `[(1, None), (2, Some(1147)), (3, Some(868)), (4, None), (6, Some(305)), (8,
 Some(242))]`. The `None` at 1:4 between two cleared scales looked like a bug in the
 slicer. The probe of single steps showed it was a gap in the referee's rules, the
-dead band above. The slicer was right to let the solver choose.
+dead band above. The slicer was right to let the solver choose. When the arm reach
+was later lowered from 1.0 m to 0.7 m (Chapter 20), the verdicts stayed the same; only
+the search at 1:1, which had climbed the second roof and stopped at the foot of the
+fifth (79.80 m), now stops at the foot of the second.
 
 A real slice was meant to illustrate the chapter. The public Overpass server answered
 that it was at capacity and asked automated clients to back off, and a mirror gave no
@@ -1227,7 +1261,8 @@ prescribes: write it down, decide the cell, then code it.
 - The first-person camera places the eyes from the referee's `shoulder` and center of
   mass, interpolated between ticks; C switches.
 - `--film` renders a replay offscreen with a fixed clock and a shot list, one PNG per
-  frame; two films of the same run differ in one pixel of two frames out of 381.
+  frame; films of the same run are identical or differ by a few pixels (once, one
+  pixel in each of two frames out of 381).
 - High and low paths, a roller coaster and offline asset tools were left out; each would
   begin in the primitives table or had nothing left to do.
 
@@ -1235,8 +1270,8 @@ prescribes: write it down, decide the cell, then code it.
 
 1. Choose the line as well as the scale: try parallel lines a few meters apart across a
    block, and keep the one that clears at the largest scale.
-   *Hint:* `profile` and `slice` take 0.19 s on the made-up block; a few dozen lines are
-   cheap. Report the line with the course.
+   *Hint:* `slice` takes 0.07 s on the made-up block; a few dozen lines are cheap.
+   Report the line with the course.
 2. Close the dead band. Design a step-up move for corners between the apex and the
    shoulder, write its cells in the primitives table and their tests, then the rule.
    *Hint:* Chapter 2 first; then check whether any golden run changes, and if one does,

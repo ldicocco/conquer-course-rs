@@ -99,9 +99,8 @@ World Slicer; recorded for the primitives table. Chapter 22.
 let go) instead of the base policy: any tick of a node's window where the choice could
 change something. Chapter 14.
 
-**Default members.** The workspace members Cargo builds when no `-p` is given:
-`cc-sim`, `cc-share`, `cc-solve` and `cc-cli`, so plain `cargo build` doesn't compile
-Bevy. Chapter 7.
+**Default members.** The workspace members Cargo builds when no `-p` is given: every
+crate but `cc-game`, so plain `cargo build` doesn't compile Bevy. Chapter 7.
 
 **Determinism.** The same inputs give the same result, bit for bit, on every run and
 every platform. Chapter 5.
@@ -160,7 +159,8 @@ wall. It goes through Step 1's five phases, which since Step 3 are in `fly`. Com
 
 **Ghost.** A second runner drawn see-through, driven by a recorded tape through the
 same referee, in lockstep with the run and never touching it. It is the fastest
-finished run known for the course, yours or a shared one. Chapter 13.
+finished run known for the course: yours, a shared one or, since Step 9, the board's
+best (a `--ghost` tape is kept as given). Chapter 13.
 
 **glTF, GLB.** The Khronos format for 3D scenes: JSON for the structure, a binary
 buffer for the numbers; GLB packs both in one file. The runner is a GLB written by
@@ -233,7 +233,8 @@ system steps it until its tick equals the run's, rather than once per call. Chap
 action to count as working. Chapter 6.
 
 **ManualDuration.** A Bevy time strategy that advances the clock by a fixed amount per
-update; the game's wiring tests use it to simulate frame rates. Chapter 7.
+update; the game's wiring tests use it to simulate frame rates, and films to advance
+exactly one frame's time however long a frame takes to render. Chapters 7 and 22.
 
 **Minimum gain.** The autopilot's rule that a press must get at least 0.5 m farther on
 the ground than not pressing. Chapter 6.
@@ -260,8 +261,9 @@ Chapter 8.
 **Pass.** The child of a search node that presses nothing: the state after a whole
 window of base policy. Chapter 14.
 
-**Phase.** Where the game is: `Menu`, `Countdown`, `Running` or `Ended`, a Bevy state.
-Ticks happen only while `Running`; entering `Countdown` restarts the run. Chapter 13.
+**Phase.** Where the game is, a Bevy state: `Menu`, `Countdown`, `Running` or `Ended`,
+and since Steps 6 and 7 `Edit` and `Lab`. Ticks happen only while `Running`; entering
+`Countdown` restarts the run. Chapter 13.
 
 **Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (Step 1), and
 `WarpedWall`, `Bars`, `Rope`, `Trampoline` or `Cannon` (Step 3). Chapters 3 and 10.

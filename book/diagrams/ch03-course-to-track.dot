@@ -4,12 +4,13 @@ digraph G {
   edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
   ron    [label="training.course.ron\n(text)", fillcolor="#f3e8ff", color="#7e22ce"];
   course [label="Course\nname, seed, spawn,\nfinish_x, kill_y,\nparams, pieces", fillcolor="#f3e8ff", color="#7e22ce"];
-  valid  [label="validate()\nfinite, non-empty,\nspawn on a piece", fillcolor="#dcfce7", color="#15803d"];
-  track  [label="Track\nparams, solids (Aabb),\nspawn, finish_x, kill_y,\nfingerprint", fillcolor="#dbeafe", color="#1d4ed8"];
+  valid  [label="validate()\nfinite, params, pieces,\nspawn on a piece", fillcolor="#dcfce7", color="#15803d"];
+  track  [label="Track\nparams, solids, ledges,\nholds, cannons, spawn,\nfinish_x, kill_y, fingerprint", fillcolor="#dbeafe", color="#1d4ed8"];
   step   [label="step()\n120 times a second", fillcolor="#dbeafe", color="#1d4ed8"];
   fp     [label="fingerprint()\nno name", fillcolor="#f1f5f9"];
   ron -> course [label="parse_with(ron::from_str)"];
-  course -> valid -> track [label="Track::new"];
+  course -> valid;
+  valid -> track [label="Track::new"];
   course -> fp -> track;
   track -> step;
 }

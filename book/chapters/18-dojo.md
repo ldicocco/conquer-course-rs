@@ -26,8 +26,8 @@ of the three disagreements turned out to be lessons in themselves.
 
 ## Lessons as data
 
-The lessons live in a new crate, `crates/cc-lab`, which depends on `cc-sim` and
-`cc-solve` and nothing else (and `libm`). It computes data; it draws nothing:
+The lessons live in a new crate, `crates/cc-lab`, which depends only on `cc-sim`,
+`cc-solve` and `libm`. It computes data; it draws nothing:
 
 ```rust
 //! Lessons (Step 7): every number of the Dojo and the Labs comes from the referee.
@@ -298,15 +298,15 @@ fn jump_tab(ui: &mut egui::Ui, lab: &mut Lab) {
                     plot.line(line("30 Hz", flight.iter().map(|&(_, x, y)| (x, y))));
                 }
             }
-            let referee: Vec<[f64; 2]> = jump
-                .referee
-                .iter()
-                .map(|&(_, x, y)| [f64::from(x), f64::from(y)])
-                .collect();
-            plot.points(Points::new("referee", PlotPoints::from(referee)).radius(1.5));
+            let referee = plot_points(jump.referee.iter().map(|&(_, x, y)| (x, y)));
+            plot.points(Points::new("referee", referee).radius(1.5));
         });
 }
 ```
+
+The lesson is recomputed only when the slider moves (or the first time the tab is
+drawn). `line` and `plot_points` are two small helpers of `lab.rs` that turn the
+lesson's `(x, y)` pairs of `f32` into egui_plot's points, which are `f64`.
 
 ![The gap jump at 7 m/s: the referee's flight as points, one per tick, just under the parabola; the 30 Hz flight visibly lower and shorter. The line above the plot gives the errors at each rate: apex -69.3, -34.7, -17.4, -8.7 mm.](../images/screens/ch18_jump.png)
 
@@ -419,22 +419,27 @@ the hold to the center of mass (Chapter 11).
 
 ```text
 amplitude  referee  small angle    exact   (s; rope grip 3 m)
-    8.6°    4.267        4.256    4.262
-   17.2°    4.283        4.256    4.280
-   25.8°    4.308        4.256    4.310
-   34.4°    4.342        4.256    4.353
-   43.0°    4.383        4.256    4.410
-   51.6°    4.425        4.256    4.482
-   60.2°    4.475        4.256    4.569
-   68.8°    4.533        4.256    4.673
-   77.3°    4.600        4.256    4.798
+    8.6°    4.125        4.111    4.117
+   17.2°    4.133        4.111    4.134
+   25.8°    4.158        4.111    4.164
+   34.4°    4.192        4.111    4.206
+   43.0°    4.233        4.111    4.261
+   51.6°    4.275        4.111    4.330
+   60.2°    4.325        4.111    4.414
+   68.8°    4.383        4.111    4.515
+   77.3°    4.442        4.111    4.635
 ```
 
-![The rope swing: period against amplitude, in degrees. The small-angle period is flat at 4.256 s; the exact period rises to 4.67 s at 69°; the referee follows the exact curve at small amplitudes and falls below it as the amplitude grows.](../images/screens/ch18_swing.png)
+![The rope swing: period against amplitude, in degrees. The small-angle period is flat; the exact period rises away from it; the referee follows the exact curve at small amplitudes and falls below it as the amplitude grows.](../images/screens/ch18_swing.png)
 
-At small amplitudes the referee follows the exact period: 4.267 s against 4.262 s at
-8.6°, a difference of half a tick. As the amplitude grows the referee falls behind the
-exact curve, 0.2 s short at 77°. The reason is the referee's air drag (`swing_drag`,
+The picture predates the swing change of Chapter 20 (`swing_length` 1.5 → 1.2 m): it
+was drawn with a 4.5 m pendulum, so its curves sit about 0.15 s above the table's (the
+small-angle period at 4.256 s, the exact one at 4.67 s at 69°). Their shapes are the
+same.
+
+At small amplitudes the referee follows the exact period: 4.125 s against 4.117 s at
+8.6°, a difference of one tick. As the amplitude grows the referee falls behind the
+exact curve, 0.19 s short at 77°. The reason is the referee's air drag (`swing_drag`,
 Chapter 11). Drag takes energy out on every swing, so by the time the body comes back,
 it is swinging less widely than it started; a smaller swing has a shorter period, and
 the measured period is a mixture. The textbook pendulum has no drag, so the lesson shows
@@ -552,15 +557,16 @@ first 0.6 s of falling. Nothing in the rules takes energy away from a falling bo
 integrator does. Semi-implicit Euler, the rule the jump lesson looked at, follows a
 parabola with a slightly smaller launch speed, so the speed it computes at each height
 is a little lower than the exact one, and the kinetic energy at a given height is a
-little low. The same effect that lowers a jump's apex by 17 mm takes 0.8% of the energy
-of a 3 m fall. A Dojo page is the right place to see it: the formula says energy is
-conserved, and the referee, honestly drawn, says it nearly is.
+little low. The same effect that lowers a jump's apex by 17 mm takes about 1% of the
+energy of a 3 m fall (0.8% in its first 0.6 s). A Dojo page is the right place to see
+it: the formula says energy is conserved, and the referee, honestly drawn, says it
+nearly is.
 
 ## The window
 
 The game's side is `crates/cc-game/src/lab.rs`. F3 opens a sixth phase,
-`Phase::Lab`, over the course in the background; Esc closes it. The lessons and their
-settings are one resource:
+`Phase::Lab`, over the course in the background; Esc goes back to the menu. The
+lessons and their settings are one resource:
 
 ```rust
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -661,7 +667,8 @@ fn window(
 ```
 
 The plots are egui_plot 0.37, the release on egui 0.36 (0.38 needs egui 0.37, which
-bevy_egui 0.43 doesn't use; *Bevy Beyond Games*, Volume 3, notes the same constraint).
+bevy_egui 0.43 doesn't use; *Bevy Beyond Games*, Volume 1, Chapter 23, notes the same
+constraint).
 A Dojo lesson is a few thousand simulator steps, so it is recomputed directly when a
 slider moves. The Labs of Chapter 19 run longer, and run as `Work`.
 

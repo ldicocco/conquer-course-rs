@@ -1,7 +1,7 @@
 # Primitives First: Moves × Obstacles
 
 Near the end of the ConquerCourse article, under "How would I do it again", the author
-names the one thing they would do first:
+names what would come first in a second attempt:
 
 > The design of moves and their interactions with obstacles could have more thought put
 > in. I built obstacles one at a time and discovered the rules along the way. [...] The
@@ -22,9 +22,9 @@ can reach.
 **In this chapter you will learn:**
 
 - why the moves × obstacles table comes before the simulator;
-- how to declare an enum that lists its own variants, with a ten-line macro;
+- how to declare an enum that lists its own variants, with a twelve-line macro;
 - how to keep a design table as data in the code, with a status per cell;
-- how two tests turn the table into a build-time check;
+- how three tests turn the table into a build-time check, down to each cell's rule;
 - how the body's numbers were chosen, and why reach belongs to them and not to a mesh;
 - how the table feeds the tools and this book's Appendix D.
 
@@ -44,8 +44,9 @@ finds them. A table makes both problems visible: the rules sit side by side, and
 empty cell is a question nobody has answered yet.
 
 The table is also a scope document. The cells marked *planned* were the work of Step 3,
-listed before Step 1 started. When an obstacle is built, its cells change status and the
-table shows what is left. At the end of Step 3 nothing was left (Chapter 10).
+most of them listed before Step 1 started. When an obstacle is built, its cells change
+status and the table shows what is left. At the end of Step 3 nothing was left
+(Chapter 10).
 
 ## Moves and obstacle kinds
 
@@ -108,9 +109,8 @@ macro input.
 
 Crates exist for this (`strum` and its `EnumIter` derive are the best known), but they
 are a dependency, and `cc-sim` is kept to `serde` (and, since Step 3, `libm`) for the
-reasons in Chapter 1.
-Ten lines of `macro_rules!` are easier to read than a procedural macro, and they will
-never fall behind a new Rust release.
+reasons in Chapter 1. Twelve lines of `macro_rules!` are easier to read than a
+procedural macro, and they will never fall behind a new Rust release.
 
 ## The table as data
 
@@ -128,11 +128,12 @@ Each cell is a value:
   is overhead" is a reason; an empty string is not.
 
 The `keys` field records what the player presses, as the player sees it (`"W/↑/Space"`,
-`"hold E; A/D pump"`). It is part of the design: the article spends a page on keyboard
-layout, such as putting both hands on Q and E so the left hand never crosses the
-keyboard, and the table is where those decisions are written down. The `rule` field
-states the rule in one line, using the names of the body's numbers where they apply
-(`coyote_ticks`, `arm_reach`), so the table and `Params` stay connected.
+`"Q or E, held; A/D pump"`). It is part of the design: the article has a section on
+keyboard layout (monkey bars use Q and E, for example, so that the left hand never has
+to reach across to the right side of the keyboard), and the table is where those
+decisions are written down. The `rule` field states the rule in one line, using the
+names of the body's numbers where they apply (`coyote_ticks`, `arm_reach`), so the
+table and `Params` stay connected.
 
 The table itself is a constant slice of 63 calls to a small constructor, one per line.
 A `const fn` constructor and a few short names keep each row on one line: `M` and `O`
@@ -172,11 +173,10 @@ It visits every pair through the generated `ALL` lists and counts the rows that 
 Zero is a missing cell, two or more a duplicate. The final assertion is a cross-check:
 with no missing and no doubled cells, the table must have exactly 7 × 9 rows.
 
-To see it work, add an obstacle kind. In a copy of the crate, a `Trampoline` variant
-was added to the seven kinds of `ObstacleKind`, the change that was later made for real
-before Step 3. The code still
-compiles, because nothing else needs to know about the new kind yet. The test does
-not pass:
+To see it work, add an obstacle kind. In a copy of the crate at the end of Step 0, a
+`Trampoline` variant was added to the seven kinds of `ObstacleKind`, the change that
+was later made for real before Step 3. The code still compiled, because nothing else
+needed to know about the new kind yet. The test did not pass:
 
 ```text
 running 2 tests
@@ -243,8 +243,8 @@ assertion `left == right` failed: press on tick 8 in the air
 
 The jump test does the same for the buffer, the gap test jumps a gap half a meter
 shorter and half a meter longer than the formula's range, and the wall test uses walls
-just below and above the apex. A rule in the table is a claim, and the claim's numbers
-are what a test should pin down.
+0.2 m below and 0.3 m above the apex. A rule in the table is a claim, and the claim's
+numbers are what a test should pin down.
 
 ## Reading the table
 
@@ -333,11 +333,11 @@ the change shows in every tool that prints the table.
 
 ## The body's numbers, decided up front
 
-The article's other regret was about reach: a grab allowed at 2.4 m from the hips, then
-animations that cheated to hide it. Reach, speed and jump height belong in one place,
-fixed before any move is built, so every move uses the same body. In this project that
-place is the `Params` struct in `crates/cc-sim/src/params.rs`, and its values for an
-ordinary course are a constant:
+The article's other regret was about reach: a grab allowed with the hands 2.4 m from
+the hips, then animations that cheated to hide it. Reach, speed and jump height belong
+in one place, fixed before any move is built, so every move uses the same body. In this
+project that place is the `Params` struct in `crates/cc-sim/src/params.rs`, and its
+values for an ordinary course are a constant:
 
 ```rust
 {{#include ../../crates/cc-sim/src/params.rs:earth}}
@@ -345,11 +345,18 @@ ordinary course are a constant:
 
 The values describe a fit teenager about 1.7 m tall, a little generous where it makes
 the game better. A running jump with a take-off speed of 4.2 m/s rises 0.9 m, which is
-an athlete's jump, not a superhero's. The arm reaches 1.0 m from a shoulder at 1.4 m,
-so the hands reach 2.4 m overhead. That is 2.4 m above the *feet*, not 2.4 m from the
-hips as in the original. A landing faster than 6.5 m/s needs a brace, which means any
-drop higher than about 2.15 m. The last eleven values, from `grab_buffer_ticks` on,
-were added in Step 3 for walls, holds, trampolines and cannonballs (Chapter 10).
+an athlete's jump, not a superhero's. The arm reaches 0.7 m from a shoulder at 1.4 m to
+the grip, the middle of the closed hand, so the hands reach 2.1 m overhead, as a real
+person of that height does. That is 2.1 m above the *feet*, where the original allowed
+2.4 m from the hips. A landing faster than 6.5 m/s needs a brace, which means any drop
+higher than about 2.15 m. The last eleven values, from `grab_buffer_ticks` on, were
+added in Step 3 for walls, holds, trampolines and cannonballs (Chapter 10).
+
+The reach was not 0.7 m at first. Step 0 set `arm_reach` to 1.0 m, taking the article's
+"a real arm reaches about 1 m" at its word, for 2.4 m overhead. It stayed there until
+the rigged runner of Step 8, whose arms are built from `Params`, showed arms that hung
+to the knees; after Step 10 the reach was lowered to 0.7 m (Chapter 20). The numbers
+here are the current ones; "How it was built" tells the story.
 
 Some of those statements are derived quantities, and the struct computes them instead of
 repeating them:
@@ -365,9 +372,11 @@ floatier, gets a failure when the body stops being plausible:
 {{#include ../../crates/cc-sim/src/params.rs:plausible}}
 ```
 
-The bounds are deliberately loose: the test catches a jump apex of 2 m or an arm that
-reaches 3 m, and leaves room for tuning. The `params` command of `cc-cli` prints every
-value together with the derived quantities:
+The bounds leave room for tuning but not for a different body: the test catches a jump
+apex of 2 m, hands that reach 2.4 m overhead, as the first `arm_reach` gave, and a
+hanging body whose center of mass is at its knees. (Until Step 8 the reach's range was
+2.2 to 2.5 m, around that first value, and the center of mass wasn't checked.) The
+`params` command of `cc-cli` prints every value together with the derived quantities:
 
 ```text
 ...
@@ -378,11 +387,12 @@ jump apex, v²/2g                            0.899 m
 airtime of a jump on flat ground, 2v/g      0.856 s
 jump range at run_speed                      5.99 m
 time to run_speed from rest                  0.70 s
-overhead reach, shoulder + arm               2.40 m
+overhead reach, shoulder + arm               2.10 m
 highest safe drop without a brace            2.15 m
 slide duration                               0.60 s
 coyote time                                    67 ms
 jump buffer                                    67 ms
+...
 ```
 
 Appendix C is generated from that output. Note the "jump range at run_speed": 5.99 m by
@@ -390,9 +400,10 @@ the formula. The table's rule for `Jump × Gap` says "about 6 m", and Chapter 5 
 what the simulator actually measures and why it differs by a few centimeters.
 
 `Params` is a value, not a set of global constants, and a course can override it. That
-is for lessons: the Dojo of Step 7 will let a learner halve gravity and watch the jump
-double in length. Because the parameters are part of the course's fingerprint
-(Chapter 3), a tape recorded under one gravity can't be replayed under another.
+is for experiments: a course file can lower gravity, and a physics test in Chapter 5
+halves it and checks that the jump doubles in length. Because the parameters are part
+of the course's fingerprint (Chapter 3), a tape recorded under one gravity can't be
+replayed under another.
 
 ## How it was built
 
@@ -429,6 +440,23 @@ apex of 0.9 m allows that. A drop of 3 m should need a brace, which puts the
 hard-landing threshold between the speeds of a 2 m and a 3 m drop. The plausibility test
 was written immediately after, to protect those choices from casual tuning.
 
+The arm reach came from the article's own sentence, "a real arm reaches about 1 m":
+1.0 m from the shoulder to the fingertips, so 2.4 m overhead. Nothing in Steps 1 to 7
+questioned it, because nothing drew an arm: the placeholder runner of Chapter 8 is a
+stack of boxes. The rigged runner of Step 8 builds its skeleton from `Params`, and
+with a 1 m reach its hands hung 0.4 m above the soles, at the knees. A real person of
+1.7 m reaches about 0.65 to 0.7 m from the shoulder to the middle of the hand, so
+`arm_reach` became 0.7 m, now measured to the grip, and the plausibility range moved
+down with it. A shorter arm alone would have lowered a hanging body's center of mass,
+`overhead_reach − swing_length`, from 0.9 to 0.6 m, so `swing_length` went from 1.5 to
+1.2 m in the same revision, and the test gained a range for the center of mass
+(Chapter 11). The courses built around the reach (bars, rope and warped) were lowered
+by the same 0.3 m, and every golden file was rewritten, because a course's fingerprint
+covers its `Params` (Chapter 20). The number had been decided up front, as the article
+advised, and it was still wrong; but because it lived in one place, the fix was two
+values, three courses and a regenerated set of golden files, and every tool and test
+followed.
+
 ## Summary
 
 - Decide every move × obstacle pair before building any of them. An empty cell is an
@@ -442,7 +470,9 @@ was written immediately after, to protect those choices from casual tuning.
 - A third, in `tests/cells.rs`, links every `Implemented` cell to a test of its rule,
   so a cell can't be marked done without one.
 - The body's numbers live in `Params`. Reach comes from there, never from a mesh, and a
-  test keeps the values plausible.
+  test keeps the values plausible. When the rigged runner showed that the first reach
+  was too long, the fix went into `Params` too: 1.0 m became 0.7 m, and `swing_length`
+  followed so that the center of mass stayed at the hips.
 - `cc-cli table` and `cc-cli params` print both, and generate this book's Appendices C
   and D.
 - The trampoline and cannonball columns were added before Step 3, so their fourteen
@@ -458,9 +488,11 @@ was written immediately after, to protect those choices from casual tuning.
    naming a key. Find a cell where that exemption hides a real omission, or argue that
    there is none.
    *Hint:* look at `Slide × WarpedWall`, a cell with no keys.
-3. Change `arm_reach` to 2.4 and run `cargo test -p cc-sim`. Which test fails, and
-   what does its message say?
-   *Hint:* the assertion compares shoulder height plus arm reach with a range.
+3. Change `arm_reach` back to 1.0, the value of Step 0, and run
+   `cargo test -p cc-sim --no-fail-fast`. Which tests fail, and why does each one?
+   *Hint:* one compares shoulder height plus arm reach with a range; two in
+   `tests/cells.rs` put a bar and a warped wall's lip just beyond what a 0.7 m arm
+   reaches; and a golden tape's fingerprint covers every field of `Params`.
 4. Write a test that checks every rule mentioning a `Params` field uses a real field
    name, for example `coyote_ticks`.
    *Hint:* collect the words of each rule that contain an underscore, and compare them

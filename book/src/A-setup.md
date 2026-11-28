@@ -41,8 +41,8 @@ linkers.
 From the repository root:
 
 ```sh
-cargo build                     # cc-sim and cc-cli only (default-members): seconds
-cargo test                      # their unit, physics and golden tests
+cargo build                     # every crate but the game (default-members)
+cargo test                      # their tests: unit, physics, golden, solver, server
 cargo build -p cc-game          # the game; the first build compiles Bevy (minutes)
 cargo test --workspace          # everything, including the game's wiring tests
 cargo clippy --workspace --all-targets   # must be warning-free

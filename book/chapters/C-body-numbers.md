@@ -1,12 +1,17 @@
 # Appendix C · The Body's Numbers
 
 > [!NOTE]
-> This appendix is generated from the code by `cargo run -p cc-cli -- params --markdown`
-> and grows as `Params` does. It reflects the end of Step 2.
+> The tables of this appendix are generated from the code by
+> `cargo run -p cc-cli -- params --markdown` (`python3 tools/build_book.py generate`)
+> and grow as `Params` does, so they always show the current code.
 
 Every number that limits what the body can do is a field of `Params`
 (`crates/cc-sim/src/params.rs`). Courses use `Params::EARTH` unless they override it;
-lessons may change it (Chapter 2 explains why reach belongs here and not to a mesh).
+lessons may change it. Chapter 2 explains why reach belongs here and not to a mesh, and
+Chapter 20 how the rigged runner showed that the first `arm_reach`, 1.0 m, was too long:
+it is 0.7 m, from the shoulder to the grip, so the hands reach 2.10 m overhead.
+`swing_length` was shortened with it, from 1.5 to 1.2 m, so that a hanging body's center
+of mass stays 0.9 m above its feet, at the hips (Chapter 11).
 
 ## Values
 
@@ -17,7 +22,7 @@ lessons may change it (Chapter 2 explains why reach belongs here and not to a me
 | `body_height` | 1.7 | m |
 | `slide_height` | 0.8 | m |
 | `shoulder_height` | 1.4 | m |
-| `arm_reach` | 1 | m |
+| `arm_reach` | 0.7 | m |
 | `run_speed` | 7 | m/s |
 | `run_accel` | 10 | m/s² |
 | `ground_decel` | 14 | m/s² |
@@ -36,7 +41,7 @@ lessons may change it (Chapter 2 explains why reach belongs here and not to a me
 | `climb_speed` | 2 | m/s |
 | `wall_run_factor` | 0.8 |  |
 | `wall_run_min_speed` | 3 | m/s |
-| `swing_length` | 1.5 | m |
+| `swing_length` | 1.2 | m |
 | `pump_accel` | 2 | m/s² |
 | `swing_drag` | 0.2 | 1/rad |
 | `max_swing_angle` | 1.4 | rad |
@@ -50,21 +55,23 @@ lessons may change it (Chapter 2 explains why reach belongs here and not to a me
 | airtime of a jump on flat ground, 2v/g | 0.856 | s |
 | jump range at run_speed | 5.99 | m |
 | time to run_speed from rest | 0.70 | s |
-| overhead reach, shoulder + arm | 2.40 | m |
+| overhead reach, shoulder + arm | 2.10 | m |
 | highest safe drop without a brace | 2.15 | m |
 | slide duration | 0.60 | s |
 | coyote time | 67 | ms |
 | jump buffer | 67 | ms |
 | grab buffer | 125 | ms |
 | wall run rise at run_speed, (k·v)²/2g | 1.60 | m |
-| warped-wall lip in reach, running | 4.00 | m |
-| warped-wall lip in reach, with a jump | 4.90 | m |
-| bar swing period (small), 2π√(L/g) | 2.46 | s |
+| warped-wall lip in reach, running | 3.70 | m |
+| warped-wall lip in reach, with a jump | 4.60 | m |
+| bar swing period (small), 2π√(L/g) | 2.20 | s |
 | swing amplitude pumping sustains | 0.87 | rad |
 
 Derived quantities use the continuous formulas. The simulator's stepped values differ
-slightly, for reasons Chapter 5 explains. For example, the measured range of a running
-jump is within about 1.5 ticks' worth of distance of 5.99 m.
+slightly, for reasons Chapter 5 explains: for example, `tests/physics.rs` requires the
+measured range of a running jump to be within 1.5 ticks' worth of distance (8.75 cm at
+7 m/s) of 5.99 m. The two warped-wall rows add the rise of a wall run at `run_speed`
+to the overhead reach, without and with a jump at the foot of the wall (Chapter 10).
 
 ## The fields
 
@@ -84,7 +91,8 @@ pub struct Params {
     pub slide_height: f32,
     /// Shoulder height above the feet, m (ledge and bar grabs, Step 3).
     pub shoulder_height: f32,
-    /// Distance from shoulder to fingertips, m (ledge and bar grabs, Step 3).
+    /// Distance from the shoulder to the grip, the middle of the closed hand, m (ledge
+    /// and bar grabs, Step 3).
     pub arm_reach: f32,
 
     /// Top running speed, m/s.
@@ -130,7 +138,8 @@ pub struct Params {
     /// Slower than this (m/s), a warped wall is just a wall.
     pub wall_run_min_speed: f32,
     /// Distance from the hands to the body's center of mass while hanging, m: the
-    /// length of the pendulum on a bar (on a rope, the grip is added).
+    /// length of the pendulum on a bar (on a rope, the grip is added). The center of
+    /// mass is then `overhead_reach() - swing_length` above the feet.
     pub swing_length: f32,
     /// Tangential acceleration from pumping (A/D) while hanging, m/s². It only acts
     /// when the body already moves the way you push.
@@ -151,8 +160,10 @@ pub struct Params {
 
 ## Plausibility
 
-A test keeps the values within the range of a real, athletic teenager. Changing a
-value outside it fails `cargo test`:
+A test keeps the numbers that decide what a course can ask (the jump's apex, the
+overhead reach and the highest safe drop), and the height of a hanging body's center of
+mass, within the range of a real, athletic person. Changing a value so that one of them
+leaves its range fails `cargo test`:
 
 ```rust
 fn body_numbers_are_plausible() {
@@ -163,9 +174,13 @@ fn body_numbers_are_plausible() {
         "apex {}",
         p.jump_apex()
     );
-    // Hands overhead reach about 2.4 m standing, like a 1.7 m teenager.
+    // Hands overhead reach about 2.1 m standing, like a real 1.7 m person's.
     let overhead = p.overhead_reach();
-    assert!((2.2..=2.5).contains(&overhead), "overhead reach {overhead}");
+    assert!((2.0..=2.3).contains(&overhead), "overhead reach {overhead}");
+    // Hanging, the center of mass is about 0.9 m above the feet, at the hips, as
+    // a real body's is (about 0.55 of its height).
+    let com = overhead - p.swing_length;
+    assert!((0.85..=1.0).contains(&com), "center of mass {com}");
     // Dropping off a wall top of about 2 m is fine; higher needs a brace.
     assert!((1.8..=2.5).contains(&p.safe_drop_height()));
     assert!(p.slide_height < p.body_height);

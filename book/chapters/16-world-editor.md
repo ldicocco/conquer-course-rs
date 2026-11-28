@@ -4,7 +4,7 @@ The original ConquerCourse let players build courses, and its editor did somethi
 most level editors don't: it told you whether your course could be finished. That is
 a referee's job, and this project has one. Step 6 builds the editor around it: drag
 pieces in the lane, type their numbers in a panel, undo and redo, and after every edit
-the solver of Chapter 14 says "clearable in 12.4 s" or "no route; stuck at x = 34 m".
+the solver of Chapter 14 says "fastest 12.40 s" or "no route; stuck at x = 34.0 m".
 Two buttons ask the solver for more: make the course easier, or suggest how to fix a
 course that can't be finished. Those are the subject of Chapter 17; this chapter is
 about the editor itself.
@@ -296,8 +296,8 @@ for (index, piece) in active.course.pieces.iter().enumerate() {
 }
 ```
 
-The change is the first three lines of the loop: a `PieceView(index)` entity with a
-transform, and the piece's meshes as its children. Moving the root's transform moves the
+The change is at the top of the loop: a `PieceView(index)` entity with a transform,
+and the piece's meshes as its children. Moving the root's transform moves the
 whole piece, posts and rails included. A rope's pivot is a child too, so it moves with
 its beam.
 
@@ -432,28 +432,29 @@ Five details matter.
 
 **Which piece.** An observer on an entity sees events from its children too, and
 `event_target()` is the entity the observer is on (the bubbling has reached it), so it is
-the piece's root whichever mesh was hit. Each observer stops the bubbling with
-`propagate(false)`.
+the piece's root whichever mesh was hit. An observer that handles an event stops its
+bubbling with `propagate(false)`.
 
-**Only in the editor.** The observers exist in every phase, so each checks the phase
-first. A click on a wall during a run does nothing.
+**Only in the editor.** The observers exist in every phase, so `select` and
+`drag_start` check the phase first, and the other two act only on a drag that
+`drag_start` began. A click on a wall during a run does nothing.
 
 **Where in the lane.** A pointer position is in window pixels. The drag converts it to a
-point in the lane: the camera's ray through the pixel, intersected with the plane
-z = 0, where the simulator's world lives. The offset of the drag is the difference
-between the point under the pointer now and where it grabbed the piece, so the grabbed
-point stays under the pointer at any zoom. Adding up `delta` in pixels, the event's
-other field, would drift as soon as the camera moved; Chapter 22 of *Bevy Beyond Games*
-makes the same point. The intersection is one division: the ray's origin plus its
-direction times $t = -z_0 / d_z$.
+point in the lane: the camera's ray through the pixel, intersected with the plane z = 0,
+where the simulator's world lives. The offset of the drag is the difference between the
+point under the pointer now and where it grabbed the piece, so the grabbed point stays
+under the pointer at any zoom. Adding up the event's `delta`, the change in screen
+pixels since the previous drag event, would drift as soon as the camera moved;
+*Bevy Beyond Games*, Volume 1, Chapter 22, makes the same point. The intersection is one
+division: the ray's origin plus its direction times $t = -z_0 / d_z$.
 
 **Snapping.** The offset is rounded to 10 cm. Positions on a course are decimals that a
 designer reads, and a grid keeps them so.
 
 **Once, at the end.** While the pointer moves, only the piece's view moves. The course
 changes once, when the drag ends, so one drag is one edit and one undo, and the solver
-is asked once. If the moved piece makes the course invalid (a spawn no longer on
-ground, a piece with `x1` before `x0`), the edit is refused and the view snaps back.
+is asked once. If the moved piece makes the course invalid (the ground dragged out
+from under the spawn, say), the edit is refused and the view snaps back.
 
 ### Seeing it
 
@@ -537,7 +538,7 @@ fn draw_gizmos(mut gizmos: Gizmos, editor: Res<Editor>, active: Res<ActiveCourse
 The spawn is a white circle and the finish a yellow line. The teal shapes are Chapter
 17's.
 
-![The World Editor in a browser on a short course with a 3.2 m wall, after "Make it easier": the panel shows the verdict (fastest 5.38 s, hardest press 166 ms), the two pieces, and the helper's result, the hardest press from 166 ms to 208 ms by moving one piece; the teal outline is where the wall would go, 0.9 m lower. (This build still wrote "1 pieces".)](../images/screens/ch16_make_easier.png)
+![The World Editor on a short course with a 2.9 m wall, after "Make it easier": the panel shows the verdict (fastest 5.23 s, hardest press 158 ms), the two pieces, and the helper's result, the hardest press from 158 ms to 208 ms by moving one piece; the teal outline is where the wall would go, 0.6 m lower. The HUD at the top left repeats the verdict.](../images/screens/ch16_make_easier.png)
 
 ## Edits as diffs
 
@@ -766,11 +767,12 @@ fn apply(editor: &mut Editor, switch: &mut Switch, edit: Edit, field: bool) -> b
         editor.message = Some(e.to_string());
         return false;
     }
-    match (field, edit) {
-        (true, Edit::Pieces(mut changes)) if changes.len() == 1 => {
-            editor.history.push_field(changes.remove(0));
-        }
-        (_, edit) => editor.history.push(edit),
+    match edit {
+        Edit::Pieces(changes) if field => match <[Change; 1]>::try_from(changes) {
+            Ok([change]) => editor.history.push_field(change),
+            Err(changes) => editor.history.push(Edit::Pieces(changes)),
+        },
+        edit => editor.history.push(edit),
     }
     editor.message = None;
     forget_tuning(editor);
@@ -803,15 +805,22 @@ fn walk_history(editor: &mut Editor, switch: &mut Switch, redo: bool) {
 ```
 
 It applies the edit to a copy of the active course and asks `Course::validate`, the
-same validation as loading a course from a file (Chapter 3). A valid course is recorded
-in the history and handed to `Switch::to`, the function the menu uses to change course
-(Chapter 13): a fresh run, the best run on the new course (none, usually), the address
-bar's link (in a browser, the link now carries the edited course), and a rebuilt scene.
-The solver notices the new `ActiveCourse` and starts judging it. An invalid course is
-refused with the validation's own message, shown in the panel, and nothing changes.
+same validation as loading a course from a file (Chapter 3). An invalid course is
+refused with the validation's own message, shown in the panel, and nothing changes. A
+valid course is recorded in the history: an edit from a field of the panel that changed
+one piece goes through `push_field`, to be merged; everything else is pushed whole.
+`<[Change; 1]>::try_from` is what tells the two apart: it turns a vector of exactly one
+change into an array that the pattern `[change]` takes apart, and gives any other
+vector back unchanged, so neither branch copies anything. Results of the helpers
+belong to the old course, so `forget_tuning` drops them. Then the course goes to
+`Switch::to`, the function the menu uses to change course (Chapter 13): a fresh run,
+your best run on the new course as the ghost (none, usually), the address bar's link
+(in a browser, the link now carries the edited course), and a rebuilt scene. The solver
+notices the new `ActiveCourse` and starts judging it.
 
 Undo and redo don't validate: every course in the history was valid when it was
-recorded.
+recorded. They also drop a selection that no longer exists, such as the piece of an
+undone `Add`.
 
 ## The panel
 
@@ -860,7 +869,8 @@ wasm-bindgen = "=0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
 # The server (Step 9): axum on tokio, SQLite through rusqlite (bundled: no system
 # library), per-address rate limits from tower_governor, CORS and the web build's
-# files from tower-http. Tokens and addresses are kept only as SHA-256 hashes.
+# files from tower-http. Tokens are stored only as SHA-256 hashes; addresses are not
+# stored at all (the limit on new players counts them in memory).
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
 tower = { version = "0.5.3", features = ["util"] }
@@ -924,7 +934,7 @@ fn run_command(
     mode: SolveMode,
     next: &mut NextState<Phase>,
 ) {
-    let course = switch.active().course.clone();
+    let course = &switch.active().course;
     match command {
         Command::Select(i) => editor.selected = Some(i),
         Command::Field(change) => {
@@ -932,7 +942,7 @@ fn run_command(
         }
         Command::Frame(after) => {
             let edit = Edit::Frame {
-                before: Frame::of(&course),
+                before: Frame::of(course),
                 after,
             };
             apply(editor, switch, edit, false);
@@ -953,8 +963,8 @@ fn run_command(
         Command::Redo => walk_history(editor, switch, true),
         Command::Play => next.set(Phase::Countdown),
         Command::Menu => next.set(Phase::Menu),
-        Command::Easier => start_easier(editor, &course, mode),
-        Command::Fix => start_fixes(editor, &course, mode),
+        Command::Easier => start_easier(editor, course, mode),
+        Command::Fix => start_fixes(editor, course, mode),
         Command::ApplyEasier => {
             if let Some(found) = editor.easier_found.take() {
                 apply(editor, switch, Edit::Pieces(found.changes), false);
@@ -973,7 +983,7 @@ fn run_command(
                 apply(editor, switch, Edit::Pieces(changes), false);
             }
         }
-        Command::Save => editor.message = Some(save(switch, &course)),
+        Command::Save => editor.message = Some(save(switch, course)),
         // Handled by the panel, which holds the server's side.
         Command::Share => {}
     }
@@ -983,29 +993,38 @@ fn run_command(
 /// address bar already links to it (`Switch::to` put it there).
 fn save(switch: &Switch, course: &Course) -> String {
     match switch.store() {
-        crate::store::Store::Dir(dir) => {
+        Store::Dir(dir) => {
             let dir = dir.join("courses");
             let path = dir.join(format!("{:016x}.course.ron", course.fingerprint()));
-            let pretty = ron::ser::PrettyConfig::new().depth_limit(2);
-            let written = std::fs::create_dir_all(&dir)
-                .map_err(|e| e.to_string())
-                .and_then(|()| {
-                    ron::ser::to_string_pretty(course, pretty)
-                        .map_err(|e| e.to_string())
-                })
-                .and_then(|text| {
-                    std::fs::write(&path, text).map_err(|e| e.to_string())
-                });
-            match written {
+            match write_course(&dir, &path, course) {
                 Ok(()) => format!("Saved to {}", path.display()),
                 Err(e) => format!("Cannot save: {e}"),
             }
         }
-        crate::store::Store::Browser => "The address bar links to this course.".into(),
-        crate::store::Store::Off => "Nothing is kept (--fresh).".into(),
+        Store::Browser => "The address bar links to this course.".into(),
+        Store::Off => "Nothing is kept (--fresh).".into(),
     }
 }
+
+/// Write `course` as RON to `path`, creating `dir`, the directory it is in.
+fn write_course(
+    dir: &Path,
+    path: &Path,
+    course: &Course,
+) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(dir)?;
+    let pretty = ron::ser::PrettyConfig::new().depth_limit(2);
+    std::fs::write(path, ron::ser::to_string_pretty(course, pretty)?)?;
+    Ok(())
+}
 ```
+
+`course` borrows the active course from `switch` without copying it. The commands that
+read it (the frame's "before", the index of an added piece, the piece to remove) do so
+before `apply` borrows `switch` mutably, which the borrow checker accepts because the
+shared borrow is not used after that point. `save` names the file after the course's
+fingerprint, and `write_course` returns any failure, from creating the directory, from
+RON or from the disk, through `?` as one error for the panel's message.
 
 The panel itself is long but plain:
 
@@ -1084,9 +1103,9 @@ fn panel(
                 });
             ui.horizontal_wrapped(|ui| {
                 ui.label("Add:");
-                for (kind, name) in KINDS.iter().enumerate() {
-                    if ui.small_button(*name).clicked() {
-                        commands.push(Command::Add(new_piece(kind, editor.camera.x)));
+                for (name, make) in KINDS {
+                    if ui.small_button(name).clicked() {
+                        commands.push(Command::Add(new_piece(make, editor.camera.x)));
                     }
                 }
             });
@@ -1210,14 +1229,20 @@ fn panel(
 }
 ```
 
-From top to bottom: play, menu, undo and redo; the solver's verdict (the same line the
-HUD shows, Chapter 14); the last message, such as why an edit was refused; the spawn and
-the finish; the pieces, a list in which a click selects; buttons that add a piece of each
-kind near the camera; the selected piece's numbers; the two helpers of Chapter 17; and
-"Save", which writes the course natively next to the best runs (in a browser the address
-bar already holds it). With a leaderboard server, Step 9 put "Share" beside it, which
-sends the course to the server with the live verdict's route as its proof
-(Chapter 21).
+From top to bottom: the course's name; play, menu, undo and redo; the solver's verdict
+(the same line the HUD shows, Chapter 14); the last message, such as why an edit was
+refused; the spawn and the finish; the pieces, a list in which a click selects; buttons
+that add a piece of each kind near the camera; the selected piece's numbers and a
+delete button; the two helpers of Chapter 17; and "Save", which writes the course
+natively in a `courses` directory next to the best runs (in a browser the address bar
+already holds it). With a leaderboard server, Step 9 put "Share" beside it, which sends
+the course to the server with the live verdict's route as its proof (Chapter 21).
+
+The Add buttons come from a table outside the panel, `KINDS`: eight pairs of a name and
+a `fn(f32) -> Piece` that makes a valid piece of that kind at a given x (each entry is a
+closure that captures nothing, which Rust coerces to a plain function pointer).
+`new_piece` snaps the camera's x to the grid before calling it, so a new piece starts
+on the same 10 cm grid as a dragged one.
 
 The numbers are drag values, one function per kind of piece:
 
@@ -1390,12 +1415,14 @@ fn move_camera(
 }
 ```
 
-Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z; Cmd on a Mac) undo and redo, Delete removes the
-selected piece, Enter plays and Esc leaves. None of them act while egui wants the
-keyboard: typing "1.5" into a field must not undo anything, and Backspace in a field
-must not delete a piece. That is `EguiWantsInput`, which bevy_egui writes after each
-pass. The game's own phase keys (Chapter 13) skip `Phase::Edit` for the same reason;
-the editor reads its keys itself.
+Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z; Cmd on a Mac) undo and redo, Delete or Backspace
+removes the selected piece, Enter plays and Esc leaves. None of them, and no panning,
+act while egui wants the keyboard: typing "1.5" into a field must not undo anything,
+and Backspace in a field must not delete a piece. That is `EguiWantsInput`, which
+bevy_egui writes after each pass; the wheel likewise zooms (between 5 and 60 m) only
+when egui doesn't want the pointer, so that scrolling the list of pieces doesn't move
+the camera. The game's own phase keys (Chapter 13) skip `Phase::Edit` for the same
+reason; the editor reads its keys itself.
 
 ## The live verdict
 
@@ -1499,10 +1526,11 @@ impl Job {
 ```
 
 In play the job runs A* with two million nodes, for the fastest route. In the editor it
-runs weighted A* ($w = 1.5$) with 300,000 nodes: Chapter 14 measured it within 3% of A*
-on every course and hundreds of times cheaper on the hardest ones, and in an editor an
-answer in a fraction of a second matters more than the last tick. Entering the editor
-sets `SolverSettings::EDIT`, leaving it sets `PLAY`.
+runs weighted A* ($w = 1.5$, `Strategy::QUICK`) with 300,000 nodes: Chapter 14 measured
+it within a tick of A* on seven courses and 7 ticks slower on bars, and a hundred times
+cheaper or more on the hardest ones, and in an editor an answer in a fraction of a
+second matters more than the last tick. Entering the editor sets `SolverSettings::EDIT`,
+leaving it sets `PLAY`.
 
 A course with no route is where the limit shows. A* proves there is no route only by
 exhausting every reachable state, which on a long course can be millions of nodes; the
@@ -1574,9 +1602,11 @@ impl<T: Send + 'static> Work<T> {
 ```
 
 A `Work<T>` wraps a closure that does a slice of resumable work and returns the result
-once there is one. Natively the closure runs on the async compute pool and yields
-between slices; in a browser, `poll` calls it once per frame with a budget of 2,000
-nodes. The editor starts and polls its two helpers this way:
+once there is one. Natively the closure runs on the async compute pool, 10,000 nodes
+at a time, and yields between slices; in a browser, `poll` calls it once per frame with
+a budget of 2,000 nodes. Either way `poll` is what the editor calls each frame, and it
+returns the result once, then goes back to `Idle`. The editor starts and polls its two
+helpers this way:
 
 ```rust
 fn start_easier(editor: &mut Editor, course: &Course, mode: SolveMode) {
@@ -1677,9 +1707,11 @@ only change was the editor. The machine's input had been idle for 23 minutes, wh
 display reported itself awake. The likely cause is that the idle session's windows were
 no longer presented (a screen saver or a lock), so Bevy read back a black frame; that
 would also explain Step 3's intermittent black shots, and it was not confirmed. The
-editor's screenshots in this book were taken from the browser build in headless Chrome,
-which renders without a window, as in Chapter 13; that also checks that the editor works
-in WebAssembly, egui included.
+editor's first screenshots were taken from the browser build in headless Chrome, which
+renders without a window, as in Chapter 13; that also checked that the editor works in
+WebAssembly, egui included. The two in this book were retaken natively, in a session
+kept awake, after the arms were shortened (`--edit --course <file> --edit-run easier`
+with `--screenshot` and `--shot-after`).
 
 ## Common pitfalls
 

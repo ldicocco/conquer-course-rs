@@ -33,6 +33,9 @@ Commands:
   link       Make a share link, or check one with the referee (Step 4)
   slice      Slice OpenStreetMap buildings along a line into a rooftop course, at the largest scale the solver clears (Step 10)
   help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
 ```
 
 | Command | Options | What it does |
@@ -46,17 +49,20 @@ Commands:
 | `solve COURSE` | `--greedy`, `--weight W`, `--windows`, `--out FILE`, `--max-nodes N` (2,000,000) | search for the fastest route (A* by default), print its presses and, with `--windows`, each press's timing window and the route's difficulty; write its tape (Chapters 14–15) |
 | `easier COURSE` | `--out FILE` | hill-climb 10 cm / 5 cm moves of the pieces near the hardest press while the narrowest window widens; print the moves (Chapter 17) |
 | `fix COURSE` | `--seed N` (0), `--out FILE` | for a course with no route: anneal the pieces around where it stops, polish, print up to three fixes with their times (Chapter 17) |
-| `lab LESSON` | `--course NAME` (gaps) | print a lesson: `jump`, `swing`, `energy`, `search`, `timing` (on the course) or `determinism` (Chapters 18–19) |
+| `lab LESSON` | `--course NAME` (gaps) | print a lesson: `jump`, `swing`, `energy`, `search`, `timing` or `determinism`; `search` and `timing` run on the course (Chapters 18–19) |
 | `rig` | `--write` | print the runner's skeleton and check `assets/characters/runner.glb` against the builder; with `--write`, rewrite it (Chapter 20) |
-| `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape and course in each format (Chapter 13) |
-| `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails unless the run finishes |
+| `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape (and of the course, if inlined) in each format; a course given by path is always inlined (Chapter 13) |
+| `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails if the run doesn't finish (a link without a run only has its course checked) |
 | `slice FILE` | `--from LAT,LON`, `--to LAT,LON`, `--name`, `--out FILE`, `--max-nodes N` (300,000) | read an Overpass answer, cut its buildings along the line, build the rooftop course at 1:1 to 1:8, let weighted A* judge each, and write the largest cleared one with the map data's credit (Chapter 22) |
 
 `golden` exits with a failure status if any golden file doesn't match, so it can run in
-CI; a course without a golden file (`broken`) is listed as such and not counted. Use `golden --write` only after a deliberate change to the simulator's behavior,
-and commit the new files with the change (Chapter 5). `rig` follows the same rule for
-the character's file: `rig --write` after a deliberate change to the skeleton, the
-clips or the body, committed with the change.
+CI; a course without a golden file (`broken`) is listed as such and not counted. Use
+`golden --write` only after a deliberate change to the simulator's behavior, and
+commit the new files with the change (Chapter 5). A course the autopilot can't finish
+gets no file; `--write` fails only if such a course had a golden file, which is then
+out of date (`broken` never had one).
+`rig` follows the same rule for the character's file: `rig --write` after a deliberate
+change to the skeleton, the clips or the body, committed with the change.
 
 ## cc-game
 
@@ -64,6 +70,8 @@ The game (Chapters 7–9 and 13): `cargo run -p cc-game -- [options]`. Play star
 the menu; `--tape` starts the replay at once.
 
 ```text
+Play a ConquerCourse course
+
 Usage: cc-game [OPTIONS]
 
 Options:
@@ -92,6 +100,7 @@ Options:
       --fps <FPS>                  Frames per second of the film [default: 60]
       --shots <SHOTS>              The film's shot list (RON); by default wide, following, then close
       --size <SIZE>                The film's size in pixels [default: 1280x720]
+  -h, --help                       Print help
 ```
 
 A screenshot of the menu needs `--shot-tick 0 --shot-wait 40` (the menu never ticks),
@@ -171,9 +180,14 @@ Commands:
   sweep  Apply the expiry rules now (`serve` also does, every hour)
   audit  Replay every stored run and course proof with this build's referee
   help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
 ```
 
 ```text
+Serve the API (and, with --web, the browser build)
+
 Usage: cc-server serve [OPTIONS]
 
 Options:
@@ -181,12 +195,19 @@ Options:
       --addr <ADDR>    The address and port to listen on [default: 127.0.0.1:3000]
       --web <WEB>      Serve this directory (web/dist) at `/`
       --no-rate-limit  No per-address rate limit (local testing)
+  -h, --help           Print help
 ```
 
 `sweep` and `audit` take `--db` too. `audit` prints one line per run or course the
 current referee judges differently, then `audited N runs and M courses: K failed`, and
-exits with a failure status if K is not zero. The server logs one line per submission
-on standard error.
+exits with a failure status if K is not zero. The server logs one line per new player,
+run and course, accepted or refused, on standard error:
+
+```text
+player accepted: calm-bat-66
+run accepted: b6befcb5d981161a in 1406 ticks, rank 1
+run refused (401 Unauthorized): unknown player: ask for a new name
+```
 
 | Route | Body | Answer |
 |---|---|---|

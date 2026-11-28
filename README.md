@@ -14,7 +14,8 @@ from code that builds it from the simulator's own body numbers.
 
 [PLAN.md](PLAN.md) describes the whole project in eleven steps (0–10), all built. The
 book *The Referee* ([book/](book/README.md), PDF in `book/The-Referee.pdf`) explains how
-the project works and how it was developed, in 22 chapters, one or more per step.
+the project works and how it was developed, in 22 chapters (one or more per step) and
+eight appendices.
 
 ## Status
 
@@ -30,7 +31,7 @@ the project works and how it was developed, in 22 chapters, one or more per step
 | 7 | Dojo and Labs | done: F3; the jump, the swing and stored energy against the textbook; greedy vs A* with explored states, a timing map, a determinism lab; `cc-lab`, `cc-cli lab` |
 | 8 | Characters and animation | done: a rigged runner generated from the body's numbers (`cc-rig`, `assets/characters/runner.glb`, `cc-cli rig`); clips chosen and timed by the simulator's state; two-bone IK puts the hands on bars, ropes and ledges, never beyond the referee's reach |
 | 9 | Server | done: `cc-server` (axum, SQLite) ranks a run only after replaying it to the tick and hash the game reported; shared courses come with a run that proves them; names from word lists, hashed tokens, daily limits, a rate limit, weekly and all-time boards, expiry and keepers, an audit; the game publishes runs (P), races the board's best after replaying it, shares courses from the editor and lists community courses |
-| 10 | Extras | done: the World Slicer (`cc-slice`, `cc-cli slice`: OpenStreetMap buildings along a line as rooftops, at the largest scale the solver clears); four times of day (T); a first-person camera (C); films rendered offscreen with a fixed clock and a shot list (`--film`). Not built: high and low paths, a roller coaster, offline asset tools (Chapter 22 says why) |
+| 10 | Extras | done: the World Slicer (`cc-slice`, `cc-cli slice`: OpenStreetMap buildings along a line as rooftops, at the largest scale the solver clears); four times of day (T); a first-person camera (C); films rendered offscreen with a fixed clock and a shot list (`--film`). Not built: high and low paths, a roller coaster, offline asset tools (Chapter 22 says why). Open: a dead band in the rules (steps between the jump's 0.9 m apex and the 1.4 m shoulder can't be climbed), a decision for the primitives table |
 
 ## Layout
 
@@ -48,25 +49,28 @@ crates/
   cc-sim/             the simulator: pure Rust, depends only on serde and libm
     src/primitives.rs   Step 0: the moves × obstacles table
     src/params.rs       the body's numbers (reach, speeds, jump)
+    src/input.rs        held buttons as a bitmask
     src/course.rs       Course (what you write) and Track (what is stepped)
     src/sim.rs          SimState and step(): one tick of 1/120 s
     src/cannon.rs       cannonballs as a formula of the tick and the seed (SplitMix64)
     src/tape.rs         input tapes, replay, golden files
-    src/hash.rs         stable FNV-1a hash of states and courses
+    src/hash.rs         stable FNV-1a hash of states, courses and tapes
     tests/cells.rs      one test per implemented cell of the primitives table
+    tests/physics.rs    the referee against the textbook (range, apex, airtime)
     tests/golden/       committed tapes with the exact result they must reproduce
     tests/golden_wasm.rs  the golden replays again, on wasm32 (Step 4)
   cc-share/           share links: binary tapes, base64url, deflated courses (Step 4);
                       the built-in courses and the server's messages (Step 9)
-  cc-solve/           the solver: base policy, plans, A*/greedy search, timing windows (Step 5),
-                      and tuning: make it easier, suggest fixes (Step 6)
+  cc-solve/           the solver: base policy, plans, A*/greedy search, timing
+                      windows (Step 5), and tuning: make it easier, suggest fixes
+                      (Step 6)
   cc-lab/             the Dojo's and the Labs' lessons, computed by the referee (Step 7)
-  cc-rig/             the runner's rig (Step 8): skeleton from Params, clips, glTF writer,
-                      clips from state (drive), two-bone IK; no Bevy
+  cc-rig/             the runner's rig (Step 8): skeleton from Params, clips, glTF
+                      writer, clips from state (drive), two-bone IK; no Bevy
   cc-slice/           the World Slicer (Step 10): Overpass buildings along a line, a
                       skyline, rooftop courses judged by the solver at six scales
-  cc-cli/             headless tools: table, params, run, autopilot, golden, bench, solve,
-                      easier, fix, lab, rig, link, slice
+  cc-cli/             headless tools: table, params, run, autopilot, golden, bench,
+                      solve, easier, fix, lab, rig, link, slice
   cc-server/          the server (Step 9): axum + SQLite; replays every ranked run and
                       every course's proof; limits, boards, expiry, audit
   cc-game/            the Bevy 0.20 app
@@ -82,12 +86,14 @@ crates/
     src/drum.rs         the drum lane: the route's presses as notes (Step 5)
     src/editor.rs       the World Editor: picking, dragging, panel, helpers (Step 6)
     src/edit.rs         course edits as diffs, undo and redo (Step 6)
+    src/work.rs         long work off the frame: async pool, or sliced in a browser
     src/lab.rs          the Dojo and the Labs: lessons in an egui window (Step 7)
-    src/character.rs    the rigged runner and ghost: clips seeked from state, IK (Step 8)
+    src/character.rs    the rigged runner and ghost: clips from state, IK (Step 8)
     src/board.rs        the leaderboard: the server's client (Step 9)
     src/sky.rs          time of day (Step 10)
     src/film.rs         films: offscreen frames, fixed clock, shot lists (Step 10)
     tests/replay.rs     the game's wiring reproduces the golden hashes; the ghost
+    tests/solver.rs     the solver sliced per frame, as in a browser
     tests/board.rs      a live run published to a real server, ranked and raced
 web/                  the browser build: index.html, build.sh (Step 4)
 ```
@@ -99,18 +105,18 @@ cargo run -p cc-game                          # the menu: choose a course, Enter
 cargo run -p cc-game -- --course gaps
 cargo run -p cc-game -- --record /tmp/my.tape.ron           # keep your run
 cargo run -p cc-cli -- run training /tmp/my.tape.ron        # verify it headless
-cargo run -p cc-game -- --link '?course=training&tape=ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C'
+cargo run -p cc-game -- --link '?course=training&tape=ARoWgdm1_L62AALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C'
 ```
 
-Keys: A/D or ←/→ run, W/↑/Space jump, S/↓ slide (hold it in the air to brace for a
-hard landing), Q/E grab, R restart, Esc menu, Tab toggles the debug view, T the time of
-day, C the first-person camera. In the menu,
-↑/↓ choose a course and Enter starts. Your best run on each course is kept in
-`~/.conquer-course/` and races you as a ghost; `--fresh` keeps nothing. On the results
-screen, L prints a share link to the ghost's run. F2 opens the World Editor (drag
-pieces, edit their numbers, undo/redo, "make it easier", "suggest fixes");
-`--edit --course broken` opens it on a course that can't be finished. F3 opens the
-Dojo and the Labs (`--lab search`, `--lab timing --course rope`, ...).
+Keys: A/D or ←/→ run, W/↑/Space jump, S/↓ slide (hold it in the air to brace for a hard
+landing), Q/E grab, R restart, Esc menu, Tab toggles the debug view, T the time of day,
+C the first-person camera. In the menu, ↑/↓ (or W/S) choose a course and Enter starts.
+Your best run on each course is kept in `~/.conquer-course/` and races you as a ghost;
+`--fresh` keeps nothing. On the results screen, L prints a share link to the ghost's
+run. F2 opens the World Editor (drag pieces, edit their numbers, undo/redo, "make it
+easier", "suggest fixes"); `--edit --course broken` opens it on a course that can't be
+finished. F3 opens the Dojo and the Labs (`--lab search`, `--lab timing --course rope`,
+...).
 
 ### With a leaderboard
 
@@ -147,9 +153,13 @@ python3 -m http.server --directory web/dist 8080    # open http://localhost:8080
 ```
 
 The page reads a share link's query string (`?course=training&tape=...`), keeps best
-runs in `localStorage`, and puts a link to the ghost's run in the address bar. The debug view draws the hitbox,
-the velocity, where you go if you keep holding the same keys (green, or red if that
-ends in a fall or against a wall) and where a jump pressed now would land (yellow).
+runs in `localStorage`, and puts a link to the ghost's run in the address bar.
+
+### Debug view and scripts
+
+The debug view (Tab) draws the hitbox, the velocity, the arm's reach around the
+shoulder, where you go if you keep holding the same keys (green, or red if that ends in
+a fall or against a wall) and where a jump pressed now would land (yellow).
 
 Replay a tape, and capture a screenshot from a script:
 
@@ -168,17 +178,17 @@ The first build of `cc-game` compiles Bevy and takes a few minutes. Plain
 ## Tools and tests
 
 ```sh
-cargo test --workspace                          # unit, cell, physics, golden and game-wiring tests
+cargo test --workspace                          # every crate's tests, the game's included
 cargo run -p cc-cli -- table --rules            # the moves × obstacles table
 cargo run -p cc-cli -- params                   # the body's numbers and what follows from them
 cargo run -p cc-cli -- autopilot training --out /tmp/t.tape.ron
 cargo run -p cc-cli -- run training /tmp/t.tape.ron --trace 12
 cargo run -p cc-cli -- golden                   # check golden files
 cargo run -p cc-cli -- golden --write           # regenerate after a deliberate change
-cargo run -p cc-cli --release -- bench training # 50 to 60 M steps/s on one core (M-series Mac)
+cargo run -p cc-cli --release -- bench training # about 65 M steps/s on one core (M-series Mac)
 cargo run -p cc-cli --release -- solve training --windows   # fastest route, timing windows
 cargo run -p cc-cli --release -- solve gaps --greedy        # or --weight 1.5
-cargo run -p cc-cli --release -- easier warped              # widen the hardest press
+cargo run -p cc-cli --release -- easier warped              # widen the narrowest window
 cargo run -p cc-cli --release -- fix broken                 # fixes for a course with no route
 cargo run -p cc-cli --release -- lab swing                  # a lesson as a table (jump, swing, ...)
 cargo run -p cc-cli -- rig                      # check the runner's glTF file (--write rewrites it)
@@ -189,9 +199,10 @@ cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # in n
 cargo clippy --workspace --all-targets
 ```
 
-The `autopilot` is a greedy rollout policy that holds RIGHT and presses JUMP or DOWN
-at the last moment that still works. It exists to produce golden tapes. The solver
-(`solve`) searches over the same decisions with A* and is faster on three courses.
+The `autopilot` is a greedy rollout policy that holds RIGHT and presses JUMP, DOWN or a
+grab, or lets go, at the last moment that still works. It exists to produce golden
+tapes. The solver (`solve`) searches over the same decisions with A* and finds faster
+routes on three courses (warped, bars and rope).
 
 ## Writing a course
 
@@ -205,12 +216,16 @@ at the last moment that still works. It exists to produce golden tapes. The solv
         Ground(x0: 0.0, x1: 20.0, top: 0.0),     // solid down to the kill plane
         Wall(x0: 30.0, x1: 30.6, top: 0.7),
         LowBeam(x0: 38.0, x1: 40.5, bottom: 1.0, thickness: 0.4),
+        // ... more ground up to the finish
     ],
 )
 ```
 
-Gaps are not pieces: a gap is a stretch with no ground. A course is validated on load:
-the spawn must stand on a piece and must not overlap one.
+Gaps are not pieces: a gap is a stretch with no ground. Step 3's pieces (`WarpedWall`,
+`Bars`, `Rope`, `Trampoline`, `Cannon`) are described in the book's Appendix E. A
+course is validated on load: its numbers must be finite and sensible, the finish must
+lie ahead of the spawn and the kill plane below it, and the spawn must stand on a piece
+without overlapping one.
 
 ## References
 

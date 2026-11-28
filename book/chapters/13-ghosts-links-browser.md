@@ -36,7 +36,7 @@ game:
 
 - `crates/cc-share`, which turns a course and a tape into a link and back. It is a
   crate of its own because `cc-sim` depends on no format crate (Chapter 1's rule), and
-  a link needs base64 and deflate. The future server will link it too.
+  a link needs base64 and deflate. The server of Step 9 links it too.
 - `crates/cc-game/src/flow.rs`, the game around a run: the menu, the countdown, the
   results, best runs and the choice of ghost.
 - `crates/cc-game/src/store.rs`, where best runs are kept (a file natively,
@@ -77,9 +77,10 @@ pub enum Phase {
 ```
 
 The plan called the last phase `Finished`; a fall ends a run too, so it is `Ended`.
-The plugin of Chapter 7 now inserts the state, chosen by whoever builds the app:
-`Menu` for play, `Running` for replays, screenshots and tests, which have no one to
-press Enter.
+The last two variants came later: `Edit` with the World Editor (Chapter 16) and `Lab`
+with the Dojo (Chapter 18). The plugin of Chapter 7 now inserts the state, chosen by
+whoever builds the app: `Menu` for play, `Running` for replays, screenshots and tests,
+which have no one to press Enter.
 
 ```rust
 pub struct RunPlugin {
@@ -116,10 +117,10 @@ impl Plugin for RunPlugin {
 }
 ```
 
-Three lines carry the phases. The step runs only `in_state(Phase::Running)`, so no
-tick happens in the menu or during the countdown. Entering `Menu` or `Countdown`
-resets the run. Entering `Ended` freezes the view. `step_run` asks for `Ended` itself,
-in the tick that ends the run.
+A few lines carry the phases. The step runs only `in_state(Phase::Running)`, so no
+tick happens in the menu or during the countdown. Entering `Menu` or `Countdown` (and,
+since Step 6, `Edit`) resets the run. Entering `Ended` freezes the view. `step_run`
+asks for `Ended` itself, in the tick that ends the run.
 
 ### A restart is a transition
 
@@ -128,8 +129,8 @@ applied it before the fixed loop (Chapter 7 shows that version). With phases, a 
 is "enter `Countdown`", and the reset is a system on entering it:
 
 ```rust
-/// Entering `Menu` or `Countdown`: a fresh run from the spawn, and the ghost back at
-/// the start.
+/// Entering `Menu`, `Edit` or `Countdown`: a fresh run from the spawn, and the ghost
+/// back at the start.
 /// State transitions run after `PreUpdate` (where keys are read) and before the fixed
 /// loop, so a restart never waits a frame and never lands between two ticks.
 fn restart_run(
@@ -387,12 +388,12 @@ fn draw_screens(
 }
 ```
 
-`ScreenData` is another `SystemParam`, for the same reason as `Switch`: seven resources
-and two text nodes as separate arguments would trip Clippy's `too_many_arguments`, and
-the struct says
-what the screens are drawn from. The banner has a text shadow. Chapter 9 removed Bevy's
-default shadow from the HUD because it doubled small text; at 44 pixels over a light
-sky, a shadow is what makes the banner readable.
+`ScreenData` is another `SystemParam`, for the same reason as `Switch`: eight resources
+(the solver's `Verdict` joined them in Step 5) and two text nodes as separate arguments
+would trip Clippy's `too_many_arguments`, and the struct says what the screens are
+drawn from. The banner has a text shadow. Chapter 9 removed Bevy's default shadow from
+the HUD because it doubled small text; at 44 pixels over a light sky, a shadow is what
+makes the banner readable.
 
 ![The menu, opened from a link: the eight built-in courses with your best times (none yet), and the ghost, a shared run of 11.72 s. The runner waits at the spawn of the course under the cursor.](../images/screens/ch13_menu.png)
 
@@ -577,10 +578,12 @@ fn entering_countdown_restarts_the_run_and_rewinds_the_ghost() {
 
 ### Drawing it
 
-The view had one figure, marked `PlayerView`. Now it has two, built by one function
-with a palette: the runner in its navy gi, the ghost in a single pale, see-through,
-unlit material. Each figure carries `Figure(Who)`, and the systems that place and pose
-figures look up whose states to draw:
+The view had one figure, marked `PlayerView`. Step 4 made it two, built by one
+function with a palette: the runner in its navy gi, the ghost in a single pale,
+see-through, unlit material. (Since Step 8 both figures are the rigged runner of
+Chapter 20, and the ghost's copy gets the same pale material.) Each figure carries
+`Figure(Who)`, and the systems that place and pose figures look up whose states to
+draw:
 
 ```rust
 /// The states before and after the last tick of a figure; `None` if there is no
@@ -618,14 +621,17 @@ pub(crate) fn place_figures(
 ```
 
 `states` returns `None` when there is no ghost, and the ghost figure is hidden. The
-pose system does the same for the lean, the crouch, the hanging angle and the arms.
-Ropes follow whoever hangs on them, the runner first. Cannonballs need nothing: they
-are a formula of the tick (Chapter 12), and the run and the ghost are at the same tick.
+system that poses the figures calls it too: in Step 4 for the lean, the crouch, the
+hanging angle and the arms; since Chapter 20, to drive the rig. Ropes follow whoever
+hangs on them, the runner first. Cannonballs need nothing: they are a formula of the
+tick (Chapter 12), and the run and the ghost are at the same tick.
 
 The first screenshot of the race showed the ghost casting a solid, dark shadow on the
-ground, which looked wrong for something see-through. `spawn_figure` takes an extra
-bundle that goes on every mesh of the figure: `()` for the runner, `NotShadowCaster`
-for the ghost.
+ground, which looked wrong for something see-through. Step 4's `spawn_figure` took an
+extra bundle that went on every mesh of the figure: `()` for the runner,
+`NotShadowCaster` for the ghost. The rigged figures keep the rule: `glaze_ghost`, in
+`character.rs`, gives every mesh of the ghost's scene the pale material and
+`NotShadowCaster`.
 
 ![A replay of the training course racing a ghost that started half a second late: the see-through ghost is 3.5 m behind (0.5 s at 7 m/s), as the HUD says, and casts no shadow.](../images/screens/ch13_race.png)
 
@@ -653,29 +659,38 @@ let ghost = match &ghost.0 {
 
 ### Which run is the ghost
 
-A ghost can come from three places: your best run on this machine, a share link, or a
-tape file given with `--ghost`. Two rules would be reasonable: "the ghost is your
-best" or "the ghost is the run you were sent". The game uses a third, which covers both
-and needs no setting:
+In Step 4 a ghost came from one of three places: your best run on this machine, a
+share link, or a tape file given with `--ghost` (later steps add the solver's route
+and the server's leaderboard). Two rules would be reasonable: "the ghost is your best"
+or "the ghost is the run you were sent". The game uses a third, which covers both and
+needs no setting:
 
 ```rust
 /// The ghost is the run to beat: the fastest finished run known for this course,
 /// yours or a shared one. A ghost from `--ghost` is kept as it is (it was asked for).
 /// The solver's ideal run (Step 5) only stands in until you have a run of your own.
-pub(crate) fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
-    match ghost {
-        Some(g) if g.origin == GhostOrigin::File => false,
-        Some(g) if g.origin == GhostOrigin::Ideal => true,
-        Some(g) => g.summary.outcome != Outcome::Finished || ticks < g.summary.ticks,
-        None => true,
+pub(crate) fn faster(ghost: Option<&GhostRun>, ticks: u32) -> bool {
+    let Some(g) = ghost else {
+        return true;
+    };
+    match g.origin {
+        GhostOrigin::File => false,
+        GhostOrigin::Ideal => true,
+        GhostOrigin::Best | GhostOrigin::Shared | GhostOrigin::Board => {
+            g.summary.outcome != Outcome::Finished || ticks < g.summary.ticks
+        }
     }
 }
 ```
 
 The ghost is the run to beat: the fastest finished run known for this course. Open a
 link with a faster run than yours, and you race it. Beat it, and your run becomes the
-ghost. A tape given on the command line is kept whatever its time, because it was asked
-for; that is what the screenshots in this chapter use.
+ghost. A ghost that doesn't finish is replaced by any run that does. A tape given on
+the command line is kept whatever its time, because it was asked for; that is what the
+screenshots in this chapter use. The match on the origin is exhaustive, so each later
+origin had to say where it stands: the solver's route gives way to any finished run of
+yours (Chapter 14), and a leaderboard's run is compared by time like a shared one
+(Chapter 21).
 
 At the end of every live run, the records are kept by this rule:
 
@@ -706,7 +721,7 @@ fn keep_records(
                 .store
                 .save(active.track.fingerprint, &cc_share::encode_tape(&run.tape));
         }
-        if faster(&ghost.0, summary.ticks)
+        if faster(ghost.0.as_ref(), summary.ticks)
             && let Ok(mut you) =
                 GhostRun::new(&active.track, run.tape.clone(), GhostOrigin::Best)
         {
@@ -836,21 +851,21 @@ cargo run -p cc-cli -- link make training crates/cc-sim/tests/golden/training.go
 run     Finished in 11.717 s; 17 changes of input, 9 presses
 tape    RON 180 bytes, binary 45 bytes (deflated it would be 39), base64url 60 characters
 link    82 characters
-?course=training&tape=ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
+?course=training&tape=ARoWgdm1_L62AALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
 ```
 
 For all eight golden runs:
 
 | Course | Changes | RON (bytes) | Binary (bytes) | Deflated binary |
 |---|---|---|---|---|
-| flat | 1 | 44 | 11 | 13 |
-| gaps | 21 | 218 | 53 | 48 |
+| flat | 1 | 43 | 11 | 13 |
+| gaps | 21 | 219 | 53 | 48 |
 | training | 17 | 180 | 45 | 39 |
-| warped | 11 | 132 | 35 | 40 |
-| bars | 27 | 277 | 65 | 70 |
-| rope | 8 | 104 | 27 | 29 |
-| bounce | 7 | 94 | 24 | 26 |
-| cannons | 11 | 128 | 33 | 30 |
+| warped | 11 | 133 | 35 | 40 |
+| bars | 27 | 279 | 65 | 70 |
+| rope | 8 | 105 | 27 | 29 |
+| bounce | 7 | 95 | 24 | 26 |
+| cannons | 11 | 130 | 33 | 30 |
 
 A run is tens of bytes, not hundreds. Tapes are run-length encoded from the start
 (Chapter 5), and a run changes its buttons a few times per second at most. At this
@@ -955,10 +970,7 @@ pub fn encode_tape(tape: &Tape) -> String {
 }
 
 pub fn decode_tape(text: &str) -> Result<Tape, LinkError> {
-    let bytes = URL_SAFE_NO_PAD
-        .decode(text)
-        .map_err(|_| LinkError::Base64)?;
-    tape_from_bytes(&bytes)
+    tape_from_bytes(&URL_SAFE_NO_PAD.decode(text)?)
 }
 
 /// A course as URL-safe text: compact RON, deflated. The name is left out: shared
@@ -975,9 +987,7 @@ pub fn encode_course(course: &Course) -> String {
 
 /// The inverse of [`encode_course`]; the course is validated.
 pub fn decode_course(text: &str) -> Result<Course, LinkError> {
-    let packed = URL_SAFE_NO_PAD
-        .decode(text)
-        .map_err(|_| LinkError::Base64)?;
+    let packed = URL_SAFE_NO_PAD.decode(text)?;
     let ron =
         miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, MAX_COURSE_BYTES)
             .map_err(|_| LinkError::Deflate)?;
@@ -985,6 +995,11 @@ pub fn decode_course(text: &str) -> Result<Course, LinkError> {
     Ok(Course::parse_with(&ron, ron::from_str)?)
 }
 ```
+
+The `?` after a base64 decode turns its error into `LinkError::Base64`, through a
+`From` impl beside `LinkError`. A course that inflates past the limit, or to bytes that
+are not UTF-8, is `LinkError::Deflate`; RON that doesn't parse, or a course that fails
+validation, is `LinkError::Course`.
 
 ### Courses in a link
 
@@ -1167,13 +1182,13 @@ pub fn check(&self) -> Result<(), BadTape> {
     if self.changes.first().is_none_or(|&(tick, _)| tick != 0) {
         return Err(BadTape::NoStart);
     }
-    for (index, pair) in self.changes.windows(2).enumerate() {
-        let [(t0, a), (t1, b)] = [pair[0], pair[1]];
+    // `index` is the position of the second change of each pair.
+    for (index, &[(t0, a), (t1, b)]) in (1..).zip(self.changes.array_windows()) {
         if t1 <= t0 {
-            return Err(BadTape::TicksOutOfOrder { index: index + 1 });
+            return Err(BadTape::TicksOutOfOrder { index });
         }
         if a == b {
-            return Err(BadTape::Repeated { index: index + 1 });
+            return Err(BadTape::Repeated { index });
         }
     }
     match self
@@ -1188,18 +1203,21 @@ pub fn check(&self) -> Result<(), BadTape> {
 ```
 
 It is in `cc-sim`, not `cc-share`, because the invariants belong to `Tape`, and every
-other way a tape arrives (a file, a submitted run on the future server) needs the same
-check. The golden test now also checks every golden tape, which proves that recorded
-tapes pass. `Input::ALL` is the mask of the six buttons that exist.
+other way a tape arrives (a file, a run submitted to the server of Chapter 21) needs
+the same check. `array_windows` gives each pair of neighboring changes as a
+fixed-size array, so the pattern names both ticks and both inputs at once, and the
+index starts at 1 because the error points at the second change of the pair. The
+golden test now also checks every golden tape, which proves that recorded tapes pass.
+`Input::ALL` is the mask of the six buttons that exist.
 
 Does any of this matter, if the referee replays the tape anyway? A replay of an
 unchecked tape would not crash: `replay` walks the changes with a cursor and `input_at`
 searches them, both assuming sorted ticks, and on unsorted ticks they would pick some
-input, deterministically, so the run would just be nonsense. The checks are there for a different reason: two different
-byte strings should not mean the same run. With a repeated change allowed, one run has
-many encodings. That is harmless in a ghost, but the server of Step 9 stores a run as
-its text (Chapter 21), and one run should be one text; a check made in Step 4 cost
-nothing then.
+input, deterministically, so the run would just be nonsense. The checks are there for
+a different reason: two different byte strings should not mean the same run. With a
+repeated change allowed, one run has many encodings. That is harmless in a ghost, but
+the server of Step 9 stores a run as its text (Chapter 21), and one run should be one
+text; a check made in Step 4 cost nothing then.
 
 The test throws damaged bytes at the decoder:
 
@@ -1243,22 +1261,18 @@ decode, load the course, replay, and believe only the referee.
 /// only the referee.
 fn check_link(url: &str) -> Result<ExitCode> {
     let link = Link::parse(url)?;
-    let course = match &link.course {
+    let (label, course) = match &link.course {
         CourseRef::Named(name) => {
             let path = courses_dir().join(format!("{name}.course.ron"));
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("no course {name}: {e}"))?;
-            Course::parse_with(&text, ron::from_str)?
+            (name.as_str(), Course::parse_with(&text, ron::from_str)?)
         }
-        CourseRef::Inline(course) => course.clone(),
+        CourseRef::Inline(course) => ("carried in the link", course.clone()),
     };
     link.check_course(&course)?;
     println!(
-        "course  {} (fingerprint {:016x}), finish at x = {} m",
-        match &link.course {
-            CourseRef::Named(name) => name.as_str(),
-            CourseRef::Inline(_) => "carried in the link",
-        },
+        "course  {label} (fingerprint {:016x}), finish at x = {} m",
         course.fingerprint(),
         course.finish_x
     );
@@ -1284,28 +1298,32 @@ fn check_link(url: &str) -> Result<ExitCode> {
 ```
 
 With the training link from above, then with the `4` near its end changed to `5`
-(`...Cl5C`), then with the same tape under another course's name:
+(`...Cl5C`), then with the same tape under another course's name (gaps):
 
 ```text
-course  training (fingerprint c8b53158f0d63f35), finish at x = 80 m
+course  training (fingerprint b6befcb5d981161a), finish at x = 80 m
 run     Finished in 11.717 s (1406 ticks, 9 presses), final hash 049e14e27c3256b3
 exit 0
 error: bad tape: change 16: unknown button
 exit 1
-error: the tape was recorded on course c8b53158f0d63f35, not 157d590e76c1cd6b
+error: the tape was recorded on course b6befcb5d981161a, not cf336cf0acf1164e
 exit 1
 ```
 
-The final hash is the golden file's. A test makes that a rule for all eight golden
-runs, with the course named and carried inline:
+The final hash is the golden file's. A test makes that a rule for every golden run,
+with the course named and carried inline; its last line requires at least eight golden
+files, so an empty directory can't pass:
 
 ```rust
 fn golden_runs_survive_a_link() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = root.join("crates/cc-sim/tests/golden");
-    let mut checked = 0;
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+    let files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
         let golden: Golden = ron::from_str(&text).unwrap();
         let path = root.join("assets/courses").join(&golden.course_file);
         let text = std::fs::read_to_string(path).unwrap();
@@ -1329,9 +1347,8 @@ fn golden_runs_survive_a_link() {
             let (_, got) = replay(&Track::new(&carried), &tape, 72_000).unwrap();
             assert_eq!(got, golden.expected, "{name}");
         }
-        checked += 1;
     }
-    assert!(checked >= 8);
+    assert!(files.len() >= 8);
 }
 ```
 
@@ -1441,15 +1458,19 @@ fn web_launch() -> Launch {
     let linked = query.contains("course=") || query.contains("custom=");
     let (course, ghost, notice) = match linked.then(|| open_link(&query)) {
         Some(Ok((course, ghost))) => (course, ghost, None),
-        Some(Err(e)) => (default_course(), None, Some(e)),
+        Some(Err(e)) => (default_course(), None, Some(e.to_string())),
         None => (default_course(), None, None),
+    };
+    // The rest of the query's first `key=value` pair that starts with `prefix`.
+    let param = |prefix: &str| {
+        query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix(prefix))
     };
     // `&edit` opens the World Editor; `&edit=easier` or `&edit=fix` also starts a
     // helper (Step 6). A link ignores keys it doesn't know, so this one is ours.
-    let edit = query
-        .trim_start_matches('?')
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("edit"));
+    let edit = param("edit");
     Launch {
         course,
         source: InputSource::Live,
@@ -1468,33 +1489,18 @@ fn web_launch() -> Launch {
         },
         start_editing: edit.is_some(),
         // `&lab=search` opens the Dojo and Labs on a tab.
-        lab: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("lab="))
-            .and_then(Tab::named),
+        lab: param("lab=").and_then(Tab::named),
         zoom: 1.0,
         // `&server=` names a leaderboard server; otherwise the page's own origin,
         // where `cc-server --web` serves the game and the API together.
-        server: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("server="))
+        server: param("server=")
             .map(str::to_string)
             .or_else(store::page_origin),
         // `&time=dusk` and `&camera=first` (Step 10).
-        time: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("time="))
+        time: param("time=")
             .and_then(TimeOfDay::named)
             .unwrap_or_default(),
-        camera: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("camera="))
-            .and_then(camera_named)
-            .unwrap_or_default(),
+        camera: param("camera=").and_then(camera_named).unwrap_or_default(),
         film: None,
     }
 }
@@ -1534,7 +1540,7 @@ struct Launch {
 /// The course of a link, and the run in it as a ghost. A named course is the
 /// built-in one (or, natively, the file in assets/courses/); the tape must have been
 /// recorded on it, and the referee replays it before it may race.
-fn open_link(text: &str) -> Result<(Course, Option<GhostRun>), String> {
+fn open_link(text: &str) -> Result<(Course, Option<GhostRun>)> {
     let link = Link::parse(text).map_err(|e| format!("link: {e}"))?;
     let course = match &link.course {
         CourseRef::Named(name) => cc_game::load_course(name)?,
@@ -1717,7 +1723,10 @@ send key events, read `location.search`, take a screenshot. The checks:
 
    `0x9006ce3c613b91f3` is 10378209150046540275, the final hash in
    `flat.golden.ron`. A run recorded by a person's key presses in a browser, replayed
-   by the native referee, gives the golden bits.
+   by the native referee, gives the golden bits. (That link no longer opens: when
+   Chapter 20 shortened the arms and the swing, `Params` changed, and with it every
+   course's fingerprint. `link check` now refuses the tape as recorded on course
+   `0de57e6590864f56`, not `07b262d9409ee51b`, which is what the fingerprint is for.)
 5. `?course=nope/../x`, a link whose name is a path, opened the menu on the training
    course with the line "link: a course name is a-z, 0-9, _ and -" above the keys.
 
@@ -1853,7 +1862,7 @@ the strongest evidence in this chapter that one referee judges everywhere.
   the golden runs, uncompressed because deflate doesn't help at that size.
 - Links are hostile input: `Tape::check` in `cc-sim`, names that are never paths, a
   limit on inflating, and the referee's replay. `cc-cli link check` does what the
-  server will do.
+  server of Step 9 does.
 - The browser build is the same game: courses compiled in, the query string as the
   command line, the address bar as the share button. The golden replays pass on
   `wasm32` in node, and a run recorded in Chrome replays natively to the golden hash.

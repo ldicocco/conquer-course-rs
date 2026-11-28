@@ -78,21 +78,18 @@ impl Comparison {
             };
             let chunk = left.min(10_000);
             left -= chunk;
-            if *search.run(chunk) == Status::Searching {
-                continue;
-            }
-            let ticks = match search.status() {
+            let ticks = match search.run(chunk) {
+                Status::Searching => continue,
                 Status::Solved(route) => Some(route.ticks),
-                _ => None,
+                Status::NoRoute | Status::OutOfNodes => None,
             };
-            let all: Vec<(u32, f32)> =
-                search.explored().map(|s| (s.tick, s.x)).collect();
+            let all = search.explored();
             let every = all.len().div_ceil(self.sample.max(1)).max(1);
             self.done.push(Attempt {
                 strategy: *strategy,
                 stats: search.stats(),
                 ticks,
-                explored: all.into_iter().step_by(every).collect(),
+                explored: all.step_by(every).map(|s| (s.tick, s.x)).collect(),
             });
             self.current = None;
         }
@@ -115,8 +112,10 @@ pub fn compare(course: &Course, max_nodes: usize, sample: usize) -> Vec<Attempt>
 node limit: greedy best-first, weighted A* ($w = 1.5$) and A*. It is resumable like the
 search itself, because a comparison is three searches and A* alone can take a second
 or two: `run(budget)` advances whichever search is current by at most 10,000 nodes per
-slice. A test checks that a comparison run 777 nodes at a time gives exactly the
-attempts of one run whole.
+slice. One `match` on the search's status decides what a slice ends with: still
+searching, a route, or none (no route or out of nodes); only the last two record an
+attempt and clear the current search. A test checks that a comparison run 777 nodes at
+a time gives exactly the attempts of one run whole.
 
 Its first version had a bug that only slicing finds. When all three searches were done,
 `run` reached `self.pending.pop()?`, which returned `None`, "not finished", before it
@@ -131,12 +130,16 @@ kept, in the order it kept them.
 ```rust
 /// Every state the search kept, in the order it kept them (Step 7: the Search Lab
 /// draws where a strategy looked).
-pub fn explored(&self) -> impl Iterator<Item = &SimState> {
+pub fn explored(&self) -> impl ExactSizeIterator<Item = &SimState> {
     self.nodes.iter().map(|n| &n.state)
 }
 ```
 
-The lab keeps a sample of them, at most 4,000, as (time, x) pairs.
+The lab keeps a sample of them as (time, x) pairs, at most 4,000 in the game's window:
+every `every`-th state, where `every` is the number of states divided by the sample's
+size, rounded up. Because `explored` returns an `ExactSizeIterator`, its `len()` is
+known without collecting the states first, and `step_by` samples them straight from the
+search's nodes, which can number half a million.
 
 ### What the search saw
 
@@ -145,9 +148,9 @@ cargo run -p cc-cli --release -- lab search --course gaps
 ```
 
 ```text
-greedy                      112 expanded, route 17.717 s
-weighted A* (w = 1.5)       465 expanded, route 9.925 s
-A*                         7787 expanded, route 9.925 s
+greedy                      106 expanded, route 16.850 s
+weighted A* (w = 1.5)       380 expanded, route 9.925 s
+A*                         7784 expanded, route 9.925 s
 ```
 
 The table is Chapter 14's. The plot is new: each strategy's explored states as points,
@@ -188,31 +191,31 @@ fn search_tab(ui: &mut egui::Ui, lab: &mut Lab, course: &Course, mode: SolveMode
         .legend(Legend::default())
         .show(ui, |plot| {
             for a in &lab.attempts {
-                let points: Vec<[f64; 2]> = a
-                    .explored
-                    .iter()
-                    .map(|&(tick, x)| [f64::from(cc_sim::seconds(tick)), f64::from(x)])
-                    .collect();
-                plot.points(
-                    Points::new(a.strategy.to_string(), PlotPoints::from(points))
-                        .radius(1.0),
+                let points = plot_points(
+                    a.explored
+                        .iter()
+                        .map(|&(tick, x)| (cc_sim::seconds(tick), x)),
                 );
+                plot.points(Points::new(a.strategy.to_string(), points).radius(1.0));
             }
         });
 }
 ```
 
-![The Search Lab on the gaps course: the states each strategy kept, time across and distance up. A* and weighted A* lie along one straight line, running at 7 m/s with short flat steps at the gaps; greedy's states form a second line that falls behind at every gap, where it stood still before jumping, and ends seven seconds later.](../images/screens/ch19_search.png)
+![The Search Lab on the gaps course, under the three counts of the table (greedy 106 expanded, weighted A* 380, A* 7,784): the states each strategy kept, time across and distance up. A* and weighted A* lie along one straight line at 7 m/s, with short flat spurs at the gaps; greedy's states form a second line that falls behind at every gap, where it falls in and climbs out, and ends about 6.9 s after A*'s.](../images/screens/ch19_search.png)
 
 A run at full speed is a straight line at 7 m/s. A*'s states hug that line: the
 heuristic of Chapter 14 is a bound on exactly that slope, and A* expands only nodes
 whose cost plus bound is below the route's, so what it keeps stays close to the line.
-Greedy's line falls behind at every gap, in flat steps where x stands still for more
-than a second. Greedy prefers the state that is farthest along, and before a gap the
-farthest state is the one that has stopped at its edge; a jump from there is possible
-but slow, and greedy expands it before any state that is still behind the edge, such
-as the ones that would jump at speed. Its route is a staircase: run, stop at the edge,
-jump, run.
+Greedy's line falls behind at every gap, in flat steps where x stands still for 1.3
+to 1.6 s. Greedy prefers the state that is farthest along, and a runner who has run
+off the edge and is pressed against the gap's far side (x = 16.8 m at the first gap,
+half the body's width short of the ground at 17 m) is farther along than one still on
+the edge, about to jump (Chapter 14). So greedy's route never jumps: it falls into each
+gap, grabs the far edge, climbs out and starts again from a standstill. Its route is a
+staircase: run, fall in, climb out, run. The short flat spurs on A*'s line are such
+states too, runners that fell in: A* looks at a few and drops them, because their time
+grows while their x doesn't.
 
 Weighted A*'s points lie on A*'s line, with fewer of them: it trusts progress more than
 time, so it keeps the states that run at full speed and few of the others. On this
@@ -230,7 +233,7 @@ and records whether the run finishes and when:
 /// offsets. `cells[i][j]` is the finish tick (or `None`, no finish) with press `a`
 /// moved by `offsets[i]` and press `b` by `offsets[j]`; the other presses stay.
 /// `timing_map` gives `None` if the plan has no press `a` or `b`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TimingMap {
     pub offsets: Vec<i32>,
     pub cells: Vec<Vec<Option<u32>>>,
@@ -312,17 +315,24 @@ pub fn timing_map(
 Each cell replays the plan with its first two presses moved and the others where they
 were (Chapter 15's first definition of a window, which is right for a map: the map
 shows what a fixed plan does, not what a player would adapt). A row of 81 cells is 81
-replays, a few milliseconds; `TimingSearch` computes a row per call, so the map builds
-over a few dozen frames.
+replays, natively from about a millisecond on gaps to 15 on the rope course;
+`TimingSearch` computes a row per call, so in a browser the map builds over 81 frames.
+The plan is weighted A*'s route, found first with `Strategy::QUICK`, as in the editor.
+`TimingMap` derives `Default`: the empty map is what the window keeps when there is
+nothing to map (no route, or fewer than two presses).
 
 The map is painted cell by cell: dark where the run doesn't finish, green where it
-finishes in the route's time, toward orange the later it finishes.
+finishes soonest on the map (normally in the route's own time), toward orange the
+later it finishes.
 
 ```rust
 /// The map painted cell by cell: dark where the run does not finish, green where it
 /// finishes in the fastest time on the map, through yellow to orange the later it
 /// finishes. The route's own presses are the outlined cell in the middle.
 fn paint_map(ui: &mut egui::Ui, map: &TimingMap) {
+    let (Some(&lo), Some(&hi)) = (map.offsets.first(), map.offsets.last()) else {
+        return;
+    };
     let n = map.offsets.len();
     let finishes = || map.cells.iter().flatten().flatten().copied();
     let best = finishes().min().unwrap_or(0);
@@ -357,7 +367,6 @@ fn paint_map(ui: &mut egui::Ui, map: &TimingMap) {
     );
     let stroke = egui::Stroke::new(1.5, egui::Color32::WHITE);
     painter.rect_stroke(mark, 0.0, stroke, egui::StrokeKind::Outside);
-    let (lo, hi) = (map.offsets[0], map.offsets[n - 1]);
     let text = |at: egui::Vec2, s: String| {
         let font = egui::FontId::proportional(13.0);
         painter.text(
@@ -383,6 +392,9 @@ fn paint_map(ui: &mut egui::Ui, map: &TimingMap) {
 }
 ```
 
+The let-else at the top takes the first and last offsets for the labels, and returns
+before painting anything if the map is empty.
+
 The first version used egui_plot's heatmap, which printed a value in every cell, drew
 "doesn't finish" in white and numbered its axes by cell; painting 6,561 rectangles
 directly was simpler than configuring it away.
@@ -405,29 +417,41 @@ cares when the other was pressed: at full speed a jump doesn't change where the 
 is afterward (the Determinism Lab below shows that in bits). Two independent windows
 make a rectangle.
 
-The rope course is different:
+The command prints every eighth row and every second column; the window paints all
+6,561 cells. The rope course is different:
+
+```sh
+cargo run -p cc-cli --release -- lab timing --course rope
+```
 
 ```text
  -40 .........................................
  ...
-  -8 .........................................
-  +0 ...................##++++++++++++++++++++
-  +8 ...................#+++++++++++++++++++++
- +16 ...................++++++++++++++++++++++
- +24 ...................++++++++++++++++++++++
- +32 ....................+++++++++++++++++++++
+ -16 .........................................
+  -8 .....................###+++++++++++++++++
+  +0 ....................###++++++++++++++++++
+  +8 ....................##+++++++++++++++++++
+ +16 ....................#++++++++++++++++++++
+ +24 .....................++++++++++++++++++++
+ +32 .........................................
  +40 .........................................
 ```
 
-![The Timing Lab on the rope course: the jump (rows) moved from 40 ticks early to 40 late, the release (columns) likewise. Nothing works with an early jump; with a later jump, the release works from about its own tick on, with a slanted left edge, and the run finishes later (toward orange) the later the release. The route's own presses, outlined, sit at the green edge.](../images/screens/ch19_timing.png)
+![The Timing Lab on the rope course (route 7.358 s): the jump (rows) moved from 40 ticks early to 40 late, the release (columns) likewise. Only jumps from 10 ticks early to 30 late catch the rope; for those, the release works from about its own tick on, with a ragged left edge, and the run finishes later (toward orange) the later the release. The route's own presses, outlined, sit at the green edge.](../images/screens/ch19_timing.png)
 
-No early jump catches the rope (Chapter 15 measured the jump's window as two ticks
-early at most). A later jump does, up to about a third of a second, and then the
-release has a window of its own whose left edge slants: a later jump means a later
-catch, and the release can't come before the swing that needs it. The two presses
-interact. And among the runs that finish, only a sliver keeps the route's time: on this
-map, every tick of delay on the release costs time. A window is a line through this
-map; the map shows the shape of the whole.
+The full map says more than the printed rows. A jump more than 10 ticks early misses
+the rope, and so does one more than 30 ticks late: the 41-tick window Chapter 15
+measured for this jump (there around A*'s route, whose jump comes a tick later than in
+the weighted route mapped here, so the same ticks read -11 / +29). For every jump
+inside it, the release has a window of its own, from its own tick to the edge of the
+map, and the left edge of that window is not straight: near either end of the jump's
+window, the earliest release that works comes one or two ticks later. The two presses
+interact. Among the runs that finish, a wedge keeps the route's time: jumps from 10
+ticks early to 19 late, with a release that may come up to six ticks late after the
+earliest jumps but only on one tick after the latest; a later jump leaves the release
+less to spare. Every further tick of delay on the release costs time, up to 23 ticks
+at the right edge. A window is a line through this map; the map shows the shape of the
+whole.
 
 ## The Determinism Lab
 
@@ -456,11 +480,7 @@ pub fn flip(tape: &Tape, tick: u32, button: Input) -> Tape {
     let mut out = Tape::new(tape.course);
     for t in 0..=last.max(tick) + 1 {
         let held = tape.input_at(t);
-        let input = if t == tick {
-            Input(held.0 ^ button.0)
-        } else {
-            held
-        };
+        let input = if t == tick { held ^ button } else { held };
         out.record(t, input);
     }
     out
@@ -472,7 +492,6 @@ pub fn diverge(track: &Track, a: &Tape, b: &Tape, max_ticks: u32) -> Divergence 
     let tapes = [a, b];
     let mut first = None;
     let mut distance = Vec::new();
-    let mut ends = [(0, false); 2];
     while (!s[0].mode.is_final() || !s[1].mode.is_final())
         && s[0].tick.max(s[1].tick) < max_ticks
     {
@@ -488,22 +507,26 @@ pub fn diverge(track: &Track, a: &Tape, b: &Tape, max_ticks: u32) -> Divergence 
         }
         distance.push((tick, (s[0].x - s[1].x).abs()));
     }
-    for (end, state) in ends.iter_mut().zip(&s) {
-        *end = (state.tick, state.mode == cc_sim::Mode::Finished);
-    }
     Divergence {
         hashes: (s[0].hash(), s[1].hash()),
         first,
         distance,
-        ends,
+        ends: s
+            .each_ref()
+            .map(|state| (state.tick, state.mode == cc_sim::Mode::Finished)),
     }
 }
 ```
 
 `flip` rebuilds the tape with one button toggled on one tick: pressed where it was not,
-or released where it was held, the smallest change of input there is. `diverge` replays
-both tapes side by side and reports the first tick whose states differ in any bit, how
-far apart the feet are every tick, and both final hashes.
+or released where it was held, the smallest change of input there is. `held ^ button`
+is the `BitXor` that `Input` implements for this: it toggles the button's bit and
+leaves the others. The new tape records every tick up to one past the flip (or past
+the last change), and `record` keeps only the ticks where the input changes, so the
+result is an ordinary tape. `diverge` replays both tapes side by side and reports the
+first tick whose states differ in any bit, how far apart the feet are every tick, how
+each run ended (`each_ref` maps the array of two states without moving them), and
+both final hashes.
 
 ```sh
 cargo run -p cc-cli --release -- lab determinism
@@ -551,12 +574,13 @@ acceleration, which it makes up at once: the runs are 1.2 mm apart along the cou
 For the next eight seconds the two runs stay within millimeters, and the plot is flat.
 Then they part by 5 m.
 
-![The Determinism Lab: RIGHT let go for one tick at 200. The distance between the two runs stays near zero for eight seconds, rises to 4.95 m at about 9.7 s, stays there, and falls back to zero at the finish, 85 ticks later for the flipped run. Final hashes 049e14e27c3256b3 and c2a164162eb7259b.](../images/screens/ch19_determinism.png)
+![The Determinism Lab: RIGHT let go for one tick at 200. The distance between the two runs stays near zero until 9.7 s, rises to 4.95 m within about a second, stays there until the golden run finishes at 11.7 s, and falls back to zero as the flipped run reaches the finish 85 ticks later. Final hashes 049e14e27c3256b3 and c2a164162eb7259b.](../images/screens/ch19_determinism.png)
 
 A trace of both runs at the 3.1 m drop near the end of the course shows why. The
 golden run lands on tick 1160, braced: its tape holds DOWN from tick 1066 to 1160. The
 flipped run, 1.2 mm behind, lands on tick 1161, when the tape has already let go of
-DOWN. It lands hard, stumbles for 48 ticks at 2.8 m/s, and finishes 85 ticks late.
+DOWN. It lands hard: its speed drops to 2.8 m/s, a 48-tick stumble slows it to a stop,
+and it finishes 85 ticks late.
 
 ```text
 golden 1160 x 65.684 y -2.500 vx 7.000 Running LANDED|BRACED
@@ -607,8 +631,8 @@ the page for a second or more. Chapter 14 set the rule that nothing blocks a fra
 both became resumable: the comparison by node budget, the map by rows. The Dojo's
 lessons stay direct: a few thousand steps each. In the browser build, opened in headless
 Chrome with `&lab=search` on the gaps course, the Search Lab showed the same three lines
-and the same counts as natively (112, 465 and 7,787 expansions), computed a slice per
-frame.
+and the same counts as natively (112, 465 and 7,787 expansions at the time), computed a
+slice per frame.
 
 ## How it was built
 
@@ -617,9 +641,9 @@ Determinism Lab's first test encoded my expectation (a flip changes the final ha
 failed on the very first flip; the command's output then showed which flips vanish and
 which matter, and the trace explained the one that mattered. The Search Lab's hang was
 found by the first test run, and the slice test was written to keep it found. The
-heatmap was replaced after its first screenshot, the determinism tab's default changed
-from the flip that vanishes to the one that matters after its first screenshot showed
-a flat line.
+heatmap was replaced after its first screenshot, and the determinism tab's default
+changed from the flip that vanishes to the one that matters after its first screenshot
+showed a flat line.
 
 Two candidate "trap" courses for the Search Lab, made to lure greedy into a dead end,
 were measured and not kept. On the first, greedy found the route in 45 expansions. The
@@ -643,9 +667,9 @@ the plot of explored states shows its cause.
 
 - The Search Lab runs greedy, weighted A* and A* resumably on the active course and
   plots the states each kept: on gaps, A* and weighted A* hug the full-speed line, and
-  greedy's staircase stops at every edge.
+  greedy's staircase falls into every gap.
 - The Timing Lab maps the first two presses moved over ±40 ticks: independent windows
-  are a rectangle (gaps); interacting ones slant (rope).
+  are a rectangle (gaps); interacting ones bend its edges (rope).
 - The Determinism Lab flips one button on one tick of the golden training tape. A jump
   a tick early, held a tick longer or on open ground parts the states and then
   reconverges to the same final hash; RIGHT let go for one tick leaves the run 1.2 mm

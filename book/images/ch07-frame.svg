@@ -130,15 +130,15 @@
 <!-- view -->
 <g id="node9" class="node">
 <title>view</title>
-<path fill="#ffedd5" stroke="#c2410c" stroke-width="1.2" d="M902.55,-114C902.55,-114 844.02,-114 844.02,-114 838.02,-114 832.02,-108 832.02,-102 832.02,-102 832.02,-90 832.02,-90 832.02,-84 838.02,-78 844.02,-78 844.02,-78 902.55,-78 902.55,-78 908.55,-78 914.55,-84 914.55,-90 914.55,-90 914.55,-102 914.55,-102 914.55,-108 908.55,-114 902.55,-114"/>
-<text xml:space="preserve" text-anchor="middle" x="873.29" y="-97.55" font-family="Helvetica,sans-Serif" font-size="11.00">place_figures</text>
-<text xml:space="preserve" text-anchor="middle" x="873.29" y="-85.55" font-family="Helvetica,sans-Serif" font-size="11.00">pose, camera</text>
+<path fill="#ffedd5" stroke="#c2410c" stroke-width="1.2" d="M924.3,-114C924.3,-114 822.27,-114 822.27,-114 816.27,-114 810.27,-108 810.27,-102 810.27,-102 810.27,-90 810.27,-90 810.27,-84 816.27,-78 822.27,-78 822.27,-78 924.3,-78 924.3,-78 930.3,-78 936.3,-84 936.3,-90 936.3,-90 936.3,-102 936.3,-102 936.3,-108 930.3,-114 924.3,-114"/>
+<text xml:space="preserve" text-anchor="middle" x="873.29" y="-97.55" font-family="Helvetica,sans-Serif" font-size="11.00">place_figures, camera,</text>
+<text xml:space="preserve" text-anchor="middle" x="873.29" y="-85.55" font-family="Helvetica,sans-Serif" font-size="11.00">animate_figures</text>
 </g>
 <!-- run&#45;&gt;view -->
 <g id="edge8" class="edge">
 <title>run&#45;&gt;view</title>
-<path fill="none" stroke="#475569" d="M769.23,-64.12C786.94,-69.6 806.65,-75.69 824.04,-81.07"/>
-<polygon fill="#475569" stroke="#475569" points="823,-83.32 830.41,-83.05 824.45,-78.64 823,-83.32"/>
+<path fill="none" stroke="#475569" d="M769.23,-64.12C780.46,-67.59 792.49,-71.31 804.23,-74.94"/>
+<polygon fill="#475569" stroke="#475569" points="803.44,-77.26 810.85,-76.99 804.88,-72.58 803.44,-77.26"/>
 </g>
 <!-- dbg -->
 <g id="node10" class="node">

@@ -28,8 +28,10 @@ textbook.
 
 ## Three kinds of "the same"
 
-*Bevy Beyond Games*, Volume 2, Chapter 11 distinguishes three levels of
-reproducibility, and they apply here unchanged:
+*Bevy Beyond Games*, Volume 2, Chapter 11 sorts reproducibility into levels: on one
+machine, across platforms, and across versions of the engine and the compiler, which it
+calls not achievable for a physics engine. For a referee written from scratch, a
+slightly different split is more useful:
 
 1. **Within one process**: run the same thing twice, get the same result. This fails
    with uninitialized memory, iteration over hash maps with random seeds, threads
@@ -72,7 +74,8 @@ That guarantee has three holes that matter in practice:
 So the rule for `cc-sim` is: only `+ - * /` and `sqrt` on `f32`, plus comparisons,
 `min`, `max` and `abs`, which are exact. When the rope of Step 3 needed `sin` for its
 pendulum, it took it from the `libm` crate, a pure-Rust port of musl's math library
-that gives the same bits everywhere because it is just more `+ - * /` (Chapter 11).
+that gives the same bits everywhere, because it is made of nothing but correctly rounded
+arithmetic and integer operations on the bits (Chapter 11).
 
 ## A lint that remembers the rule
 
@@ -125,15 +128,14 @@ It is in `crates/cc-sim/src/hash.rs`:
 FNV-1a processes one byte at a time: XOR the byte into the state, multiply by a prime.
 It is not cryptographic, and nothing uses it as if it were: the server of Step 9
 compares hashes it computed itself, and keeps its one secret as a SHA-256 hash
-(Chapter 21). For detecting *accidental* differences FNV-1a is perfect: any
+(Chapter 21). For detecting *accidental* differences FNV-1a is all you need: any
 change to any bit of any field changes the result with overwhelming probability.
 
 Integers are written as little-endian bytes, so the hash is the same on big-endian
 machines. Floats are written as their bit patterns, so two values hash alike only if
 every bit agrees: `0.0` and `-0.0` compare equal, but they hash differently, as they
-should. Two tests pin this down. The
-first checks the published FNV-1a reference values, so a typo in a constant can't slip
-through:
+should. Two tests pin this down. The first checks the published FNV-1a reference
+values, so a typo in a constant can't slip through; the second checks the sign of zero:
 
 ```rust
 {{#include ../../crates/cc-sim/src/hash.rs:known_vectors}}
@@ -143,8 +145,9 @@ through:
 {{#include ../../crates/cc-sim/src/hash.rs:floats_bits}}
 ```
 
-The state hash writes every field of `SimState`, in a fixed order, including the mode's
-counter and the events of the last tick:
+The state hash writes every field of `SimState`, in a fixed order, including the data
+inside the mode (a private `Mode::hash_into` writes a tag byte, then the variant's
+fields) and the events of the last tick:
 
 ```rust
 {{#include ../../crates/cc-sim/src/sim.rs:state_hash}}
@@ -161,8 +164,8 @@ A run is fully described by its course and its inputs. Positions, velocities and
 can all be recomputed. The record of a run is therefore a **tape**: the held-button mask
 of every tick. Storing one `u16` per tick would take 240 bytes per second, which is
 already small. But inputs change rarely: the autopilot's 11.7 s run on the training
-course changes its input 17 times. So a tape stores only the changes, from
-`crates/cc-sim/src/tape.rs`:
+course needs 17 entries, one for the start and one for each of 16 changes. So a tape
+stores only the changes, from `crates/cc-sim/src/tape.rs`:
 
 ```rust
 {{#include ../../crates/cc-sim/src/tape.rs:tape_struct}}
@@ -175,11 +178,17 @@ operations:
 {{#include ../../crates/cc-sim/src/tape.rs:tape_impl}}
 ```
 
-`record` appends a change only when the input differs from the last one. If two inputs
-are recorded for the same tick, the later one replaces the earlier, which keeps the
-invariant that ticks strictly increase. `input_at` finds the input held at any tick with
-a binary search. `presses` counts rising edges of any button, a rough measure of how
-busy a run is: the autopilot's training run has 9.
+`new` starts with `NONE` held at tick 0, so every tape has an entry there. `record`
+appends a change only when the input differs from the last one. If two inputs are
+recorded for the same tick, the later one replaces the earlier, which keeps the
+invariant that ticks strictly increase; that is why the autopilot's first input, RIGHT
+at tick 0, replaces the `NONE`. `input_at` finds the input held at any tick with a
+binary search. `presses` counts rising edges of any button, a rough measure of how busy
+a run is: the autopilot's training run has 9. It zips each input with the one held
+before it (`NONE` before the first) and counts the buttons that went down, so a change
+that only lets go counts nothing. `check` came with Step 4: it verifies what `record`
+guarantees for a tape that arrives from outside (a file, a share link, a submitted
+run), and Chapter 13 explains it.
 
 Here is that run's tape, as stored in its golden file (the numbers are bitmasks: 2 is
 RIGHT, 6 is RIGHT|JUMP, 10 is RIGHT|DOWN):
@@ -210,8 +219,9 @@ tick" when it quotes a trace.
 
 It first refuses a tape recorded on another course. Then it walks the changes with a
 cursor instead of calling `input_at` every tick, because the changes are visited in
-order anyway. It stops when the run ends or after `max_ticks`, so a tape that never
-reaches the finish can't loop forever.
+order anyway: `Peekable::next_if` takes the next change only once its tick has come. It
+stops when the run ends or after `max_ticks`, so a tape that never reaches the finish
+can't loop forever.
 
 The result is a summary of three values that together identify a run:
 
@@ -227,7 +237,7 @@ The result is a summary of three values that together identify a run:
 same summary from its own live run (Chapter 7). Two places building "the same" summary
 by copy-paste would eventually disagree about what `TimedOut` means.
 
-![A tape records the held inputs of a run; a golden file adds the summary it must reproduce, and every test run replays the tape and compares.](../images/ch05-tape-flow.svg)
+![A tape records the held inputs of a run; a golden file adds the summary the tape must reproduce, and every test run replays the tape from the spawn and compares the two summaries.](../images/ch05-tape-flow.svg)
 
 ## Golden files
 
@@ -237,15 +247,19 @@ A **golden file** is a tape together with the summary it must reproduce:
 {{#include ../../crates/cc-sim/src/tape.rs:golden}}
 ```
 
-There is one per course, in `crates/cc-sim/tests/golden/`, and `cargo test` replays all
-of them (`crates/cc-sim/tests/golden.rs`):
+There is one per course that can be finished (the `broken` course of Chapter 17 has
+none), in `crates/cc-sim/tests/golden/`, and `cargo test` replays all of them
+(`crates/cc-sim/tests/golden.rs`):
 
 ```rust
 {{#include ../../crates/cc-sim/tests/golden.rs:golden_test}}
 ```
 
-The files are read in sorted order and the test insists on at least eight (three until
-Step 3), so deleting the directory by accident fails loudly instead of passing
+The test collects the paths of the `.golden.ron` files, sorts them so that failures
+always come in the same order, and replays each one. Before replaying, it runs the
+tape through `Tape::check`, which proves that recorded tapes pass the checks a tape
+from a share link must pass (Step 4). At the end it insists on at least eight files
+(three until Step 3), so losing them by accident fails loudly instead of passing
 vacuously. A second test makes sure a tape is rejected on the wrong course:
 
 ```rust
@@ -255,19 +269,21 @@ vacuously. A second test makes sure a tape is rejected on the wrong course:
 `cc-cli golden` does the same from the command line and prints the hashes:
 
 ```text
-bars: ok (Finished in 12.850 s, hash 05e7476e19128a3e)
+bars: ok (Finished in 13.425 s, hash 8d53f82fcad1eb1b)
 bounce: ok (Finished in 6.633 s, hash 281a5be2c22a9e25)
+broken: no golden file
 cannons: ok (Finished in 11.000 s, hash 3c7c10c2fcc94543)
 flat: ok (Finished in 4.492 s, hash 9006ce3c613b91f3)
 gaps: ok (Finished in 9.925 s, hash 8090792e3ed3bbdc)
-rope: ok (Finished in 8.633 s, hash 16757e98189564fb)
+rope: ok (Finished in 8.617 s, hash db6d46626ccd3e34)
 training: ok (Finished in 11.717 s, hash 049e14e27c3256b3)
-warped: ok (Finished in 12.725 s, hash 49357b043c7be80b)
+warped: ok (Finished in 12.425 s, hash 8925cd3e8b5965a7)
 ```
 
 The golden tapes are produced by the autopilot (Chapter 6) with `cc-cli golden
 --write` (in `crates/cc-cli/src/main.rs`), which refuses to write a golden file for a
-course the autopilot can't finish:
+course the autopilot can't finish. The command walks the course files, not the golden
+files, so when it checks, a course without a golden file is reported and skipped:
 
 ```rust
 {{#include ../../crates/cc-cli/src/main.rs:golden_cmd}}
@@ -342,10 +358,10 @@ smaller launch speed $v' = v - g \Delta t / 2$. Every error follows from that:
   1.5 ticks of difference from the continuous 102.75.
 - **Apex.** The continuous apex is $v^2/2g = 0.8991$ m. The equivalent parabola peaks
   at $v'^2/2g = 0.8817$ m, lower by almost exactly $v \Delta t / 2 = 0.0175$ m. The
-  samples land on that peak at $n = 51$, at 0.8817 m. The test requires the simulated
-  apex to be below the formula and within $v \Delta t = 0.035$ m of it.
+  sample nearest that peak, $n = 51$, is at 0.8817 m too. The test requires the
+  simulated apex to be below the formula and within $v \Delta t = 0.035$ m of it.
 - **Range.** Horizontal speed is constant at 7 m/s, so the range is
-  $102 \times 7/120 = 5.95$ m against the formula's $5.995$ m: 4.5 cm short, within the
+  $102 \times 7/120 = 5.95$ m against the formula's $5.994$ m: 4.4 cm short, within the
   test's allowance of $1.5\, v_x \Delta t = 8.75$ cm.
 
 The trace of the autopilot's first jump on the training course shows the same numbers
@@ -363,12 +379,15 @@ The vertical speed on the jump tick is already 4.118, not 4.2: one tick of gravi
 applied before the first move. Averaged over the jump, that early tick of gravity is
 where the $g \Delta t / 2$ offset comes from.
 
-All three errors are proportional to $\Delta t$, so they halve if the tick rate doubles.
-At 120 Hz they are a few centimeters at most (1.75 cm on the apex, 4.5 cm on the
-range), smaller than anything a player can see, and they
-are *the same every time*, so a course designed with the simulator is designed with
-its errors included. Chapter 18 will turn this computation into a Dojo lesson: the
-simulator jumps 4.5 cm short of the textbook, and here is exactly why.
+The apex error is proportional to $\Delta t$, so it halves if the tick rate doubles.
+The airtime and range errors also depend on where the landing falls between two ticks,
+so they don't shrink smoothly, but they stay below one tick's worth, a bound that
+halves with $\Delta t$ (Chapter 18 shows the range error at 43.9 mm at both 60 Hz and
+120 Hz). At 120 Hz the errors are a few centimeters at most (1.7 cm on the apex,
+4.4 cm on the range), smaller than anything a player can see, and they are *the same
+every time*, so a course designed with the simulator is designed with its errors
+included. Chapter 18 turns this computation into a Dojo lesson: the simulator jumps
+4.4 cm short of the textbook, and here is exactly why.
 
 ### Scaling
 
@@ -392,15 +411,15 @@ jumps, slides and pauses, done twice, compared hash by hash at every tick:
 ```
 
 Comparing at every tick instead of only at the end means that if it ever fails, the
-first differing tick is right there in the assertion's output.
+two lists of hashes in the assertion's output show the tick where the runs parted.
 
 ## How it was built
 
 The pieces of this chapter were written in this order, and the order mattered.
 
 1. **The hash came first**, with its reference vectors, before any state existed to
-   hash. It is ten lines; getting a constant wrong would have been invisible for a long
-   time.
+   hash. Its core is ten lines; getting a constant wrong would have been invisible for
+   a long time.
 2. **Tapes and `replay`** were written together with `step` in Step 1, and the
    fingerprint check was in `replay` from the first version: a tape that silently
    replays on the wrong course is the most confusing bug a ghost can have.
@@ -413,7 +432,14 @@ The pieces of this chapter were written in this order, and the order mattered.
    generated the three files. Step 2 (the whole Bevy game) and the anchor comments
    added for this book left every hash unchanged. Step 3 changed every hash and
    fingerprint without changing any run, and the files were rewritten after a
-   tick-by-tick trace diff proved it (Chapter 10).
+   tick-by-tick trace diff proved it (Chapter 10). The next rewrite was the second case
+   of the rule above, an intended change: when the rigged runner of Chapter 20 showed
+   arms far too long, `arm_reach` went from 1.0 to 0.7 m and three courses were lowered
+   by 0.3 m, and `swing_length` went from 1.5 to 1.2 m so that a hanging body's center
+   of mass stayed at 0.9 m. Every fingerprint changed (a course's fingerprint includes
+   its `Params`); the warped run got faster, from 12.725 to 12.425 s, and the runs on
+   the two courses you hang on changed: bars from 12.850 to 13.425 s, rope from 8.633
+   to 8.617 s.
 5. **The lint** came last in Step 1. The entries in `clippy.toml` were checked by the
    throwaway `x.sin()` line shown above.
 
@@ -451,8 +477,8 @@ with `wasm-bindgen-test` (Chapter 13).
 - Golden files freeze behavior: a failure is either a bug or an intended change, and
   only the second justifies `golden --write`.
 - Semi-implicit Euler follows a parabola with launch speed $v - g\Delta t/2$ exactly, so
-  the simulator jumps one tick shorter, 1.7 cm lower and 4.5 cm shorter than the
-  textbook, and the tests check those bounds.
+  the simulator's jump lasts 102 ticks instead of 102.75, peaks 1.7 cm lower and lands
+  4.4 cm shorter than the textbook's, and the tests check those bounds.
 
 ## Exercises
 
@@ -461,8 +487,8 @@ with `wasm-bindgen-test` (Chapter 13).
    that the autopilot finishes it first.
 2. Change `DT` to 1/240 s in a scratch branch and predict the new airtime, apex and
    range before running the physics test. Which golden files change?
-   *Hint:* all errors scale with $\Delta t$; every golden hash changes, because every
-   tick does.
+   *Hint:* the apex error halves; for the airtime, find the first tick below the ground
+   on the equivalent parabola. Every golden hash changes, because every tick does.
 3. Write a test that hashes a `SimState`, serializes it to RON and back, and hashes it
    again. Does the hash survive the round trip?
    *Hint:* RON writes floats in decimal; check whether the decimal form round-trips
