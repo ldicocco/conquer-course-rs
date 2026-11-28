@@ -14,9 +14,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use cc_share::api::{CourseSubmission, Period, Refusal, RunSubmission};
 use serde::Deserialize;
-use tower_governor::GovernorError;
-use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
+use tower_governor::{GovernorError, GovernorLayer};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::ServeDir;
 

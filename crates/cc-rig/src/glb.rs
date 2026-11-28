@@ -4,6 +4,8 @@
 //! Only what the runner needs is written, and the JSON comes from structs, so the
 //! keys always come out in the same order: the file is the same bytes every time.
 
+use std::iter;
+
 use glam::{Quat, Vec3};
 use serde::Serialize;
 
@@ -180,9 +182,7 @@ impl Bin {
         data: &[u8],
         target: Option<u32>,
     ) -> usize {
-        while !self.bytes.len().is_multiple_of(4) {
-            self.bytes.push(0);
-        }
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
         self.views.push(BufferView {
             buffer: 0,
             byte_offset: self.bytes.len(),
@@ -317,26 +317,21 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
             let mut joints: Vec<u16> = Vec::new();
             for part in parts.iter().filter(|p| p.paint == paint) {
                 let s = Surface::of(part.shape);
-                let first = all.positions.len() as u32;
+                let first = all.next_index();
+                let joint = u16::try_from(part.bone.index()).expect("16 joints");
+                let vertices = s.positions.len();
+                joints.extend(iter::repeat_n([joint, 0, 0, 0], vertices).flatten());
                 all.indices.extend(s.indices.iter().map(|i| first + i));
                 all.positions.extend(s.positions);
                 all.normals.extend(s.normals);
-                let joint = part.bone.index() as u16;
-                joints.resize(all.positions.len() * 4, 0);
-                let start = first as usize * 4;
-                for v in joints[start..].chunks_mut(4) {
-                    v[0] = joint;
-                }
             }
-            let weights: Vec<f32> = (0..all.positions.len())
-                .flat_map(|_| [1.0, 0.0, 0.0, 0.0])
-                .collect();
+            let weights = [1.0, 0.0, 0.0, 0.0].repeat(all.positions.len());
             let normals: Vec<f32> =
                 all.normals.iter().flat_map(|n| n.to_array()).collect();
             let indices: Vec<u16> = all
                 .indices
                 .iter()
-                .map(|&i| u16::try_from(i).expect("fewer than 65,536 vertices"))
+                .map(|&i| u16::try_from(i).expect("at most 65,536 vertices"))
                 .collect();
             Primitive {
                 attributes: Attributes {
@@ -438,9 +433,7 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
         .into();
     // ANCHOR_END: animations
 
-    while !bin.bytes.len().is_multiple_of(4) {
-        bin.bytes.push(0);
-    }
+    bin.bytes.resize(bin.bytes.len().next_multiple_of(4), 0);
     let root = Root {
         asset: Asset {
             version: "2.0",
@@ -476,12 +469,8 @@ fn quat(q: Quat) -> [f32; 4] {
 /// The GLB container: a 12-byte header, then the JSON chunk (padded with spaces)
 /// and the binary chunk (padded with zeros), each with its length and type.
 fn container(mut json: Vec<u8>, mut bin: Vec<u8>) -> Vec<u8> {
-    while !json.len().is_multiple_of(4) {
-        json.push(b' ');
-    }
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
+    json.resize(json.len().next_multiple_of(4), b' ');
+    bin.resize(bin.len().next_multiple_of(4), 0);
     let total = 12 + 8 + json.len() + 8 + bin.len();
     let word = |n: usize| u32::try_from(n).expect("a glb under 4 GiB").to_le_bytes();
     let mut out = Vec::with_capacity(total);

@@ -663,9 +663,9 @@ fn brace_off_a_warped_wall() {
 // ANCHOR: ledge_cells
 #[test]
 fn grab_the_lip_of_a_warped_wall() {
-    // Catch the lip at the top of the wall run; hold to pull up. A 4.3 m wall: the
-    // run alone brings the hands to about 4.0 m, a jump at the base to about 4.9 m.
-    let lip = 4.3;
+    // Catch the lip at the top of the wall run; hold to pull up. A 4.0 m wall: the
+    // run alone brings the hands to about 3.7 m, a jump at the base to about 4.6 m.
+    let lip = 4.0;
     let t = track(vec![ground(0.0, 100.0, 0.0), warped(25.0, 28.0, lip)]);
     for jump in [false, true] {
         let mut s = SimState::spawn(&t);
@@ -698,7 +698,7 @@ fn grab_the_lip_of_a_warped_wall() {
 #[test]
 fn grab_the_top_of_a_wall() {
     // Touching a wall too high to jump, catch its top within arm_reach; hold to pull
-    // up. Standing, the hands reach 2.4 m; with a jump, 3.3 m.
+    // up. Standing, the hands reach 2.1 m; with a jump, about 3.0 m.
     let wall_of = |top: f32| track(vec![ground(0.0, 50.0, 0.0), wall(10.0, 10.5, top)]);
     let against = |t: &Track| {
         let mut s = SimState::spawn(t);
@@ -707,17 +707,17 @@ fn grab_the_top_of_a_wall() {
         s
     };
 
-    // 2.2 m: from standing.
-    let t = wall_of(2.2);
+    // 1.9 m: from standing.
+    let t = wall_of(1.9);
     let mut s = against(&t);
     let climbed = |s: &SimState| s.events.has(Events::CLIMBED);
     let e = run_until(&t, &mut s, |_| Input::GRAB_R, climbed);
     assert!(e.has(Events::GRABBED), "{e:?}");
     assert_eq!(s.mode, Mode::Running);
-    assert_eq!((s.x, s.y), (10.0 + HALF, 2.2));
+    assert_eq!((s.x, s.y), (10.0 + HALF, 1.9));
 
-    // 3.0 m: out of reach standing; a jump brings it within reach.
-    let t = wall_of(3.0);
+    // 2.7 m: out of reach standing; a jump brings it within reach.
+    let t = wall_of(2.7);
     let mut s = against(&t);
     let e = run_until(&t, &mut s, |_| Input::GRAB_R, |s| s.tick >= 60);
     assert!(!e.has(Events::GRABBED));
@@ -725,7 +725,7 @@ fn grab_the_top_of_a_wall() {
     let input = |s: &SimState| grab_when_in_reach(&t, s, Input::NONE);
     let e = run_until(&t, &mut s, input, |s| s.events.has(Events::CLIMBED));
     assert!(e.has(Events::GRABBED));
-    assert_eq!(s.y, 3.0);
+    assert_eq!(s.y, 2.7);
 
     // Letting go while hanging drops you.
     let mut s = against(&t);
@@ -765,9 +765,9 @@ fn catch_the_far_edge() {
 #[test]
 fn jump_to_a_bar() {
     // Jump to bring a hand within arm_reach of a bar, and press Q or E to hang from
-    // it. Standing, the hands reach 2.4 m; at the top of a jump, about 3.3 m.
+    // it. Standing, the hands reach 2.1 m; at the top of a jump, about 3.0 m.
     let p = Params::EARTH;
-    for (y, reaches) in [(3.0, true), (3.5, false)] {
+    for (y, reaches) in [(2.7, true), (3.2, false)] {
         let t = track(vec![ground(0.0, 50.0, 0.0), bars(1.0, y, 0.8, 1)]);
         // Standing is not enough.
         let mut s = SimState::spawn(&t);
@@ -793,8 +793,8 @@ fn monkey_bars() {
     // Monkey bars: the free hand reaches the next bar only from a swing,
     // d ≤ 2·arm_reach·sin θ.
     let p = Params::EARTH;
-    let d = 0.8;
-    let t = track(vec![ground(0.0, 50.0, 0.0), bars(1.0, 3.0, d, 5)]);
+    let d = 0.6;
+    let t = track(vec![ground(0.0, 50.0, 0.0), bars(1.0, 2.7, d, 5)]);
     let mut s = hang_from(&t);
     assert_eq!(
         hold_in_reach(&t, &s),
@@ -872,8 +872,8 @@ fn let_go(t: &Track, from: &SimState) -> SimState {
 #[test]
 fn lache() {
     // Lache: fly on with the swing's tangential velocity and grab the next bar within
-    // reach. Two bars 2.2 m apart, out of reach of each other's swing.
-    let t = track(vec![ground(-20.0, 50.0, 0.0), bars(1.0, 3.0, 2.2, 2)]);
+    // reach. Two bars 1.9 m apart, out of reach of each other's swing.
+    let t = track(vec![ground(-20.0, 50.0, 0.0), bars(1.0, 2.7, 1.9, 2)]);
     let mut s = pumped(&t, 900);
     let hold_on = Input::RIGHT | Input::GRAB_R;
     let mut forward = 0;
@@ -932,13 +932,13 @@ fn check_drop_rule(t: &Track, hanging: &SimState) {
 
 #[test]
 fn brace_after_the_bars() {
-    // Dropping from the bars: same rule as ground. A bar 3 m above a ledge, over
+    // Dropping from the bars: same rule as ground. A bar 2.7 m above a ledge, over
     // ground 3 m lower: the feet hang 0.6 m above the ledge's height, 3.6 m above
     // the ground.
     let t = track(vec![
         ground(0.0, 1.3, 0.0),
         ground(1.3, 60.0, -3.0),
-        bars(1.0, 3.0, 0.8, 1),
+        bars(1.0, 2.7, 0.8, 1),
     ]);
     let mut s = hang_from(&t);
     // Swing forward, out over the low ground.
@@ -1206,21 +1206,14 @@ fn brace_on_a_trampoline() {
 
 // ANCHOR: cannon_cells
 /// Every ball hit while following `input` until ball 0 is gone.
-fn hits(t: &Track, spawn: SimState, input: impl FnMut(&SimState) -> Input) -> u32 {
+fn hits(t: &Track, mut s: SimState, input: impl FnMut(&SimState) -> Input) -> u32 {
     let c = &t.cannons[0];
     let gone = c.fire_tick(0) + c.lifetime_ticks;
-    let mut s = spawn;
     let mut count = 0;
-    let mut input = input;
-    run_until(
-        t,
-        &mut s,
-        |s| input(s),
-        |s| {
-            count += u32::from(s.events.has(Events::HIT));
-            s.tick >= gone
-        },
-    );
+    run_until(t, &mut s, input, |s| {
+        count += u32::from(s.events.has(Events::HIT));
+        s.tick >= gone
+    });
     count
 }
 

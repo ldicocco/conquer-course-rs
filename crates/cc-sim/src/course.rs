@@ -82,26 +82,27 @@ impl Piece {
         }
     }
 
-    /// Every number of the piece, for the finiteness check.
-    fn numbers(&self) -> Vec<f32> {
+    /// Is every number of the piece finite?
+    fn is_finite(&self) -> bool {
+        let finite = |numbers: &[f32]| numbers.iter().all(|n| n.is_finite());
         match *self {
             Piece::Ground { x0, x1, top }
             | Piece::Wall { x0, x1, top }
-            | Piece::WarpedWall { x0, x1, top } => vec![x0, x1, top],
+            | Piece::WarpedWall { x0, x1, top } => finite(&[x0, x1, top]),
             Piece::LowBeam {
                 x0,
                 x1,
                 bottom,
                 thickness,
-            } => vec![x0, x1, bottom, thickness],
-            Piece::Bars { x0, y, spacing, .. } => vec![x0, y, spacing],
-            Piece::Rope { x, top, length } => vec![x, top, length],
+            } => finite(&[x0, x1, bottom, thickness]),
+            Piece::Bars { x0, y, spacing, .. } => finite(&[x0, y, spacing]),
+            Piece::Rope { x, top, length } => finite(&[x, top, length]),
             Piece::Trampoline {
                 x0,
                 x1,
                 top,
                 restitution,
-            } => vec![x0, x1, top, restitution],
+            } => finite(&[x0, x1, top, restitution]),
             Piece::Cannon {
                 x,
                 y,
@@ -109,14 +110,14 @@ impl Piece {
                 speed,
                 range,
                 ..
-            } => vec![x, y, radius, speed, range],
+            } => finite(&[x, y, radius, speed, range]),
         }
     }
 
     // ANCHOR: piece_check
     /// The rules a piece must follow on its own.
     fn check(&self, index: usize) -> Result<(), CourseError> {
-        if !self.numbers().into_iter().all(f32::is_finite) {
+        if !self.is_finite() {
             return Err(CourseError::NotFinite { index });
         }
         let bad = |rule| Err(CourseError::BadPiece { index, rule });
@@ -250,9 +251,7 @@ impl fmt::Display for CourseError {
             CourseError::KillAboveSpawn => {
                 write!(f, "kill_y must be below the spawn")
             }
-            CourseError::BadParam(BadParam { field, rule }) => {
-                write!(f, "params.{field} {rule}")
-            }
+            CourseError::BadParam(bad) => write!(f, "params.{bad}"),
         }
     }
 }
@@ -267,9 +266,10 @@ impl From<BadParam> for CourseError {
 
 impl Course {
     // ANCHOR: parse_with
-    /// Parse with any deserializer, e.g. `Course::parse_with(text, ron::from_str)`, then
-    /// validate. The crate itself depends on no format: the game, the CLI and the tests
-    /// use `ron`; the server may use JSON.
+    /// Parse with any deserializer, e.g. `Course::parse_with(text, ron::from_str)`,
+    /// then validate. The crate itself depends on no format: the game, the CLI and the
+    /// tests use `ron` (the server reads the RON of a share link carried in its JSON
+    /// messages).
     pub fn parse_with<'a, E: fmt::Display>(
         text: &'a str,
         parse: impl FnOnce(&'a str) -> Result<Course, E>,

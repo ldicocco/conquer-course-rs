@@ -140,11 +140,14 @@ fn poll(mut lab: ResMut<Lab>) {
     }
 }
 
+/// (x, y) points, for a plot.
+fn plot_points(points: impl Iterator<Item = (f32, f32)>) -> PlotPoints<'static> {
+    points.map(|(x, y)| [f64::from(x), f64::from(y)]).collect()
+}
+
 /// A line of (x, y) points.
 fn line(name: &str, points: impl Iterator<Item = (f32, f32)>) -> Line<'static> {
-    let points: Vec<[f64; 2]> =
-        points.map(|(x, y)| [f64::from(x), f64::from(y)]).collect();
-    Line::new(name, PlotPoints::from(points))
+    Line::new(name, plot_points(points))
 }
 
 // ANCHOR: window
@@ -229,19 +232,17 @@ fn jump_tab(ui: &mut egui::Ui, lab: &mut Lab) {
                     plot.line(line("30 Hz", flight.iter().map(|&(_, x, y)| (x, y))));
                 }
             }
-            let referee: Vec<[f64; 2]> = jump
-                .referee
-                .iter()
-                .map(|&(_, x, y)| [f64::from(x), f64::from(y)])
-                .collect();
-            plot.points(Points::new("referee", PlotPoints::from(referee)).radius(1.5));
+            let referee = plot_points(jump.referee.iter().map(|&(_, x, y)| (x, y)));
+            plot.points(Points::new("referee", referee).radius(1.5));
         });
 }
 // ANCHOR_END: jump_tab
 
 fn swing_tab(ui: &mut egui::Ui, lab: &mut Lab) {
     if lab.swings.is_empty() {
-        lab.swings = (1..=8).map(|i| dojo::swing(0.15 * i as f32, 3.0)).collect();
+        lab.swings = (1..=8_u16)
+            .map(|i| dojo::swing(0.15 * f32::from(i), 3.0))
+            .collect();
     }
     ui.label(
         "A rope's period against the amplitude: the referee (with its air drag), \
@@ -330,27 +331,16 @@ fn search_tab(ui: &mut egui::Ui, lab: &mut Lab, course: &Course, mode: SolveMode
         .legend(Legend::default())
         .show(ui, |plot| {
             for a in &lab.attempts {
-                let points: Vec<[f64; 2]> = a
-                    .explored
-                    .iter()
-                    .map(|&(tick, x)| [f64::from(cc_sim::seconds(tick)), f64::from(x)])
-                    .collect();
-                plot.points(
-                    Points::new(a.strategy.to_string(), PlotPoints::from(points))
-                        .radius(1.0),
+                let points = plot_points(
+                    a.explored
+                        .iter()
+                        .map(|&(tick, x)| (cc_sim::seconds(tick), x)),
                 );
+                plot.points(Points::new(a.strategy.to_string(), points).radius(1.0));
             }
         });
 }
 // ANCHOR_END: search_tab
-
-/// A map with nothing on it, for a course it can't be drawn for.
-fn empty() -> TimingMap {
-    TimingMap {
-        offsets: Vec::new(),
-        cells: Vec::new(),
-    }
-}
 
 fn start_timing(lab: &mut Lab, course: &Course, mode: SolveMode) {
     // A quick search for a route, then the map, a row per slice.
@@ -359,8 +349,9 @@ fn start_timing(lab: &mut Lab, course: &Course, mode: SolveMode) {
     let mut map: Option<(u32, TimingSearch)> = None;
     lab.timing = Work::start(mode, move |budget| {
         if let Some((ticks, rows)) = &mut map {
+            let done = rows.run()?.clone();
             let what = format!("route {:.3} s", cc_sim::seconds(*ticks));
-            return rows.run().map(|done| (what, done.clone()));
+            return Some((what, done));
         }
         match search.run(budget).clone() {
             Status::Searching => None,
@@ -370,12 +361,13 @@ fn start_timing(lab: &mut Lab, course: &Course, mode: SolveMode) {
                         map = Some((route.ticks, rows));
                         None
                     }
-                    None => {
-                        Some(("the route has fewer than two presses".into(), empty()))
-                    }
+                    None => Some((
+                        "the route has fewer than two presses".into(),
+                        TimingMap::default(),
+                    )),
                 }
             }
-            _ => Some(("no route".into(), empty())),
+            _ => Some(("no route".into(), TimingMap::default())),
         }
     });
 }
@@ -396,11 +388,9 @@ fn timing_tab(ui: &mut egui::Ui, lab: &mut Lab, course: &Course, mode: SolveMode
     };
     ui.label(format!(
         "{what}. The route's first two presses, each moved by up to 40 ticks: green, \
-         the route's own time; toward orange, later; dark, no finish."
+         the soonest finish on the map; toward orange, later; dark, no finish."
     ));
-    if !map.offsets.is_empty() {
-        paint_map(ui, map);
-    }
+    paint_map(ui, map);
 }
 
 // ANCHOR: paint_map
@@ -408,6 +398,9 @@ fn timing_tab(ui: &mut egui::Ui, lab: &mut Lab, course: &Course, mode: SolveMode
 /// finishes in the fastest time on the map, through yellow to orange the later it
 /// finishes. The route's own presses are the outlined cell in the middle.
 fn paint_map(ui: &mut egui::Ui, map: &TimingMap) {
+    let (Some(&lo), Some(&hi)) = (map.offsets.first(), map.offsets.last()) else {
+        return;
+    };
     let n = map.offsets.len();
     let finishes = || map.cells.iter().flatten().flatten().copied();
     let best = finishes().min().unwrap_or(0);
@@ -442,7 +435,6 @@ fn paint_map(ui: &mut egui::Ui, map: &TimingMap) {
     );
     let stroke = egui::Stroke::new(1.5, egui::Color32::WHITE);
     painter.rect_stroke(mark, 0.0, stroke, egui::StrokeKind::Outside);
-    let (lo, hi) = (map.offsets[0], map.offsets[n - 1]);
     let text = |at: egui::Vec2, s: String| {
         let font = egui::FontId::proportional(13.0);
         painter.text(
@@ -477,10 +469,6 @@ const FLIPS: [(&str, Input); 3] = [
 ];
 
 fn determinism_tab(ui: &mut egui::Ui, lab: &mut Lab) {
-    let golden: Golden = ron::from_str(include_str!(
-        "../../cc-sim/tests/golden/training.golden.ron"
-    ))
-    .expect("the golden file parses");
     let mut changed = ui
         .add(egui::Slider::new(&mut lab.flip_tick, 0..=1400).text("tick"))
         .changed();
@@ -493,6 +481,10 @@ fn determinism_tab(ui: &mut egui::Ui, lab: &mut Lab) {
         }
     });
     if changed || lab.divergence.is_none() {
+        let golden: Golden = ron::from_str(include_str!(
+            "../../cc-sim/tests/golden/training.golden.ron"
+        ))
+        .expect("the golden file parses");
         let course = crate::load_course("training").expect("training is built in");
         let track = Track::new(&course);
         let (name, button) = FLIPS[lab.flip_button];

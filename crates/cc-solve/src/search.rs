@@ -42,7 +42,8 @@ pub enum Strategy {
     AStar,
     /// A* with the bound multiplied by `tenths / 10` (15: 1.5): it trusts progress
     /// more than time, so it expands far fewer nodes, and its route is at most that
-    /// many times slower than A*'s (in practice, within a tick on the eight courses).
+    /// many times slower than A*'s (in practice, within a tick on seven courses, and 7
+    /// ticks slower on bars).
     Weighted { tenths: u16 },
 }
 
@@ -144,15 +145,18 @@ pub fn speed_bound(track: &Track) -> f32 {
         .fold(p.run_speed, f32::max)
 }
 
-/// A grab puts the body on the line from the hold, which moves the center of mass
-/// about a millimeter more than the tick's speed would (measured on the bars course:
-/// 0.0593 m in a tick at 7 m/s, 0.0583 m). Not a speed, a distance per grab: the
-/// heuristic subtracts this much per hold of the course from the distance left.
-pub const GRAB_SLACK: f32 = 0.01;
+/// A grab puts the center of mass on the line from the hold, `swing_length` from it,
+/// so a hand that takes a bar from closer than that pushes the body away from the
+/// bar: forward, if the bar is behind. Measured with plain A* on the bars course:
+/// 0.3089 m in one tick, 0.2506 m more than the 0.0583 m of a tick at 7 m/s (with
+/// the 1 m arm of Steps 3–8, at most 8 cm). Not a speed, a distance per grab: the
+/// heuristic subtracts this much per hold of the course from the distance left, which
+/// is sound while no route grabs more often than the course has holds.
+pub const GRAB_SLACK: f32 = 0.3;
 
-/// How far along the course a state is, m: the center of mass's x, which a grab or a
-/// release never moves (the feet's x can jump by a meter when the body is hung from a
-/// bar).
+/// How far along the course a state is, m: the center of mass's x, which a release
+/// never moves and a grab moves by at most `GRAB_SLACK` beyond the tick's speed (the
+/// feet's x can jump by a meter when the body is hung from a bar).
 pub fn progress(track: &Track, s: &SimState) -> f32 {
     s.center_of_mass(track).0
 }
@@ -344,7 +348,6 @@ impl Search {
         strategy: Strategy,
         limits: Limits,
     ) -> Search {
-        let spawn = start;
         let mut search = Search {
             ticks_per_m: 1.0 / (speed_bound(track) * DT),
             slack: GRAB_SLACK * track.holds.len() as f32,
@@ -359,11 +362,11 @@ impl Search {
             best: HashMap::default(),
             status: Status::Searching,
             stats: Stats {
-                farthest: spawn.x,
+                farthest: start.x,
                 ..Stats::default()
             },
         };
-        search.add(spawn, 0, None, 0);
+        search.add(start, 0, None, 0);
         search
     }
 
@@ -392,7 +395,7 @@ impl Search {
     // ANCHOR: explored
     /// Every state the search kept, in the order it kept them (Step 7: the Search Lab
     /// draws where a strategy looked).
-    pub fn explored(&self) -> impl Iterator<Item = &SimState> {
+    pub fn explored(&self) -> impl ExactSizeIterator<Item = &SimState> {
         self.nodes.iter().map(|n| &n.state)
     }
     // ANCHOR_END: explored
@@ -507,6 +510,7 @@ impl Search {
                 return;
             }
             let base = base_input(&self.track, &s);
+            let from = progress(&self.track, &s);
             for choice in Choice::ALL {
                 if !choice.useful(&self.track, &s) {
                     continue;
@@ -521,16 +525,15 @@ impl Search {
                 }
                 let mut child = s.clone();
                 step(&self.track, &mut child, input);
-                self.count_step(&s, &child);
+                self.count_step(from, &child);
                 let press = Press {
                     tick: s.tick,
                     choice,
                 };
                 self.add(child, parent, Some(press), presses.saturating_add(1));
             }
-            let before = s.clone();
             step(&self.track, &mut s, base);
-            self.count_step(&before, &s);
+            self.count_step(from, &s);
             if s.mode.is_final() {
                 // A finish (or a fall) inside the window ends the pass here.
                 self.add(s, parent, None, presses);
@@ -552,10 +555,11 @@ impl Search {
         k
     }
 
-    fn count_step(&mut self, before: &SimState, after: &SimState) {
+    /// Count a step to `after` from a state whose [`progress`] was `from`, m.
+    fn count_step(&mut self, from: f32, after: &SimState) {
         self.stats.steps += 1;
         if !after.mode.is_final() {
-            let dx = progress(&self.track, after) - progress(&self.track, before);
+            let dx = progress(&self.track, after) - from;
             self.stats.max_step = self.stats.max_step.max(dx.abs());
         }
     }

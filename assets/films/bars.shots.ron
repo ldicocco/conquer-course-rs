@@ -1,7 +1,7 @@
 // A shot list for `cc-game --film` (Step 10): from each tick of the run on, the
 // camera does this. A zoom is reached at its tick, eased from the zoom before it; a
 // view (Side or FirstPerson) and a time of day (Morning, Noon, GoldenHour, Dusk) are
-// cuts. For the bars golden run (1,542 ticks):
+// cuts. For the bars golden run (1,507 ticks):
 //
 //   cargo run -p cc-game --release -- --course bars \
 //       --tape crates/cc-sim/tests/golden/bars.golden.ron \

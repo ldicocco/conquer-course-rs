@@ -51,9 +51,9 @@ pub enum LinkError {
     Overflow,
     /// The tape decodes but breaks a rule of recorded tapes.
     Tape(BadTape),
-    /// The course does not inflate, or is too large.
+    /// The course does not inflate to UTF-8 text, or is too large.
     Deflate,
-    /// The course is not UTF-8 RON, or fails validation.
+    /// The course text is not valid RON, or fails validation.
     Course(CourseError),
     /// A course name with characters other than `a-z 0-9 _ -`, or too long.
     BadName,
@@ -87,6 +87,12 @@ impl fmt::Display for LinkError {
 }
 
 impl std::error::Error for LinkError {}
+
+impl From<base64::DecodeError> for LinkError {
+    fn from(_: base64::DecodeError) -> Self {
+        LinkError::Base64
+    }
+}
 
 impl From<BadTape> for LinkError {
     fn from(bad: BadTape) -> Self {
@@ -178,10 +184,7 @@ pub fn encode_tape(tape: &Tape) -> String {
 }
 
 pub fn decode_tape(text: &str) -> Result<Tape, LinkError> {
-    let bytes = URL_SAFE_NO_PAD
-        .decode(text)
-        .map_err(|_| LinkError::Base64)?;
-    tape_from_bytes(&bytes)
+    tape_from_bytes(&URL_SAFE_NO_PAD.decode(text)?)
 }
 
 /// A course as URL-safe text: compact RON, deflated. The name is left out: shared
@@ -198,9 +201,7 @@ pub fn encode_course(course: &Course) -> String {
 
 /// The inverse of [`encode_course`]; the course is validated.
 pub fn decode_course(text: &str) -> Result<Course, LinkError> {
-    let packed = URL_SAFE_NO_PAD
-        .decode(text)
-        .map_err(|_| LinkError::Base64)?;
+    let packed = URL_SAFE_NO_PAD.decode(text)?;
     let ron =
         miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, MAX_COURSE_BYTES)
             .map_err(|_| LinkError::Deflate)?;

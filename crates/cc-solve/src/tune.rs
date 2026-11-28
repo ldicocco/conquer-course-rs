@@ -321,9 +321,14 @@ impl MakeEasier {
             let (x0, x1) = extent(p);
             x1 >= at - EASIER_NEAR && x0 <= at + EASIER_NEAR
         };
-        (0..self.current.pieces.len())
-            .filter(|&i| near(&self.current.pieces[i]))
-            .flat_map(|i| EASIER_MOVES.map(|(dx, dy)| moved(&self.current, i, dx, dy)))
+        self.current
+            .pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| near(p))
+            .flat_map(|(i, _)| {
+                EASIER_MOVES.map(|(dx, dy)| moved(&self.current, i, dx, dy))
+            })
             .flatten()
             .collect()
     }
@@ -619,11 +624,16 @@ impl SuggestFixes {
                 score.farthest - self.settings.behind,
                 score.farthest + self.settings.ahead,
             );
-            self.movable = (0..self.base.pieces.len())
-                .filter(|&i| {
-                    let (x0, x1) = extent(&self.base.pieces[i]);
+            self.movable = self
+                .base
+                .pieces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    let (x0, x1) = extent(p);
                     x1 >= lo && x0 <= hi
                 })
+                .map(|(i, _)| i)
                 .collect();
             self.current_energy = energy(&score, 0.0);
             self.phase = FixPhase::Anneal;

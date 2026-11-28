@@ -1,9 +1,9 @@
 //! The ConquerCourse simulator: one deterministic step at 120 Hz.
 //!
 //! Everything that judges a run calls this crate: the game, the solver, the Dojo and
-//! Labs, and the server. It depends on nothing but `serde`, so it builds for native
-//! targets and for `wasm32` alike, and a step is a plain function on a small `Clone`
-//! struct that a search can copy millions of times.
+//! Labs, and the server. It depends on nothing but `serde` and `libm`, so it builds
+//! for native targets and for `wasm32` alike, and a step is a plain function on a small
+//! `Clone` struct that a search can copy millions of times.
 //!
 //! Determinism rules (enforced by tests and by `clippy.toml`):
 //! - only `+ - * /` and `sqrt` on `f32`, which IEEE 754 makes exact everywhere;

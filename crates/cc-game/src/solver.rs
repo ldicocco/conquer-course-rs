@@ -2,7 +2,7 @@
 //! its fastest route becomes the drum lane and, until you have a run of your own, the
 //! ghost.
 //!
-//! A search can take a second or two (the cannons course: 1.6 s natively). Natively
+//! A search can take a second or two (the cannons course: about 1.7 s natively). Natively
 //! it runs on Bevy's `AsyncComputeTaskPool`, on another thread; in a browser there are
 //! no threads, so the same job is advanced a slice at a time, a node budget per frame.
 //! Either way the frame never waits for the solver.

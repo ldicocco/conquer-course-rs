@@ -16,7 +16,7 @@ use crate::view::PlayerView;
 
 // ANCHOR: settings
 /// How far ahead the prediction looks: 1.5 s.
-const PREDICT_TICKS: u32 = 180;
+const PREDICT_TICKS: usize = 180;
 /// Draw the debug lines a little in front of the lane, toward the camera.
 const Z: f32 = 0.9;
 
@@ -55,8 +55,9 @@ fn predict(track: &Track, start: &SimState, first: Input, held: Input) -> Predic
     let mut path = vec![Vec3::new(s.x, s.y + h, Z)];
     let mut landings = Vec::new();
     let mut ok = true;
-    for i in 0..PREDICT_TICKS {
-        step(track, &mut s, if i == 0 { first } else { held });
+    let inputs = std::iter::once(first).chain(std::iter::repeat(held));
+    for input in inputs.take(PREDICT_TICKS) {
+        step(track, &mut s, input);
         path.push(Vec3::new(s.x, s.y + s.height(track) * 0.5, Z));
         if s.events.has(Events::LANDED) {
             landings.push(Vec3::new(s.x, s.y, Z));

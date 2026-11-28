@@ -78,7 +78,7 @@ fn nudge_moves_every_kind_of_piece_by_its_anchor() {
 #[test]
 fn make_easier_widens_the_narrowest_window_and_keeps_a_route() {
     // A wall that takes a jump and a grab of its top: lowering it makes the grab
-    // easier, and the hill climb finds that. (At 3.1 m the window is already as wide
+    // easier, and the hill climb finds that. (At 2.8 m the window is already as wide
     // as lowering makes it; further rounds then only make the route faster.)
     let tall = Course {
         name: "Tall".into(),
@@ -96,7 +96,7 @@ fn make_easier_widens_the_narrowest_window_and_keeps_a_route() {
             Piece::Wall {
                 x0: 12.0,
                 x1: 12.6,
-                top: 3.2,
+                top: 2.9,
             },
         ],
     };

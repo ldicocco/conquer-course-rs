@@ -71,7 +71,8 @@ wasm-bindgen = "=0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
 # The server (Step 9): axum on tokio, SQLite through rusqlite (bundled: no system
 # library), per-address rate limits from tower_governor, CORS and the web build's
-# files from tower-http. Tokens and addresses are kept only as SHA-256 hashes.
+# files from tower-http. Tokens are stored only as SHA-256 hashes; addresses are not
+# stored at all (the limit on new players counts them in memory).
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
 tower = { version = "0.5.3", features = ["util"] }

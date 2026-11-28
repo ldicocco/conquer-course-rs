@@ -350,8 +350,8 @@ impl Clip {
             // leg out in front, the other folded under it. The test
             // `sliding_fits_under_a_beam` keeps all of it below slide_height.
             Clip::Slide => {
-                // The near arm (right) forward over the legs, the far one back with
-                // its hand on the ground.
+                // The near arm (right) forward over the legs, the far one back and
+                // down, its hand just above the ground.
                 let down = key(0.15)
                     .hips(0.05, -0.6)
                     .z(Spine, 62.0)

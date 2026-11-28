@@ -33,7 +33,7 @@ impl Window {
 
 /// Each probe's search may expand this many nodes; past it, the moved press counts as
 /// a miss. A miss is the safe answer: a window is never shown wider than it is. At
-/// 4,000 nodes, misses made some windows 1 tick wide that are 91 wide; from 100,000
+/// 4,000 nodes, misses made some windows 1 tick wide that are about 90 wide; from 100,000
 /// to 1,000,000 no window of the eight courses changes.
 const PROBE_NODES: usize = 100_000;
 
@@ -97,7 +97,7 @@ impl WindowSearch {
         } else {
             self.early
         } + 1;
-        let floor = i.checked_sub(1).map_or(0, |j| presses[j].tick + 1);
+        let floor = presses[..i].last().map_or(0, |p| p.tick + 1);
         let tick = if self.probing_late {
             Some(press.tick + d)
         } else {

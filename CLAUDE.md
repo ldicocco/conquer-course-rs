@@ -62,8 +62,9 @@ for the primitives table.
 7. **The solver shares the policy.** `cc_solve::policy` (base input, choices) is used
    by the autopilot, the search and the timing windows; `run_plan` is the only way a
    plan becomes ticks. `cc-solve/tests/solver.rs` checks that A*'s speed bound holds on
-   every step of every search: a new obstacle that moves the center of mass faster
-   than `speed_bound` must update it.
+   every step of its searches (weighted A* on every course, plain A* on the courses
+   where hands grab): a new obstacle that moves the center of mass faster than
+   `speed_bound` (or a grab that pushes it farther than `GRAB_SLACK`) must update it.
 8. **Reach comes from `Params`**, never from meshes or animations. Animation
    follows the simulator's state and never feeds back into it: `cc_rig::drive` is a
    function of a `SimState`, the IK is clamped to the bones, and the skeleton is

@@ -2,7 +2,7 @@
 //! JSON. Both sides use these types, so they cannot drift apart.
 //!
 //! ```text
-//! POST /api/players                 -> NewPlayer      a name and the token that proves it
+//! POST /api/players                 -> NewPlayer      a name and a token proving it
 //! POST /api/runs      RunSubmission -> RunAccepted    replayed; ranked if it finishes
 //! GET  /api/boards/{course}?period=all|week&limit=10 -> Board
 //! POST /api/courses   CourseSubmission -> CourseAccepted   its proof is replayed

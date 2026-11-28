@@ -20,6 +20,7 @@ use cc_share::api::{
 };
 use cc_share::{encode_course, encode_tape};
 use cc_sim::{Course, Golden, Input, Tape, Track, replay};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -163,9 +164,7 @@ fn reseeded(course: &Course, seed: u64) -> Course {
 }
 
 fn refusal(body: &Value) -> String {
-    serde_json::from_value::<Refusal>(body.clone())
-        .unwrap()
-        .error
+    Refusal::deserialize(body).unwrap().error
 }
 
 #[tokio::test]

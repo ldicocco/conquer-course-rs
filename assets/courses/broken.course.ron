@@ -1,5 +1,5 @@
 // Step 6: a course that cannot be cleared, for "suggest fixes". The wall at 45 m is
-// 3.6 m tall; a jump and a grab of its top edge reach a wall of 3.2 m but not 3.4 m.
+// 3.6 m tall; a jump and a grab of its top edge reach a wall of 2.95 m but not 3.0 m.
 // Not in the game's menu; open it with `--course broken`.
 (
     name: "Broken",

@@ -158,27 +158,27 @@ pub fn parts(s: &Skeleton) -> Vec<Part> {
     for (upper, fore, grip) in
         [(UpperArmL, ForearmL, GripL), (UpperArmR, ForearmR, GripR)]
     {
-        parts.push(part(upper, Paint::Gi, capsule(j(upper), j(fore), 0.055)));
-        parts.push(part(
-            fore,
-            Paint::Gi,
-            capsule(j(fore), up(grip, 0.07), 0.045),
-        ));
         let hand = Shape::Sphere {
             c: j(grip),
             r: 0.06,
         };
-        parts.push(part(fore, Paint::Skin, hand));
+        parts.extend([
+            part(upper, Paint::Gi, capsule(j(upper), j(fore), 0.055)),
+            part(fore, Paint::Gi, capsule(j(fore), up(grip, 0.07), 0.045)),
+            part(fore, Paint::Skin, hand),
+        ]);
     }
     // Legs: the trousers, and flat dark shoes from heel to toe.
     for (thigh, shin, foot) in [(ThighL, ShinL, FootL), (ThighR, ShinR, FootR)] {
-        parts.push(part(thigh, Paint::Gi, capsule(j(thigh), j(shin), 0.08)));
-        parts.push(part(shin, Paint::Gi, capsule(j(shin), j(foot), 0.06)));
         let shoe = Shape::Cuboid {
             c: j(foot) + Vec3::new(0.06, -0.04, 0.0),
             half: Vec3::new(0.12, 0.04, 0.05),
         };
-        parts.push(part(foot, Paint::Dark, shoe));
+        parts.extend([
+            part(thigh, Paint::Gi, capsule(j(thigh), j(shin), 0.08)),
+            part(shin, Paint::Gi, capsule(j(shin), j(foot), 0.06)),
+            part(foot, Paint::Dark, shoe),
+        ]);
     }
     parts
 }
@@ -229,23 +229,26 @@ impl Surface {
         out
     }
 
+    /// The index the next vertex pushed will get.
+    pub(crate) fn next_index(&self) -> u32 {
+        u32::try_from(self.positions.len()).expect("fewer than 2^32 vertices")
+    }
+
     /// Rings of points from the pole below `a` to the pole above `b` (round ends),
     /// or just the side from `a` to `b`; consecutive rings are joined by quads.
     fn rings(&mut self, a: Vec3, b: Vec3, r: f32, round: bool) {
         let w = if a == b { Vec3::Y } else { (b - a).normalize() };
         let (u, v) = frame(w);
         // Latitudes: -90° to 0° around `a`, then 0° to 90° around `b`.
-        let mut lats: Vec<(Vec3, f32)> = Vec::new();
-        if round {
-            lats.extend(
-                (0..=RINGS)
-                    .map(|i| (a, -FRAC_PI_2 + FRAC_PI_2 * i as f32 / RINGS as f32)),
-            );
-            lats.extend((0..=RINGS).map(|i| (b, FRAC_PI_2 * i as f32 / RINGS as f32)));
+        let lats: Vec<(Vec3, f32)> = if round {
+            let south = (0..=RINGS)
+                .map(|i| (a, -FRAC_PI_2 + FRAC_PI_2 * i as f32 / RINGS as f32));
+            let north = (0..=RINGS).map(|i| (b, FRAC_PI_2 * i as f32 / RINGS as f32));
+            south.chain(north).collect()
         } else {
-            lats.extend([(a, 0.0), (b, 0.0)]);
-        }
-        let first = self.positions.len() as u32;
+            vec![(a, 0.0), (b, 0.0)]
+        };
+        let first = self.next_index();
         for &(center, lat) in &lats {
             let (cl, sl) = (libm::cosf(lat), libm::sinf(lat));
             for j in 0..=AROUND {
@@ -256,7 +259,8 @@ impl Surface {
             }
         }
         let row = AROUND + 1;
-        for i in 0..lats.len() as u32 - 1 {
+        let count = u32::try_from(lats.len()).expect("a few rings");
+        for i in 0..count - 1 {
             for j in 0..AROUND {
                 let p = first + i * row + j;
                 let (q, s, t) = (p + 1, p + row + 1, p + row);
@@ -268,7 +272,7 @@ impl Surface {
     /// A flat disc at `c` facing `n`.
     fn cap(&mut self, c: Vec3, n: Vec3, r: f32) {
         let (u, v) = frame(n);
-        let first = self.positions.len() as u32;
+        let first = self.next_index();
         self.positions.push(c);
         self.normals.push(n);
         for j in 0..=AROUND {
@@ -292,7 +296,7 @@ impl Surface {
             (Vec3::NEG_Z, Vec3::Y, Vec3::X),
         ];
         for (n, t1, t2) in faces {
-            let first = self.positions.len() as u32;
+            let first = self.next_index();
             for (s1, s2) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 let corner = n + t1 * s1 + t2 * s2;
                 self.positions.push(c + corner * half);

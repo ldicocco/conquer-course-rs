@@ -4,7 +4,7 @@
 //! you press its key inside the window, red when the window passes without it.
 
 use bevy::prelude::*;
-use cc_sim::{Input, TICK_HZ, Tape};
+use cc_sim::{Input, TICK_HZ, Tape, seconds};
 use cc_solve::{Choice, Window};
 
 use crate::hud::{label, panel};
@@ -96,9 +96,9 @@ fn spawn_notes(
         return;
     };
     for &window in windows {
-        let width = window.width() as f32 / TICK_HZ as f32 * PX_PER_S;
+        let width = seconds(window.width()) * PX_PER_S;
         // Where in the note the route's own press is.
-        let marker = window.early as f32 / TICK_HZ as f32 * PX_PER_S;
+        let marker = seconds(window.early) * PX_PER_S;
         let (_, key) = window.press.choice.label();
         commands.entity(*lane).with_child((
             Note(window),
@@ -137,18 +137,22 @@ fn pressed_in(tape: &Tape, window: &Window) -> bool {
         window.press.tick.saturating_sub(window.early),
         window.press.tick + window.late,
     );
-    let mut before = Input::NONE;
-    tape.changes.iter().any(|&(tick, now)| {
-        let edge = match window.press.choice {
-            Choice::Press(button) => now.pressed_since(before).has(button),
-            Choice::Release => {
-                let grabs = Input::GRAB_L | Input::GRAB_R;
-                before.0 & grabs.0 != 0 && now.0 & grabs.0 == 0
-            }
-        };
-        before = now;
-        edge && (from..=to).contains(&tick)
-    })
+    // Each change beside the mask held before it.
+    let held_before =
+        std::iter::once(Input::NONE).chain(tape.changes.iter().map(|&(_, held)| held));
+    tape.changes
+        .iter()
+        .zip(held_before)
+        .any(|(&(tick, now), before)| {
+            let edge = match window.press.choice {
+                Choice::Press(button) => now.pressed_since(before).has(button),
+                Choice::Release => {
+                    let grabs = Input::GRAB_L | Input::GRAB_R;
+                    before.0 & grabs.0 != 0 && now.0 & grabs.0 == 0
+                }
+            };
+            edge && (from..=to).contains(&tick)
+        })
 }
 // ANCHOR_END: pressed_in
 
@@ -168,7 +172,7 @@ fn scroll_notes(
     let now = (run.current.tick as f32 + fixed.overstep_fraction()) / TICK_HZ as f32;
     for (Note(window), mut node, mut background) in &mut notes {
         let start = window.press.tick.saturating_sub(window.early);
-        let t = start as f32 / TICK_HZ as f32;
+        let t = seconds(start);
         node.left = px(LINE_PX + (t - now) * PX_PER_S);
         let end = window.press.tick + window.late;
         let base = color(window.press.choice);

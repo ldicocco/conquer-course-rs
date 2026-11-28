@@ -186,12 +186,12 @@ pub fn profile(
     // Every stretch inside each building, clipped to the line.
     let mut inside: Vec<Roof> = Vec::new();
     for building in buildings {
-        let points: Vec<(f64, f64)> =
-            building.outline.iter().map(|&p| local(from, p)).collect();
         // Along the line (s) and to its left (d), for every corner.
-        let sd: Vec<(f64, f64)> = points
+        let sd: Vec<(f64, f64)> = building
+            .outline
             .iter()
-            .map(|&(x, y)| (x * ux + y * uy, ux * y - uy * x))
+            .map(|&p| local(from, p))
+            .map(|(x, y)| (x * ux + y * uy, ux * y - uy * x))
             .collect();
         // An edge crosses the line where d changes sign; a corner exactly on the line
         // counts as being on the right, so it is never counted twice.
@@ -266,26 +266,21 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
         .position(|r| cm(r.s1 - r.s0) >= START_ROOM)
         .ok_or(SliceError::NoStart)?;
     let (s_start, h_start) = (roofs[start].s0, roofs[start].height);
-    let pieces: Vec<Piece> = roofs[start..]
+    // The roofs long enough to keep, as (x0, x1, top).
+    let kept: Vec<(f32, f32, f32)> = roofs[start..]
         .iter()
-        .map(|r| Piece::Ground {
-            x0: cm(r.s0 - s_start),
-            x1: cm(r.s1 - s_start),
-            top: cm(r.height - h_start),
+        .map(|r| {
+            (
+                cm(r.s0 - s_start),
+                cm(r.s1 - s_start),
+                cm(r.height - h_start),
+            )
         })
-        .filter(
-            |p| matches!(p, Piece::Ground { x0, x1, .. } if x1 - x0 >= SHORTEST_ROOF),
-        )
+        .filter(|&(x0, x1, _)| x1 - x0 >= SHORTEST_ROOF)
         .collect();
-    let (Some(Piece::Ground { x1: end, .. }), Some(lowest)) = (
-        pieces.last(),
-        pieces
-            .iter()
-            .filter_map(|p| match p {
-                Piece::Ground { top, .. } => Some(*top),
-                _ => None,
-            })
-            .min_by(f32::total_cmp),
+    let (Some(&(_, end, _)), Some(lowest)) = (
+        kept.last(),
+        kept.iter().map(|&(_, _, top)| top).min_by(f32::total_cmp),
     ) else {
         return Err(SliceError::NoRoof);
     };
@@ -296,7 +291,10 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
         finish_x: end - 0.5,
         kill_y: lowest.min(0.0) - 4.0,
         params: Params::EARTH,
-        pieces,
+        pieces: kept
+            .into_iter()
+            .map(|(x0, x1, top)| Piece::Ground { x0, x1, top })
+            .collect(),
     })
 }
 // ANCHOR_END: course

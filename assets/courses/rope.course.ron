@@ -7,7 +7,7 @@
     finish_x: 50.0,
     pieces: [
         Ground(x0: 0.0, x1: 20.0, top: 0.0),
-        Rope(x: 23.0, top: 7.5, length: 4.5),
+        Rope(x: 23.0, top: 7.2, length: 4.5),
         Ground(x0: 29.5, x1: 60.0, top: 0.0),
     ],
 )

@@ -56,21 +56,18 @@ impl Comparison {
             };
             let chunk = left.min(10_000);
             left -= chunk;
-            if *search.run(chunk) == Status::Searching {
-                continue;
-            }
-            let ticks = match search.status() {
+            let ticks = match search.run(chunk) {
+                Status::Searching => continue,
                 Status::Solved(route) => Some(route.ticks),
-                _ => None,
+                Status::NoRoute | Status::OutOfNodes => None,
             };
-            let all: Vec<(u32, f32)> =
-                search.explored().map(|s| (s.tick, s.x)).collect();
+            let all = search.explored();
             let every = all.len().div_ceil(self.sample.max(1)).max(1);
             self.done.push(Attempt {
                 strategy: *strategy,
                 stats: search.stats(),
                 ticks,
-                explored: all.into_iter().step_by(every).collect(),
+                explored: all.step_by(every).map(|s| (s.tick, s.x)).collect(),
             });
             self.current = None;
         }
@@ -94,7 +91,7 @@ pub fn compare(course: &Course, max_nodes: usize, sample: usize) -> Vec<Attempt>
 /// offsets. `cells[i][j]` is the finish tick (or `None`, no finish) with press `a`
 /// moved by `offsets[i]` and press `b` by `offsets[j]`; the other presses stay.
 /// `timing_map` gives `None` if the plan has no press `a` or `b`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TimingMap {
     pub offsets: Vec<i32>,
     pub cells: Vec<Vec<Option<u32>>>,
@@ -193,11 +190,7 @@ pub fn flip(tape: &Tape, tick: u32, button: Input) -> Tape {
     let mut out = Tape::new(tape.course);
     for t in 0..=last.max(tick) + 1 {
         let held = tape.input_at(t);
-        let input = if t == tick {
-            Input(held.0 ^ button.0)
-        } else {
-            held
-        };
+        let input = if t == tick { held ^ button } else { held };
         out.record(t, input);
     }
     out
@@ -209,7 +202,6 @@ pub fn diverge(track: &Track, a: &Tape, b: &Tape, max_ticks: u32) -> Divergence 
     let tapes = [a, b];
     let mut first = None;
     let mut distance = Vec::new();
-    let mut ends = [(0, false); 2];
     while (!s[0].mode.is_final() || !s[1].mode.is_final())
         && s[0].tick.max(s[1].tick) < max_ticks
     {
@@ -225,14 +217,13 @@ pub fn diverge(track: &Track, a: &Tape, b: &Tape, max_ticks: u32) -> Divergence 
         }
         distance.push((tick, (s[0].x - s[1].x).abs()));
     }
-    for (end, state) in ends.iter_mut().zip(&s) {
-        *end = (state.tick, state.mode == cc_sim::Mode::Finished);
-    }
     Divergence {
         hashes: (s[0].hash(), s[1].hash()),
         first,
         distance,
-        ends,
+        ends: s
+            .each_ref()
+            .map(|state| (state.tick, state.mode == cc_sim::Mode::Finished)),
     }
 }
 // ANCHOR_END: determinism

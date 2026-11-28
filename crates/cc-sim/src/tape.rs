@@ -34,7 +34,16 @@ impl Tape {
     pub fn record(&mut self, tick: u32, input: Input) {
         match self.changes.last_mut() {
             Some((_, last)) if *last == input => {}
-            Some((t, last)) if *t == tick => *last = input,
+            Some((t, last)) if *t == tick => {
+                *last = input;
+                // Recorded twice in one tick, the input may be back to the one before:
+                // then this tick changes nothing, and `check` would refuse the repeat.
+                if let [.., (_, before), (_, now)] = self.changes[..]
+                    && before == now
+                {
+                    self.changes.pop();
+                }
+            }
             Some(&mut (t, _)) => {
                 assert!(tick > t, "tape ticks must increase: {tick} after {t}");
                 self.changes.push((tick, input));
@@ -61,13 +70,13 @@ impl Tape {
         if self.changes.first().is_none_or(|&(tick, _)| tick != 0) {
             return Err(BadTape::NoStart);
         }
-        for (index, pair) in self.changes.windows(2).enumerate() {
-            let [(t0, a), (t1, b)] = [pair[0], pair[1]];
+        // `index` is the position of the second change of each pair.
+        for (index, &[(t0, a), (t1, b)]) in (1..).zip(self.changes.array_windows()) {
             if t1 <= t0 {
-                return Err(BadTape::TicksOutOfOrder { index: index + 1 });
+                return Err(BadTape::TicksOutOfOrder { index });
             }
             if a == b {
-                return Err(BadTape::Repeated { index: index + 1 });
+                return Err(BadTape::Repeated { index });
             }
         }
         match self
@@ -227,6 +236,15 @@ pub fn replay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_record_in_one_tick_never_repeats_an_input() {
+        let mut t = Tape::new(7);
+        t.record(5, Input::RIGHT);
+        t.record(5, Input::NONE);
+        assert_eq!(t.changes, vec![(0, Input::NONE)]);
+        assert_eq!(t.check(), Ok(()));
+    }
 
     #[test]
     fn record_and_lookup() {

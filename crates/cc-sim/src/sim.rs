@@ -756,12 +756,8 @@ fn com_height(p: &Params) -> f32 {
 /// mass's. If there is no room upright, the feet stay where they are.
 fn let_go(track: &Track, s: &mut SimState) {
     let p = &track.params;
-    if let Mode::Hanging {
-        hold, grip, angle, ..
-    } = s.mode
-    {
-        let (cx, cy) =
-            along(track.holds[usize::from(hold)], grip + p.swing_length, angle);
+    if matches!(s.mode, Mode::Hanging { .. }) {
+        let (cx, cy) = s.center_of_mass(track);
         let feet = (cx, cy - com_height(p));
         if !track.overlaps(feet.0, feet.1, p.body_height) {
             (s.x, s.y) = feet;
@@ -916,12 +912,7 @@ struct HangPose {
 fn hang_pose(track: &Track, s: &SimState, i: u16) -> HangPose {
     let p = &track.params;
     let h = track.holds[usize::from(i)];
-    let (cx, cy) = match s.mode {
-        Mode::Hanging {
-            hold, grip, angle, ..
-        } => along(track.holds[usize::from(hold)], grip + p.swing_length, angle),
-        _ => (s.x, s.y + com_height(p)),
-    };
+    let (cx, cy) = s.center_of_mass(track);
     let (dx, dy) = (cx - h.x, h.y - cy);
     let d = (dx * dx + dy * dy).sqrt();
     let angle = atan2f(dx, dy);

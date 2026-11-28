@@ -120,12 +120,16 @@ fn load_best(store: &Store, course: &Course) -> Option<(Tape, RunSummary)> {
 /// The ghost is the run to beat: the fastest finished run known for this course,
 /// yours or a shared one. A ghost from `--ghost` is kept as it is (it was asked for).
 /// The solver's ideal run (Step 5) only stands in until you have a run of your own.
-pub(crate) fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
-    match ghost {
-        Some(g) if g.origin == GhostOrigin::File => false,
-        Some(g) if g.origin == GhostOrigin::Ideal => true,
-        Some(g) => g.summary.outcome != Outcome::Finished || ticks < g.summary.ticks,
-        None => true,
+pub(crate) fn faster(ghost: Option<&GhostRun>, ticks: u32) -> bool {
+    let Some(g) = ghost else {
+        return true;
+    };
+    match g.origin {
+        GhostOrigin::File => false,
+        GhostOrigin::Ideal => true,
+        GhostOrigin::Best | GhostOrigin::Shared | GhostOrigin::Board => {
+            g.summary.outcome != Outcome::Finished || ticks < g.summary.ticks
+        }
     }
 }
 // ANCHOR_END: ghost_rule
@@ -159,7 +163,7 @@ fn load_records(
 ) {
     records.best = load_best(&settings.store, &active.course);
     if let Some((tape, summary)) = &records.best
-        && faster(&ghost.0, summary.ticks)
+        && faster(ghost.0.as_ref(), summary.ticks)
         && let Ok(best) = GhostRun::new(&active.track, tape.clone(), GhostOrigin::Best)
     {
         ghost.0 = Some(best);
@@ -344,7 +348,7 @@ fn keep_records(
                 .store
                 .save(active.track.fingerprint, &cc_share::encode_tape(&run.tape));
         }
-        if faster(&ghost.0, summary.ticks)
+        if faster(ghost.0.as_ref(), summary.ticks)
             && let Ok(mut you) =
                 GhostRun::new(&active.track, run.tape.clone(), GhostOrigin::Best)
         {

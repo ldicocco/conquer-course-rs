@@ -11,9 +11,12 @@ use cc_sim::{Course, Golden, Track, replay};
 fn golden_runs_survive_a_link() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = root.join("crates/cc-sim/tests/golden");
-    let mut checked = 0;
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+    let files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
         let golden: Golden = ron::from_str(&text).unwrap();
         let path = root.join("assets/courses").join(&golden.course_file);
         let text = std::fs::read_to_string(path).unwrap();
@@ -37,8 +40,7 @@ fn golden_runs_survive_a_link() {
             let (_, got) = replay(&Track::new(&carried), &tape, 72_000).unwrap();
             assert_eq!(got, golden.expected, "{name}");
         }
-        checked += 1;
     }
-    assert!(checked >= 8);
+    assert!(files.len() >= 8);
 }
 // ANCHOR_END: golden_links

@@ -294,10 +294,13 @@ fn animate_figures(
         // last target was.
         for hand in Hand::BOTH {
             let i = hand.index();
-            if let Some(at) = pose.hands[i] {
-                animator.hands[i] = at;
-            }
-            let goal = if pose.hands[i].is_some() { 1.0 } else { 0.0 };
+            let goal = match pose.hands[i] {
+                Some(at) => {
+                    animator.hands[i] = at;
+                    1.0
+                }
+                None => 0.0,
+            };
             animator.reach[i] += (goal - animator.reach[i]) * reach;
         }
 

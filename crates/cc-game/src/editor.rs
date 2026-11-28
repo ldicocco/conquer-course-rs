@@ -6,6 +6,9 @@
 //! through `Switch::to`, as a choice in the menu does: the course is validated, the
 //! scene is rebuilt, and the solver judges the new course from scratch.
 
+use std::error::Error;
+use std::path::Path;
+
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::MouseWheel;
 use bevy::picking::mesh_picking::MeshPickingPlugin;
@@ -23,6 +26,7 @@ use crate::edit::{Edit, Frame, History};
 use crate::flow::Switch;
 use crate::run::{ActiveCourse, Phase};
 use crate::solver::{SolveMode, SolverSettings, Verdict};
+use crate::store::Store;
 use crate::view::{FollowCamera, PieceView};
 use crate::work::Work;
 
@@ -149,11 +153,12 @@ fn apply(editor: &mut Editor, switch: &mut Switch, edit: Edit, field: bool) -> b
         editor.message = Some(e.to_string());
         return false;
     }
-    match (field, edit) {
-        (true, Edit::Pieces(mut changes)) if changes.len() == 1 => {
-            editor.history.push_field(changes.remove(0));
-        }
-        (_, edit) => editor.history.push(edit),
+    match edit {
+        Edit::Pieces(changes) if field => match <[Change; 1]>::try_from(changes) {
+            Ok([change]) => editor.history.push_field(change),
+            Err(changes) => editor.history.push(Edit::Pieces(changes)),
+        },
+        edit => editor.history.push(edit),
     }
     editor.message = None;
     forget_tuning(editor);
@@ -559,68 +564,77 @@ enum Command {
 }
 // ANCHOR_END: commands
 
-/// A new piece of each kind, near `x`: valid on its own, to be adjusted.
-fn new_piece(kind: usize, x: f32) -> Piece {
-    let x = (x / SNAP).round() * SNAP;
-    match kind {
-        0 => Piece::Ground {
-            x0: x,
-            x1: x + 5.0,
-            top: 0.0,
-        },
-        1 => Piece::Wall {
-            x0: x,
-            x1: x + 0.6,
-            top: 1.0,
-        },
-        2 => Piece::LowBeam {
-            x0: x,
-            x1: x + 2.0,
-            bottom: 1.0,
-            thickness: 0.4,
-        },
-        3 => Piece::WarpedWall {
-            x0: x,
-            x1: x + 3.0,
-            top: 3.5,
-        },
-        4 => Piece::Bars {
-            x0: x,
-            y: 2.6,
-            spacing: 0.8,
-            count: 5,
-        },
-        5 => Piece::Rope {
-            x,
-            top: 7.0,
-            length: 4.0,
-        },
-        6 => Piece::Trampoline {
-            x0: x,
-            x1: x + 2.0,
-            top: 0.1,
-            restitution: 0.8,
-        },
-        _ => Piece::Cannon {
-            x,
-            y: 0.9,
-            radius: 0.25,
-            speed: 8.0,
-            every_ticks: 180,
-            range: 25.0,
-        },
-    }
-}
+/// Makes a piece of one kind at `x`.
+type MakePiece = fn(f32) -> Piece;
 
-const KINDS: [&str; 8] = [
-    "Ground", "Wall", "Beam", "Warped", "Bars", "Rope", "Bed", "Cannon",
+/// A new piece of each kind, near `x`: valid on its own, to be adjusted.
+const KINDS: [(&str, MakePiece); 8] = [
+    ("Ground", |x| Piece::Ground {
+        x0: x,
+        x1: x + 5.0,
+        top: 0.0,
+    }),
+    ("Wall", |x| Piece::Wall {
+        x0: x,
+        x1: x + 0.6,
+        top: 1.0,
+    }),
+    ("Beam", |x| Piece::LowBeam {
+        x0: x,
+        x1: x + 2.0,
+        bottom: 1.0,
+        thickness: 0.4,
+    }),
+    ("Warped", |x| Piece::WarpedWall {
+        x0: x,
+        x1: x + 3.0,
+        top: 3.5,
+    }),
+    ("Bars", |x| Piece::Bars {
+        x0: x,
+        y: 2.6,
+        spacing: 0.8,
+        count: 5,
+    }),
+    ("Rope", |x| Piece::Rope {
+        x,
+        top: 7.0,
+        length: 4.0,
+    }),
+    ("Bed", |x| Piece::Trampoline {
+        x0: x,
+        x1: x + 2.0,
+        top: 0.1,
+        restitution: 0.8,
+    }),
+    ("Cannon", |x| Piece::Cannon {
+        x,
+        y: 0.9,
+        radius: 0.25,
+        speed: 8.0,
+        every_ticks: 180,
+        range: 25.0,
+    }),
 ];
+
+/// A new piece from `make`, at `x` snapped to the grid.
+fn new_piece(make: MakePiece, x: f32) -> Piece {
+    make((x / SNAP).round() * SNAP)
+}
 
 /// The kind of a piece, and where it is, in a few words.
 fn describe(piece: &Piece) -> String {
     let (x0, x1) = cc_solve::tune::extent(piece);
-    let kind = format!("{piece:?}");
-    let kind = kind.split([' ', '{']).next().unwrap_or("");
+    let kind = match piece {
+        Piece::Ground { .. } => "Ground",
+        Piece::Wall { .. } => "Wall",
+        Piece::LowBeam { .. } => "LowBeam",
+        Piece::WarpedWall { .. } => "WarpedWall",
+        Piece::Bars { .. } => "Bars",
+        Piece::Rope { .. } => "Rope",
+        Piece::Trampoline { .. } => "Trampoline",
+        Piece::Cannon { .. } => "Cannon",
+    };
     format!("{kind} {x0:.1}..{x1:.1} m")
 }
 
@@ -813,9 +827,9 @@ fn panel(
                 });
             ui.horizontal_wrapped(|ui| {
                 ui.label("Add:");
-                for (kind, name) in KINDS.iter().enumerate() {
-                    if ui.small_button(*name).clicked() {
-                        commands.push(Command::Add(new_piece(kind, editor.camera.x)));
+                for (name, make) in KINDS {
+                    if ui.small_button(name).clicked() {
+                        commands.push(Command::Add(new_piece(make, editor.camera.x)));
                     }
                 }
             });
@@ -947,7 +961,7 @@ fn run_command(
     mode: SolveMode,
     next: &mut NextState<Phase>,
 ) {
-    let course = switch.active().course.clone();
+    let course = &switch.active().course;
     match command {
         Command::Select(i) => editor.selected = Some(i),
         Command::Field(change) => {
@@ -955,7 +969,7 @@ fn run_command(
         }
         Command::Frame(after) => {
             let edit = Edit::Frame {
-                before: Frame::of(&course),
+                before: Frame::of(course),
                 after,
             };
             apply(editor, switch, edit, false);
@@ -976,8 +990,8 @@ fn run_command(
         Command::Redo => walk_history(editor, switch, true),
         Command::Play => next.set(Phase::Countdown),
         Command::Menu => next.set(Phase::Menu),
-        Command::Easier => start_easier(editor, &course, mode),
-        Command::Fix => start_fixes(editor, &course, mode),
+        Command::Easier => start_easier(editor, course, mode),
+        Command::Fix => start_fixes(editor, course, mode),
         Command::ApplyEasier => {
             if let Some(found) = editor.easier_found.take() {
                 apply(editor, switch, Edit::Pieces(found.changes), false);
@@ -996,7 +1010,7 @@ fn run_command(
                 apply(editor, switch, Edit::Pieces(changes), false);
             }
         }
-        Command::Save => editor.message = Some(save(switch, &course)),
+        Command::Save => editor.message = Some(save(switch, course)),
         // Handled by the panel, which holds the server's side.
         Command::Share => {}
     }
@@ -1006,26 +1020,28 @@ fn run_command(
 /// address bar already links to it (`Switch::to` put it there).
 fn save(switch: &Switch, course: &Course) -> String {
     match switch.store() {
-        crate::store::Store::Dir(dir) => {
+        Store::Dir(dir) => {
             let dir = dir.join("courses");
             let path = dir.join(format!("{:016x}.course.ron", course.fingerprint()));
-            let pretty = ron::ser::PrettyConfig::new().depth_limit(2);
-            let written = std::fs::create_dir_all(&dir)
-                .map_err(|e| e.to_string())
-                .and_then(|()| {
-                    ron::ser::to_string_pretty(course, pretty)
-                        .map_err(|e| e.to_string())
-                })
-                .and_then(|text| {
-                    std::fs::write(&path, text).map_err(|e| e.to_string())
-                });
-            match written {
+            match write_course(&dir, &path, course) {
                 Ok(()) => format!("Saved to {}", path.display()),
                 Err(e) => format!("Cannot save: {e}"),
             }
         }
-        crate::store::Store::Browser => "The address bar links to this course.".into(),
-        crate::store::Store::Off => "Nothing is kept (--fresh).".into(),
+        Store::Browser => "The address bar links to this course.".into(),
+        Store::Off => "Nothing is kept (--fresh).".into(),
     }
+}
+
+/// Write `course` as RON to `path`, creating `dir`, the directory it is in.
+fn write_course(
+    dir: &Path,
+    path: &Path,
+    course: &Course,
+) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(dir)?;
+    let pretty = ron::ser::PrettyConfig::new().depth_limit(2);
+    std::fs::write(path, ron::ser::to_string_pretty(course, pretty)?)?;
+    Ok(())
 }
 // ANCHOR_END: run_command

@@ -95,9 +95,14 @@ impl TimeOfDay {
         }
     }
 
+    /// The one after this in [`TimeOfDay::ALL`], back to the first after the last.
     fn next(self) -> TimeOfDay {
-        let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
+        match self {
+            TimeOfDay::Morning => TimeOfDay::Noon,
+            TimeOfDay::Noon => TimeOfDay::GoldenHour,
+            TimeOfDay::GoldenHour => TimeOfDay::Dusk,
+            TimeOfDay::Dusk => TimeOfDay::Morning,
+        }
     }
 }
 

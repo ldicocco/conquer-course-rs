@@ -2,8 +2,11 @@
 //! animation, so every character, whatever it looks like, can clear the same courses.
 //!
 //! The numbers are a little generous for a real teenager (a running jump of 0.9 m is an
-//! athlete's), but they are kept physically plausible: arm reach is about 1 m, not the
-//! 2.4 m the original game had to fake in its animations.
+//! athlete's), but they are kept physically plausible: an arm reaches 0.7 m from
+//! shoulder to grip, a real arm's length, not the 2.4 m the original game had to fake
+//! in its animations.
+
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +26,8 @@ pub struct Params {
     pub slide_height: f32,
     /// Shoulder height above the feet, m (ledge and bar grabs, Step 3).
     pub shoulder_height: f32,
-    /// Distance from shoulder to fingertips, m (ledge and bar grabs, Step 3).
+    /// Distance from the shoulder to the grip, the middle of the closed hand, m (ledge
+    /// and bar grabs, Step 3).
     pub arm_reach: f32,
 
     /// Top running speed, m/s.
@@ -70,7 +74,8 @@ pub struct Params {
     /// Slower than this (m/s), a warped wall is just a wall.
     pub wall_run_min_speed: f32,
     /// Distance from the hands to the body's center of mass while hanging, m: the
-    /// length of the pendulum on a bar (on a rope, the grip is added).
+    /// length of the pendulum on a bar (on a rope, the grip is added). The center of
+    /// mass is then `overhead_reach() - swing_length` above the feet.
     pub swing_length: f32,
     /// Tangential acceleration from pumping (A/D) while hanging, m/s². It only acts
     /// when the body already moves the way you push.
@@ -98,7 +103,7 @@ impl Params {
         body_height: 1.7,
         slide_height: 0.8,
         shoulder_height: 1.4,
-        arm_reach: 1.0,
+        arm_reach: 0.7,
         run_speed: 7.0,
         run_accel: 10.0,
         ground_decel: 14.0,
@@ -117,7 +122,7 @@ impl Params {
         climb_speed: 2.0,
         wall_run_factor: 0.8,
         wall_run_min_speed: 3.0,
-        swing_length: 1.5,
+        swing_length: 1.2,
         pump_accel: 2.0,
         swing_drag: 0.2,
         max_swing_angle: 1.4,
@@ -283,6 +288,14 @@ pub struct BadParam {
     pub rule: &'static str,
 }
 
+impl fmt::Display for BadParam {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.field, self.rule)
+    }
+}
+
+impl std::error::Error for BadParam {}
+
 impl Params {
     /// For serde's `skip_serializing_if`, which passes a reference.
     pub fn is_earth(&self) -> bool {
@@ -310,9 +323,13 @@ mod tests {
             "apex {}",
             p.jump_apex()
         );
-        // Hands overhead reach about 2.4 m standing, like a 1.7 m teenager.
+        // Hands overhead reach about 2.1 m standing, like a real 1.7 m person's.
         let overhead = p.overhead_reach();
-        assert!((2.2..=2.5).contains(&overhead), "overhead reach {overhead}");
+        assert!((2.0..=2.3).contains(&overhead), "overhead reach {overhead}");
+        // Hanging, the center of mass is about 0.9 m above the feet, at the hips, as
+        // a real body's is (about 0.55 of its height).
+        let com = overhead - p.swing_length;
+        assert!((0.85..=1.0).contains(&com), "center of mass {com}");
         // Dropping off a wall top of about 2 m is fine; higher needs a brace.
         assert!((1.8..=2.5).contains(&p.safe_drop_height()));
         assert!(p.slide_height < p.body_height);

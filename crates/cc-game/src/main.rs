@@ -14,6 +14,7 @@
 //!
 //! In a browser (`web/build.sh`), the page's query string is the link.
 
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -43,6 +44,10 @@ use cc_game::view::{CameraMode, CameraZoom, ViewPlugin};
 use cc_share::{CourseRef, Link};
 use cc_sim::{Course, Tape, Track};
 use clap::Parser;
+
+/// Launch errors end the program with a message (Bevy's prelude has its own
+/// `Result`, for systems; this one shadows it here).
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 // ANCHOR: args
 #[derive(Parser)]
@@ -156,7 +161,7 @@ struct Launch {
 /// The course of a link, and the run in it as a ghost. A named course is the
 /// built-in one (or, natively, the file in assets/courses/); the tape must have been
 /// recorded on it, and the referee replays it before it may race.
-fn open_link(text: &str) -> Result<(Course, Option<GhostRun>), String> {
+fn open_link(text: &str) -> Result<(Course, Option<GhostRun>)> {
     let link = Link::parse(text).map_err(|e| format!("link: {e}"))?;
     let course = match &link.course {
         CourseRef::Named(name) => cc_game::load_course(name)?,
@@ -175,7 +180,7 @@ fn open_link(text: &str) -> Result<(Course, Option<GhostRun>), String> {
 // ANCHOR_END: launch
 
 // ANCHOR: native_launch
-fn native_launch(args: Args) -> Result<Launch, String> {
+fn native_launch(args: Args) -> Result<Launch> {
     let (course, mut ghost) = match &args.link {
         Some(link) => open_link(link)?,
         None => (cc_game::load_course(&args.course)?, None),
@@ -183,10 +188,11 @@ fn native_launch(args: Args) -> Result<Launch, String> {
     let track = Track::new(&course);
     // ANCHOR: source
     // A tape recorded on another course would replay as nonsense: refuse it.
-    let tape_for_course = |path: &PathBuf| -> Result<Tape, String> {
+    let tape_for_course = |path: &Path| -> Result<Tape> {
         let tape = cc_game::load_tape(path)?;
         if tape.course != course.fingerprint() {
-            return Err(format!("{} was recorded on another course", path.display()));
+            let message = format!("{} was recorded on another course", path.display());
+            return Err(message.into());
         }
         Ok(tape)
     };
@@ -197,14 +203,14 @@ fn native_launch(args: Args) -> Result<Launch, String> {
     // ANCHOR_END: source
     if let Some(path) = &args.ghost {
         let tape = tape_for_course(path)?;
-        ghost = Some(
-            GhostRun::new(&track, tape, GhostOrigin::File)
-                .map_err(|e| e.to_string())?,
-        );
+        ghost = Some(GhostRun::new(&track, tape, GhostOrigin::File)?);
     }
-    let film = match &args.film {
-        Some(dir) => Some(film_settings(&args, dir, &track)?),
-        None => None,
+    // Clap lets --film come only with --tape, so a film always has a replay.
+    let film = match (&args.film, &source) {
+        (Some(dir), InputSource::Replay(tape)) => {
+            Some(film_settings(&args, dir, &track, tape)?)
+        }
+        _ => None,
     };
     Ok(Launch {
         course,
@@ -233,22 +239,21 @@ fn native_launch(args: Args) -> Result<Launch, String> {
             Some("easier") => EditorStart::Easier,
             Some("fix") => EditorStart::Fix,
             Some(other) => {
-                return Err(format!("--edit-run: easier or fix, not {other}"));
+                return Err(format!("--edit-run: easier or fix, not {other}").into());
             }
             None => EditorStart::Nothing,
         },
         start_editing: args.edit,
-        lab: match args.lab.as_deref() {
-            Some(name) => {
-                Some(Tab::named(name).ok_or(format!("--lab: no tab {name}"))?)
-            }
-            None => None,
-        },
+        lab: args
+            .lab
+            .as_deref()
+            .map(|name| Tab::named(name).ok_or_else(|| format!("--lab: no tab {name}")))
+            .transpose()?,
         zoom: args.zoom,
         time: TimeOfDay::named(&args.time_of_day)
-            .ok_or(format!("--time-of-day: no time {}", args.time_of_day))?,
+            .ok_or_else(|| format!("--time-of-day: no time {}", args.time_of_day))?,
         camera: camera_named(&args.camera)
-            .ok_or(format!("--camera: side or first, not {}", args.camera))?,
+            .ok_or_else(|| format!("--camera: side or first, not {}", args.camera))?,
         film,
         server: args.server,
     })
@@ -270,12 +275,13 @@ fn film_settings(
     args: &Args,
     dir: &Path,
     track: &Track,
-) -> Result<FilmSettings, String> {
+    tape: &Tape,
+) -> Result<FilmSettings> {
     let (width, height) = args
         .size
         .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        .ok_or(format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
+        .ok_or_else(|| format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
     let script = match &args.shots {
         Some(path) => {
             let text = std::fs::read_to_string(path)
@@ -283,10 +289,7 @@ fn film_settings(
             ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
         None => {
-            let tape =
-                cc_game::load_tape(args.tape.as_ref().expect("clap requires it"))?;
-            let ticks = cc_sim::replay(track, &tape, 10 * 60 * cc_sim::TICK_HZ)
-                .map_err(|e| e.to_string())?
+            let ticks = cc_sim::replay(track, tape, 10 * 60 * cc_sim::TICK_HZ)?
                 .1
                 .ticks;
             default_script(ticks)
@@ -311,15 +314,19 @@ fn web_launch() -> Launch {
     let linked = query.contains("course=") || query.contains("custom=");
     let (course, ghost, notice) = match linked.then(|| open_link(&query)) {
         Some(Ok((course, ghost))) => (course, ghost, None),
-        Some(Err(e)) => (default_course(), None, Some(e)),
+        Some(Err(e)) => (default_course(), None, Some(e.to_string())),
         None => (default_course(), None, None),
+    };
+    // The rest of the query's first `key=value` pair that starts with `prefix`.
+    let param = |prefix: &str| {
+        query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix(prefix))
     };
     // `&edit` opens the World Editor; `&edit=easier` or `&edit=fix` also starts a
     // helper (Step 6). A link ignores keys it doesn't know, so this one is ours.
-    let edit = query
-        .trim_start_matches('?')
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("edit"));
+    let edit = param("edit");
     Launch {
         course,
         source: InputSource::Live,
@@ -338,33 +345,18 @@ fn web_launch() -> Launch {
         },
         start_editing: edit.is_some(),
         // `&lab=search` opens the Dojo and Labs on a tab.
-        lab: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("lab="))
-            .and_then(Tab::named),
+        lab: param("lab=").and_then(Tab::named),
         zoom: 1.0,
         // `&server=` names a leaderboard server; otherwise the page's own origin,
         // where `cc-server --web` serves the game and the API together.
-        server: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("server="))
+        server: param("server=")
             .map(str::to_string)
             .or_else(store::page_origin),
         // `&time=dusk` and `&camera=first` (Step 10).
-        time: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("time="))
+        time: param("time=")
             .and_then(TimeOfDay::named)
             .unwrap_or_default(),
-        camera: query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("camera="))
-            .and_then(camera_named)
-            .unwrap_or_default(),
+        camera: param("camera=").and_then(camera_named).unwrap_or_default(),
         film: None,
     }
 }
@@ -375,7 +367,7 @@ fn default_course() -> Course {
 // ANCHOR_END: web_launch
 
 fn main() -> ExitCode {
-    let launch = if cfg!(target_arch = "wasm32") {
+    let mut launch = if cfg!(target_arch = "wasm32") {
         web_launch()
     } else {
         match native_launch(Args::parse()) {
@@ -386,7 +378,7 @@ fn main() -> ExitCode {
             }
         }
     };
-    match launch.film.clone() {
+    match launch.film.take() {
         Some(settings) => film(launch, settings),
         None => run(launch),
     }

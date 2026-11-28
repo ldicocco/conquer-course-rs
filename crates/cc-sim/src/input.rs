@@ -6,7 +6,7 @@
 //! missed or counted twice.
 
 use std::fmt;
-use std::ops::{BitOr, BitOrAssign};
+use std::ops::{BitOr, BitOrAssign, BitXor};
 
 use serde::{Deserialize, Serialize};
 
@@ -95,6 +95,16 @@ impl BitOrAssign for Input {
     }
 }
 
+/// `held ^ buttons` toggles those buttons: the Labs flip one press to see what
+/// changes (Step 7).
+impl BitXor for Input {
+    type Output = Input;
+
+    fn bitxor(self, rhs: Input) -> Input {
+        Input(self.0 ^ rhs.0)
+    }
+}
+
 impl fmt::Debug for Input {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if *self == Input::NONE {
@@ -125,7 +135,7 @@ mod tests {
         assert_eq!(prev.pressed_since(now), Input::NONE);
         assert_eq!((Input::LEFT | Input::RIGHT).direction(), 0);
         assert_eq!(Input::LEFT.direction(), -1);
-        assert_eq!(format!("{:?}", now), "RIGHT|JUMP");
+        assert_eq!(format!("{now:?}"), "RIGHT|JUMP");
     }
     // ANCHOR_END: input_test
 }

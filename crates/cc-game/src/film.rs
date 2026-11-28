@@ -58,10 +58,9 @@ pub fn direct(
         (Some((_, z)), None) | (None, Some((_, z))) => z,
         (None, None) => 1.0,
     };
-    let latest =
-        |pick: fn(&Shot) -> bool| script.iter().rfind(|s| s.tick <= tick && pick(s));
-    let view = latest(|s| s.view.is_some()).and_then(|s| s.view);
-    let time = latest(|s| s.time.is_some()).and_then(|s| s.time);
+    let past = || script.iter().rev().filter(|s| s.tick <= tick);
+    let view = past().find_map(|s| s.view);
+    let time = past().find_map(|s| s.time);
     (zoom, view, time)
 }
 
@@ -119,8 +118,8 @@ impl Plugin for FilmPlugin {
         ))
         .add_systems(
             Startup,
-            move |mut commands: Commands, images: ResMut<Assets<Image>>| {
-                make_target(&mut commands, images, settings.clone());
+            move |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
+                make_target(&mut commands, &mut images, settings.clone());
             },
         )
         .add_systems(PostStartup, aim_camera)
@@ -132,7 +131,7 @@ impl Plugin for FilmPlugin {
 /// The image the camera draws into: COPY_SRC so a screenshot can copy it out.
 fn make_target(
     commands: &mut Commands,
-    mut images: ResMut<Assets<Image>>,
+    images: &mut Assets<Image>,
     settings: FilmSettings,
 ) {
     let mut target = Image::new_target_texture(

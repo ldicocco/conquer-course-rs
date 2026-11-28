@@ -8,7 +8,9 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{
+    Connection, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 
 use crate::policy::{DAY, Policy};
 
@@ -130,18 +132,13 @@ impl Db {
 
     /// Run `f` in one transaction: all of its writes, or none.
     pub fn in_transaction<T>(&mut self, f: impl FnOnce(&Db) -> Result<T>) -> Result<T> {
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        match f(self) {
-            Ok(value) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(value)
-            }
-            Err(e) => {
-                // The error that matters is the first one.
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
-        }
+        // `&mut self` already rules out a nested transaction. Dropped without a
+        // commit (an error from `f`, a panic), `tx` rolls back.
+        let tx =
+            Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let value = f(self)?;
+        tx.commit()?;
+        Ok(value)
     }
 
     // ANCHOR: players
@@ -162,21 +159,14 @@ impl Db {
         token_hash: &str,
         now: i64,
     ) -> Result<Option<Player>> {
-        let player = self
-            .conn
+        self.conn
             .query_row(
                 "UPDATE players SET last_seen = ?2 WHERE token_hash = ?1
                  RETURNING id, name",
                 params![token_hash, now],
-                |row| {
-                    Ok(Player {
-                        id: row.get(0)?,
-                        name: row.get(1)?,
-                    })
-                },
+                player_from_row,
             )
-            .optional()?;
-        Ok(player)
+            .optional()
     }
     // ANCHOR_END: players
 
@@ -185,12 +175,7 @@ impl Db {
             .query_row(
                 "SELECT id, name FROM players WHERE name = ?1",
                 params![name],
-                |row| {
-                    Ok(Player {
-                        id: row.get(0)?,
-                        name: row.get(1)?,
-                    })
-                },
+                player_from_row,
             )
             .optional()
     }
@@ -446,6 +431,13 @@ const COURSE_SELECT: &str = "
            (SELECT COUNT(DISTINCT player) FROM runs WHERE course = c.id) AS players,
            (SELECT MIN(ticks) FROM runs WHERE course = c.id)
     FROM courses c LEFT JOIN players p ON p.id = c.author";
+
+fn player_from_row(row: &rusqlite::Row<'_>) -> Result<Player> {
+    Ok(Player {
+        id: row.get(0)?,
+        name: row.get(1)?,
+    })
+}
 
 fn course_from_row(row: &rusqlite::Row<'_>) -> Result<StoredCourse> {
     Ok(StoredCourse {

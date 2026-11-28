@@ -7,15 +7,16 @@
 //! cargo run -p cc-server -- audit --db /tmp/cc.sqlite    # replay everything stored
 //! ```
 
+use std::error::Error;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use cc_server::Service;
 use cc_server::http::{Options, Rate, router};
 use cc_server::policy::Policy;
-use cc_server::{Refused, Service};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -64,8 +65,8 @@ fn main() -> ExitCode {
             web,
             no_rate_limit,
         } => serve(db, addr, web, no_rate_limit),
-        Command::Sweep { db } => sweep(db),
-        Command::Audit { db } => audit(db),
+        Command::Sweep { db } => sweep(&db),
+        Command::Audit { db } => audit(&db),
     };
     match result {
         Ok(code) => code,
@@ -76,8 +77,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn open(db: &Path) -> Result<Service, String> {
-    Service::open(db, Policy::default()).map_err(|e| format!("{}: {e}", db.display()))
+/// What fails a command: its message is printed after `error:`.
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn open(db: &Path) -> Result<Service> {
+    Service::open(db, Policy::default())
+        .map_err(|e| format!("{}: {e}", db.display()).into())
 }
 
 // ANCHOR: serve
@@ -87,7 +92,7 @@ async fn serve(
     addr: SocketAddr,
     web: Option<PathBuf>,
     no_rate_limit: bool,
-) -> Result<ExitCode, String> {
+) -> Result<ExitCode> {
     let service = Arc::new(open(&db)?);
     // The expiry rules, now and every hour after.
     let sweeper = Arc::clone(&service);
@@ -120,14 +125,13 @@ async fn serve(
     .with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     })
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
     Ok(ExitCode::SUCCESS)
 }
 // ANCHOR_END: serve
 
-fn sweep(db: PathBuf) -> Result<ExitCode, String> {
-    let swept = open(&db)?.sweep().map_err(|e: Refused| e.to_string())?;
+fn sweep(db: &Path) -> Result<ExitCode> {
+    let swept = open(db)?.sweep()?;
     println!(
         "removed {} courses, {} runs, {} players, {} counters",
         swept.courses, swept.runs, swept.players, swept.counters
@@ -136,8 +140,8 @@ fn sweep(db: PathBuf) -> Result<ExitCode, String> {
 }
 
 // ANCHOR: audit_command
-fn audit(db: PathBuf) -> Result<ExitCode, String> {
-    let audit = open(&db)?.audit().map_err(|e| e.to_string())?;
+fn audit(db: &Path) -> Result<ExitCode> {
+    let audit = open(db)?.audit()?;
     for failure in &audit.failures {
         println!("{failure}");
     }

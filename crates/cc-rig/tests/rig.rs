@@ -46,8 +46,7 @@ fn the_file_is_valid_gltf_with_the_skeleton_and_the_clips() {
     for animation in gltf.animations() {
         for channel in animation.channels() {
             let input = channel.sampler().input();
-            let max = input.max().and_then(|m| m.as_array().cloned());
-            assert_eq!(max.and_then(|m| m[0].as_f64()), Some(1.0));
+            assert_eq!(input.max().and_then(|m| m[0].as_f64()), Some(1.0));
         }
     }
 }
@@ -66,14 +65,9 @@ fn the_file_has_the_referees_reach() {
     };
     // A joint's place at rest: the sum of the translations down from the root.
     let at = |bone: Bone| {
-        let mut sum = Vec3::ZERO;
-        let mut next = Some(bone);
-        while let Some(b) = next {
-            let (t, _, _) = node(b.name()).transform().decomposed();
-            sum += Vec3::from(t);
-            next = b.parent();
-        }
-        sum
+        std::iter::successors(Some(bone), |b| b.parent())
+            .map(|b| Vec3::from(node(b.name()).transform().decomposed().0))
+            .fold(Vec3::ZERO, |sum, t| sum + t)
     };
     for (shoulder, grip) in [
         (Bone::UpperArmL, Bone::GripL),

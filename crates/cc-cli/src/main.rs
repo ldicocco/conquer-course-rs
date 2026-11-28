@@ -5,11 +5,11 @@
 //! cargo run -p cc-cli -- autopilot training --out /tmp/t.tape.ron
 //! cargo run -p cc-cli -- run training /tmp/t.tape.ron --trace 12
 //! cargo run -p cc-cli -- golden                      # verify golden files
-//! cargo run -p cc-cli -- golden --write              # regenerate them (after a deliberate change)
+//! cargo run -p cc-cli -- golden --write              # regenerate (deliberate change)
 //! cargo run -p cc-cli --release -- bench training
 //! cargo run -p cc-cli -- link make training training.tape.ron   # a share link
-//! cargo run -p cc-cli -- link check '?course=training&tape=...'   # replay one
-//! cargo run -p cc-cli -- rig --write                 # rewrite the runner's glTF (Step 8)
+//! cargo run -p cc-cli -- link check '?course=training&tape=...' # replay one
+//! cargo run -p cc-cli -- rig --write                 # rewrite the runner's glTF
 //! cargo run -p cc-cli --release -- slice street.json --from 48.85,2.29 --to 48.86,2.30
 //! ```
 
@@ -393,12 +393,7 @@ fn solve(
         solution.plan.presses.len(),
         summary.final_hash
     );
-    let found = if windows {
-        let found = timing_windows(&track, &solution.plan, 60, MAX_TICKS);
-        Some(found)
-    } else {
-        None
-    };
+    let found = windows.then(|| timing_windows(&track, &solution.plan, 60, MAX_TICKS));
     for (i, press) in solution.plan.presses.iter().enumerate() {
         let (what, key) = press.choice.label();
         let window = found.as_ref().map_or(String::new(), |w| {
@@ -514,7 +509,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 "rows: press 0 moved -40..+40 ticks (every 8); columns: press 1; \
                  '#' finishes in the route's time, '+' later, '.' no finish"
             );
-            for (i, row) in map.cells.iter().enumerate().step_by(8) {
+            for (offset, row) in map.offsets.iter().zip(&map.cells).step_by(8) {
                 let cells: String = row
                     .iter()
                     .step_by(2)
@@ -524,7 +519,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                         None => '.',
                     })
                     .collect();
-                println!("{:>+4} {cells}", map.offsets[i]);
+                println!("{offset:>+4} {cells}");
             }
         }
         "determinism" => {
@@ -651,10 +646,11 @@ fn fix(name: &str, seed: u64, out: Option<&Path>) -> Result<ExitCode> {
         );
         print_changes(&p.changes);
     }
-    match (out, search.proposals().first()) {
-        (Some(out), Some(p)) => write_course(out, &p.course)?,
-        (_, None) => return Ok(ExitCode::FAILURE),
-        _ => {}
+    let Some(smallest) = search.proposals().first() else {
+        return Ok(ExitCode::FAILURE);
+    };
+    if let Some(out) = out {
+        write_course(out, &smallest.course)?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -663,12 +659,6 @@ fn fix(name: &str, seed: u64, out: Option<&Path>) -> Result<ExitCode> {
 // ANCHOR: make_link
 fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Result<()> {
     let course = load_course(name)?;
-    let builtin = cc_share::valid_name(name) && !Path::new(name).exists();
-    let course_ref = if builtin && !inline {
-        CourseRef::Named(name.to_string())
-    } else {
-        CourseRef::Inline(course.clone())
-    };
     let tape = tape.map(load_tape).transpose()?;
     if let Some(tape) = &tape {
         let track = Track::new(&course);
@@ -692,6 +682,12 @@ fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Resul
             cc_share::encode_tape(tape).len()
         );
     }
+    let builtin = cc_share::valid_name(name) && !Path::new(name).exists();
+    let course_ref = if builtin && !inline {
+        CourseRef::Named(name.to_string())
+    } else {
+        CourseRef::Inline(course)
+    };
     if let CourseRef::Inline(course) = &course_ref {
         let pretty = ron::ser::to_string_pretty(course, pretty())?;
         let compact = ron::to_string(course)?;
@@ -718,22 +714,18 @@ fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Resul
 /// only the referee.
 fn check_link(url: &str) -> Result<ExitCode> {
     let link = Link::parse(url)?;
-    let course = match &link.course {
+    let (label, course) = match &link.course {
         CourseRef::Named(name) => {
             let path = courses_dir().join(format!("{name}.course.ron"));
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("no course {name}: {e}"))?;
-            Course::parse_with(&text, ron::from_str)?
+            (name.as_str(), Course::parse_with(&text, ron::from_str)?)
         }
-        CourseRef::Inline(course) => course.clone(),
+        CourseRef::Inline(course) => ("carried in the link", course.clone()),
     };
     link.check_course(&course)?;
     println!(
-        "course  {} (fingerprint {:016x}), finish at x = {} m",
-        match &link.course {
-            CourseRef::Named(name) => name.as_str(),
-            CourseRef::Inline(_) => "carried in the link",
-        },
+        "course  {label} (fingerprint {:016x}), finish at x = {} m",
         course.fingerprint(),
         course.finish_x
     );
@@ -907,6 +899,10 @@ fn print_params(markdown: bool) {
         knockback_speed "m/s",
     ];
     let airtime = 2.0 * p.jump_speed / g;
+    // A buffer counted in ticks, in milliseconds.
+    let ms = |ticks: u8| {
+        format!("{:.0}", f32::from(ticks) * 1000.0 / cc_sim::TICK_HZ as f32)
+    };
     let derived = [
         ("jump apex, v²/2g", format!("{:.3}", p.jump_apex()), "m"),
         (
@@ -939,30 +935,9 @@ fn print_params(markdown: bool) {
             format!("{:.2}", seconds(u32::from(p.slide_ticks))),
             "s",
         ),
-        (
-            "coyote time",
-            format!(
-                "{:.0}",
-                f32::from(p.coyote_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
-            ),
-            "ms",
-        ),
-        (
-            "jump buffer",
-            format!(
-                "{:.0}",
-                f32::from(p.jump_buffer_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
-            ),
-            "ms",
-        ),
-        (
-            "grab buffer",
-            format!(
-                "{:.0}",
-                f32::from(p.grab_buffer_ticks) * 1000.0 / cc_sim::TICK_HZ as f32
-            ),
-            "ms",
-        ),
+        ("coyote time", ms(p.coyote_ticks), "ms"),
+        ("jump buffer", ms(p.jump_buffer_ticks), "ms"),
+        ("grab buffer", ms(p.grab_buffer_ticks), "ms"),
         (
             "wall run rise at run_speed, (k·v)²/2g",
             format!("{:.2}", p.wall_run_rise(p.run_speed, 0.0)),
@@ -1083,7 +1058,11 @@ fn golden(write: bool) -> Result<ExitCode> {
                     "{name}: the autopilot does not finish ({expected:?}); \
                      no golden file written"
                 );
-                failures += 1;
+                // A course nobody can finish (`broken`, Step 6) never had a golden
+                // file; one that had a file left behind is a failure.
+                if path.exists() {
+                    failures += 1;
+                }
                 continue;
             }
             let golden = Golden {
@@ -1190,19 +1169,23 @@ fn slice(
         println!("1:{:<4} {pieces:>6}  {end:>8}  {verdict}", a.ratio);
     }
     println!("judged in {:.2} s", start.elapsed().as_secs_f64());
-    let Some(chosen) = attempts.iter().find(|a| a.cleared.is_some()) else {
+    // The solver judges only courses that were made, so a cleared one has its course.
+    let chosen = attempts.iter().find_map(|a| match (&a.course, a.cleared) {
+        (Ok(course), Some(_)) => Some((a.ratio, course)),
+        _ => None,
+    });
+    let Some((ratio, course)) = chosen else {
         println!("no scale clears this line: try another line, or `cc-cli fix`");
         return Ok(ExitCode::FAILURE);
     };
-    let course = chosen.course.as_ref().map_err(|e| e.to_string())?;
-    println!("chosen: 1:{}", chosen.ratio);
+    println!("chosen: 1:{ratio}");
     if let Some(out) = out {
         let header = format!(
             "// Sliced by `cc-cli slice` (Step 10) from OpenStreetMap data,\n\
              // (c) OpenStreetMap contributors, Open Database License 1.0:\n\
              // https://www.openstreetmap.org/copyright\n\
              // Line {:.6},{:.6} to {:.6},{:.6}, scale 1:{}.\n",
-            from.lat, from.lon, to.lat, to.lon, chosen.ratio
+            from.lat, from.lon, to.lat, to.lon, ratio
         );
         let text = header + &ron::ser::to_string_pretty(course, pretty())? + "\n";
         std::fs::write(out, text)?;

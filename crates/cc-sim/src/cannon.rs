@@ -11,8 +11,9 @@ use crate::course::{Cannon, Track};
 
 // ANCHOR: splitmix
 /// SplitMix64: one 64-bit output from one 64-bit input. Used as a counter-based
-/// generator: the k-th number of a stream is `splitmix64(seed + k)`, computed directly
-/// instead of by stepping through the first k - 1.
+/// generator: number k of a stream is `splitmix64(seed + k)`, computed directly, with
+/// no state to step (the reference SplitMix64 generator adds 0x9e3779b97f4a7c15 per
+/// step instead of 1).
 pub fn splitmix64(x: u64) -> u64 {
     let mut z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -60,7 +61,7 @@ impl Cannon {
 
 // ANCHOR: balls
 /// Every ball in flight at `tick`.
-pub fn balls(track: &Track, tick: u32) -> impl Iterator<Item = Ball> + '_ {
+pub fn balls(track: &Track, tick: u32) -> impl Iterator<Item = Ball> {
     track
         .cannons
         .iter()

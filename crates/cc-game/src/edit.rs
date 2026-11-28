@@ -232,8 +232,8 @@ mod tests {
         let mut c = course();
         let mut history = History::default();
         let before = c.pieces[1].clone();
-        for k in 1..=5 {
-            let after = cc_solve::nudge(&before, 0.0, 0.1 * k as f32);
+        for k in 1..=5_u16 {
+            let after = cc_solve::nudge(&before, 0.0, 0.1 * f32::from(k));
             c.pieces[1] = after.clone();
             history.push_field(Change {
                 index: 1,

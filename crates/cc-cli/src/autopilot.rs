@@ -122,13 +122,13 @@ pub fn autopilot(track: &Track, max_ticks: u32) -> AutopilotResult {
         let mut chosen = base;
         let base_run = rollout(track, &s, base, &mut steps);
         if !base_run.ok {
-            for choice in Choice::ALL {
-                let Some(candidate) = choice.input(base, &s) else {
-                    continue;
-                };
-                if !worth_it(track, &s, candidate, &base_run, &mut steps) {
-                    continue;
-                }
+            // The first choice, in order, whose press is worth it.
+            let found = Choice::ALL.into_iter().find_map(|choice| {
+                let candidate = choice.input(base, &s)?;
+                worth_it(track, &s, candidate, &base_run, &mut steps)
+                    .then_some((choice, candidate))
+            });
+            if let Some((choice, candidate)) = found {
                 // ANCHOR: last_moment
                 // Act at the last moment: if the same decision still works one tick
                 // later, wait. Without this, the policy presses as early as possible
@@ -148,7 +148,6 @@ pub fn autopilot(track: &Track, max_ticks: u32) -> AutopilotResult {
                 if !can_wait {
                     chosen = candidate;
                 }
-                break;
                 // ANCHOR_END: last_moment
             }
         }

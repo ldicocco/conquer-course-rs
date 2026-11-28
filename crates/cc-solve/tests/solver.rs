@@ -58,7 +58,7 @@ fn routes_replay_and_beat_the_autopilot() {
             route.ticks
         );
         // The heuristic's premise: no step moves the center of mass faster than the
-        // bound, give or take the grab's millimeter.
+        // bound, give or take a grab's push.
         let bound = speed_bound(&track) * DT + GRAB_SLACK;
         assert!(
             stats.max_step <= bound,
@@ -68,6 +68,25 @@ fn routes_replay_and_beat_the_autopilot() {
     }
 }
 // ANCHOR_END: routes_test
+
+#[test]
+// ANCHOR: astar_bound_test
+fn astar_keeps_the_speed_bound_where_hands_grab() {
+    // Plain A* explores states the weighted search never reaches, among them grabs of
+    // bars already passed, which push the body forward: the bound must cover them.
+    for name in ["bars", "rope", "warped"] {
+        let track = track(name);
+        let (status, stats) = solve(&track, Strategy::AStar, Limits::default());
+        assert!(matches!(status, Status::Solved(_)), "{name}: {status:?}");
+        let bound = speed_bound(&track) * DT + GRAB_SLACK;
+        assert!(
+            stats.max_step <= bound,
+            "{name}: a step of {} m, bound {bound} m",
+            stats.max_step
+        );
+    }
+}
+// ANCHOR_END: astar_bound_test
 
 #[test]
 // ANCHOR: astar_test

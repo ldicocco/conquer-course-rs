@@ -18,10 +18,10 @@ pub mod policy;
 pub mod referee;
 
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::net::IpAddr;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use cc_share::api::{
     Board, CourseAccepted, CourseInfo, CourseSubmission, Left, NewPlayer, Period,
@@ -32,7 +32,7 @@ use cc_share::{LinkError, decode_course, decode_tape};
 use cc_sim::{Course, Outcome, RunSummary, seconds};
 use sha2::{Digest, Sha256};
 
-use crate::db::{Db, NewRun, StoredCourse, Swept};
+use crate::db::{Db, NewRun, StoredCourse, StoredRun, Swept};
 use crate::policy::{DAY, Policy, day, week};
 use crate::referee::{Claim, judge_course, judge_run};
 
@@ -120,6 +120,8 @@ impl fmt::Display for Refused {
     }
 }
 
+impl std::error::Error for Refused {}
+
 impl From<rusqlite::Error> for Refused {
     fn from(e: rusqlite::Error) -> Self {
         Refused::Internal(format!("database: {e}"))
@@ -151,14 +153,56 @@ pub struct Service {
 
 /// SHA-256 as hex: tokens are stored only this way.
 fn sha256_hex(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
+    Sha256::digest(text)
         .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+        .fold(String::with_capacity(64), |mut hex, b| {
+            // Writing to a `String` cannot fail.
+            let _ = write!(hex, "{b:02x}");
+            hex
+        })
+}
+
+/// Lock `mutex` even if a panic poisoned it: what it guards stays usable (see
+/// [`Service::db`]).
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn random_u64() -> Result<u64, Refused> {
     getrandom::u64().map_err(|e| Refused::Internal(format!("no randomness: {e}")))
+}
+
+/// What a player's daily limits count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Run,
+    Course,
+}
+
+impl Action {
+    /// The action as the quota table stores it.
+    fn key(self) -> &'static str {
+        match self {
+            Action::Run => "run",
+            Action::Course => "course",
+        }
+    }
+
+    /// The limit, as a refusal names it.
+    fn what(self) -> &'static str {
+        match self {
+            Action::Run => "ranked runs",
+            Action::Course => "shared courses",
+        }
+    }
+
+    /// How many a player may do per day.
+    fn per_day(self, policy: &Policy) -> u32 {
+        match self {
+            Action::Run => policy.runs_per_day,
+            Action::Course => policy.courses_per_day,
+        }
+    }
 }
 
 impl Service {
@@ -182,7 +226,7 @@ impl Service {
     fn db(&self) -> MutexGuard<'_, Db> {
         // A panic while holding the lock leaves SQLite consistent (every multi-step
         // write is one transaction), so a poisoned lock is still usable.
-        self.db.lock().unwrap_or_else(|poison| poison.into_inner())
+        lock(&self.db)
     }
 
     fn now(&self) -> i64 {
@@ -195,21 +239,21 @@ impl Service {
     pub fn new_player(&self, address: IpAddr) -> Result<NewPlayer, Refused> {
         let now = self.now();
         {
-            let mut addresses =
-                self.addresses.lock().unwrap_or_else(|p| p.into_inner());
+            let today = day(now);
             let of = self.policy.players_per_address_per_day;
-            let entry = addresses.entry(address).or_insert((day(now), 0));
-            if entry.0 != day(now) {
-                *entry = (day(now), 0);
+            let mut addresses = lock(&self.addresses);
+            let (counted_on, players) = addresses.entry(address).or_insert((today, 0));
+            if *counted_on != today {
+                (*counted_on, *players) = (today, 0);
             }
-            if entry.1 >= of {
+            if *players >= of {
                 let left = Left { left: 0, of };
                 return Err(Refused::Limit {
                     what: "new players from your address",
                     left,
                 });
             }
-            entry.1 += 1;
+            *players += 1;
         }
         let token = format!("{:016x}{:016x}", random_u64()?, random_u64()?);
         let token_hash = sha256_hex(&token);
@@ -231,18 +275,26 @@ impl Service {
             .ok_or(Refused::UnknownPlayer)
     }
 
-    fn left(
-        &self,
-        db: &Db,
-        player: i64,
-        action: &str,
-        of: u32,
-    ) -> Result<Left, Refused> {
-        let used = db.used(day(self.now()), player, action)?;
+    /// How many more times `player` may do `action` today.
+    fn left(&self, db: &Db, player: i64, action: Action) -> Result<Left, Refused> {
+        let of = action.per_day(&self.policy);
+        let used = db.used(day(self.now()), player, action.key())?;
         Ok(Left {
             left: of.saturating_sub(used),
             of,
         })
+    }
+
+    /// Refused if `player` has no `action` left today.
+    fn check_left(&self, db: &Db, player: i64, action: Action) -> Result<(), Refused> {
+        let left = self.left(db, player, action)?;
+        if left.left == 0 {
+            return Err(Refused::Limit {
+                what: action.what(),
+                left,
+            });
+        }
+        Ok(())
     }
 
     /// The course with this fingerprint: built in, or shared on this server.
@@ -251,8 +303,7 @@ impl Service {
             return Ok(course.clone());
         }
         let id = course_id(fingerprint);
-        let stored = self.db().course(&id)?;
-        let stored = stored.ok_or(Refused::UnknownCourse(id))?;
+        let stored = self.db().course(&id)?.ok_or(Refused::UnknownCourse(id))?;
         decode_course(&stored.data).map_err(Refused::BadCourse)
     }
 
@@ -261,17 +312,10 @@ impl Service {
     /// count), what (the tape and its course), and only then the replay, outside the
     /// lock. The count and the record are written together after it.
     pub fn submit_run(&self, sub: &RunSubmission) -> Result<RunAccepted, Refused> {
-        let of = self.policy.runs_per_day;
         let player = {
             let db = self.db();
             let player = self.player(&db, &sub.token, self.now())?;
-            let left = self.left(&db, player.id, "run", of)?;
-            if left.left == 0 {
-                return Err(Refused::Limit {
-                    what: "ranked runs",
-                    left,
-                });
-            }
+            self.check_left(&db, player.id, Action::Run)?;
             player
         };
         let tape = decode_tape(&sub.tape).map_err(Refused::BadTape)?;
@@ -286,17 +330,11 @@ impl Service {
         let id = course_id(tape.course);
         let mut db = self.db();
         let previous = db.best(&id, player.id)?;
-        let left = self.left(&db, player.id, "run", of)?;
-        if left.left == 0 {
-            return Err(Refused::Limit {
-                what: "ranked runs",
-                left,
-            });
-        }
+        self.check_left(&db, player.id, Action::Run)?;
         record(&mut db, &id, player.id, &summary, &sub.tape, now)?;
         let best = db.best(&id, player.id)?.unwrap_or(summary.ticks);
         let rank = db.rank(&id, player.id)?.unwrap_or(0);
-        let runs_left = self.left(&db, player.id, "run", of)?;
+        let runs_left = self.left(&db, player.id, Action::Run)?;
         Ok(RunAccepted {
             course: id,
             ticks: summary.ticks,
@@ -315,17 +353,10 @@ impl Service {
         &self,
         sub: &CourseSubmission,
     ) -> Result<CourseAccepted, Refused> {
-        let of = self.policy.courses_per_day;
         let player = {
             let db = self.db();
             let player = self.player(&db, &sub.token, self.now())?;
-            let left = self.left(&db, player.id, "course", of)?;
-            if left.left == 0 {
-                return Err(Refused::Limit {
-                    what: "shared courses",
-                    left,
-                });
-            }
+            self.check_left(&db, player.id, Action::Course)?;
             player
         };
         let (course, _, summary) = judge_course(&sub.course, &sub.proof, &self.policy)?;
@@ -336,22 +367,23 @@ impl Service {
         // Stored as this server encodes it, whatever the client's encoder did.
         let data = cc_share::encode_course(&course);
         let now = self.now();
-        let db = self.db();
-        let left = self.left(&db, player.id, "course", of)?;
-        if left.left == 0 {
-            return Err(Refused::Limit {
-                what: "shared courses",
-                left,
-            });
-        }
-        if !db.add_course(&id, &data, &sub.proof, player.id, now)? {
+        let mut db = self.db();
+        self.check_left(&db, player.id, Action::Course)?;
+        // The course and its count are written together, like a run and its count.
+        let added = db.in_transaction(|db| {
+            let added = db.add_course(&id, &data, &sub.proof, player.id, now)?;
+            if added {
+                db.count(day(now), player.id, Action::Course.key())?;
+            }
+            Ok(added)
+        })?;
+        if !added {
             return Err(Refused::AlreadyShared(id));
         }
-        db.count(day(now), player.id, "course")?;
         Ok(CourseAccepted {
             id,
             proof_ticks: summary.ticks,
-            courses_left: self.left(&db, player.id, "course", of)?,
+            courses_left: self.left(&db, player.id, Action::Course)?,
         })
     }
     // ANCHOR_END: submit_course
@@ -433,8 +465,7 @@ impl Service {
     pub fn course(&self, id: &str) -> Result<CourseInfo, Refused> {
         let fingerprint = parse_hex64(id).ok_or(Refused::BadCourseRef)?;
         let id = course_id(fingerprint);
-        let stored = self.db().course(&id)?;
-        let stored = stored.ok_or(Refused::UnknownCourse(id))?;
+        let stored = self.db().course(&id)?.ok_or(Refused::UnknownCourse(id))?;
         Ok(self.course_info(stored))
     }
 
@@ -445,21 +476,16 @@ impl Service {
         let db = self.db();
         let player = db.player_by_name(name)?.ok_or(Refused::UnknownName)?;
         Ok(Quota {
-            runs: self.left(&db, player.id, "run", self.policy.runs_per_day)?,
-            courses: self.left(
-                &db,
-                player.id,
-                "course",
-                self.policy.courses_per_day,
-            )?,
+            runs: self.left(&db, player.id, Action::Run)?,
+            courses: self.left(&db, player.id, Action::Course)?,
         })
     }
 
     /// Apply the expiry rules now.
     pub fn sweep(&self) -> Result<Swept, Refused> {
         let now = self.now();
-        let mut addresses = self.addresses.lock().unwrap_or_else(|p| p.into_inner());
-        addresses.retain(|_, (d, _)| *d == day(now));
+        let today = day(now);
+        lock(&self.addresses).retain(|_, (counted_on, _)| *counted_on == today);
         Ok(self.db().sweep(now, &self.policy)?)
     }
 
@@ -472,34 +498,32 @@ impl Service {
             let db = self.db();
             (db.all_runs()?, db.all_courses()?)
         };
-        let mut audit = Audit::default();
-        for course in &courses {
-            audit.courses += 1;
-            if let Err(e) = judge_course(&course.data, &course.proof, &self.policy) {
-                audit.failures.push(format!("course {}: {e}", course.id));
-            }
-        }
-        for run in &runs {
-            audit.runs += 1;
-            let verdict =
-                decode_tape(&run.tape)
-                    .map_err(Refused::BadTape)
-                    .and_then(|tape| {
-                        let course = self.course_by_fingerprint(tape.course)?;
-                        let claim = Claim {
-                            ticks: run.ticks,
-                            hash: parse_hex64(&run.hash).ok_or(Refused::BadHash)?,
-                        };
-                        judge_run(&course, &tape, claim, self.policy.max_ticks)
-                    });
-            if let Err(e) = verdict {
-                audit.failures.push(format!(
-                    "run {} ({} on {}): {e}",
-                    run.id, run.player, run.course
-                ));
-            }
-        }
-        Ok(audit)
+        let judge_stored_run = |run: &StoredRun| -> Result<RunSummary, Refused> {
+            let tape = decode_tape(&run.tape).map_err(Refused::BadTape)?;
+            let course = self.course_by_fingerprint(tape.course)?;
+            let claim = Claim {
+                ticks: run.ticks,
+                hash: parse_hex64(&run.hash).ok_or(Refused::BadHash)?,
+            };
+            judge_run(&course, &tape, claim, self.policy.max_ticks)
+        };
+        let course_failures = courses.iter().filter_map(|course| {
+            let verdict = judge_course(&course.data, &course.proof, &self.policy);
+            verdict.err().map(|e| format!("course {}: {e}", course.id))
+        });
+        let run_failures = runs.iter().filter_map(|run| {
+            let e = judge_stored_run(run).err()?;
+            Some(format!(
+                "run {} ({} on {}): {e}",
+                run.id, run.player, run.course
+            ))
+        });
+        let failures = course_failures.chain(run_failures).collect();
+        Ok(Audit {
+            runs: runs.len(),
+            courses: courses.len(),
+            failures,
+        })
     }
     // ANCHOR_END: audit
 }
@@ -523,7 +547,7 @@ fn record(
         tape,
     };
     db.in_transaction(|db| {
-        db.count(day(now), player, "run")?;
+        db.count(day(now), player, Action::Run.key())?;
         db.record_run(&run, now)
     })?;
     Ok(())

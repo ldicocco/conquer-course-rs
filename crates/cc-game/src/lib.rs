@@ -45,7 +45,8 @@ pub mod store;
 pub mod view;
 pub mod work;
 
-use std::fmt::Display;
+use std::error::Error;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use cc_sim::{Course, Golden, Tape};
@@ -72,16 +73,39 @@ pub fn courses_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/courses")
 }
 
-/// An error message prefixed with the path it came from.
-fn at(path: &Path, e: impl Display) -> String {
-    format!("{}: {e}", path.display())
+/// Why a course or a tape did not load.
+#[derive(Debug)]
+pub enum LoadError {
+    /// Neither a file nor a built-in course has this name.
+    NoCourse(String),
+    /// A file that could not be read or parsed, and why.
+    File(PathBuf, Box<dyn Error + Send + Sync>),
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::NoCourse(name) => write!(f, "no course named {name}"),
+            LoadError::File(path, e) => write!(f, "{}: {e}", path.display()),
+        }
+    }
+}
+
+// The message already includes the cause, so `source` stays `None`.
+impl Error for LoadError {}
+
+/// For `map_err`: an error from reading or parsing the file at `path`.
+fn at<E: Into<Box<dyn Error + Send + Sync>>>(
+    path: &Path,
+) -> impl FnOnce(E) -> LoadError {
+    move |e| LoadError::File(path.to_path_buf(), e.into())
 }
 
 // ANCHOR: loaders
 /// Load a course by name (`training`) or path, and validate it. Natively, a name is
 /// read from `assets/courses/` when the file is there, so an edited course plays
 /// without a rebuild; otherwise (and always in the browser) it is the built-in copy.
-pub fn load_course(name: &str) -> Result<Course, String> {
+pub fn load_course(name: &str) -> Result<Course, LoadError> {
     let direct = PathBuf::from(name);
     let path = if direct.is_file() {
         direct
@@ -91,20 +115,20 @@ pub fn load_course(name: &str) -> Result<Course, String> {
     if cfg!(target_arch = "wasm32") || !path.is_file() {
         return builtin_course(name)
             .cloned()
-            .ok_or_else(|| format!("no course named {name}"));
+            .ok_or_else(|| LoadError::NoCourse(name.to_owned()));
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| at(&path, e))?;
-    Course::parse_with(&text, ron::from_str).map_err(|e| at(&path, e))
+    let text = std::fs::read_to_string(&path).map_err(at(&path))?;
+    Course::parse_with(&text, ron::from_str).map_err(at(&path))
 }
 // ANCHOR_END: loaders
 
 // ANCHOR: load_tape
 /// Load a tape from a `.tape.ron` file or from a golden file.
-pub fn load_tape(path: &Path) -> Result<Tape, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| at(path, e))?;
+pub fn load_tape(path: &Path) -> Result<Tape, LoadError> {
+    let text = std::fs::read_to_string(path).map_err(at(path))?;
     if let Ok(golden) = ron::from_str::<Golden>(&text) {
         return Ok(golden.tape);
     }
-    ron::from_str::<Tape>(&text).map_err(|e| at(path, e))
+    ron::from_str::<Tape>(&text).map_err(at(path))
 }
 // ANCHOR_END: load_tape

@@ -136,35 +136,33 @@ fn take_screenshot(
     if due && state.shot_in.is_none() {
         state.shot_in = Some(settings.shot_wait);
     }
-    if let Some(frames) = &mut state.shot_in
-        && *frames > 0
-    {
-        *frames -= 1;
-        return;
-    }
-    if state.shot_in == Some(0) {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.clone()));
-        println!(
-            "screenshot at tick {} → {}",
-            run.current.tick,
-            path.display()
-        );
-        state.shot_taken = true;
-        state.exit_in = Some(30);
+    match &mut state.shot_in {
+        Some(0) => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path.clone()));
+            println!(
+                "screenshot at tick {} → {}",
+                run.current.tick,
+                path.display()
+            );
+            state.shot_taken = true;
+            state.exit_in = Some(30);
+        }
+        Some(frames) => *frames -= 1,
+        None => {}
     }
 }
 // ANCHOR_END: take_screenshot
 
 // ANCHOR: count_down
 fn count_down(mut state: ResMut<CaptureState>, mut exit: MessageWriter<AppExit>) {
-    if let Some(frames) = &mut state.exit_in {
-        if *frames == 0 {
+    match &mut state.exit_in {
+        Some(0) => {
             exit.write(AppExit::Success);
-        } else {
-            *frames -= 1;
         }
+        Some(frames) => *frames -= 1,
+        None => {}
     }
 }
 // ANCHOR_END: count_down

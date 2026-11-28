@@ -391,7 +391,7 @@ fn receive(
                 }
                 if let Ok(board) = &answer
                     && let Some(best) = board_ghost(&active.track, board)
-                    && faster(&ghost.0, best.summary.ticks)
+                    && faster(ghost.0.as_ref(), best.summary.ticks)
                 {
                     ghost.0 = Some(best);
                     publish(&active, &ghost);

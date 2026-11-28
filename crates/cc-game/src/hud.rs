@@ -103,9 +103,9 @@ fn event_names(e: Events) -> String {
         (Events::BOUNCED, "bounce"),
         (Events::HIT, "hit!"),
     ];
-    all.iter()
-        .filter(|&&(flag, _)| e.has(flag))
-        .map(|&(_, name)| name)
+    all.into_iter()
+        .filter(|&(flag, _)| e.has(flag))
+        .map(|(_, name)| name)
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -123,10 +123,10 @@ fn update_hud(
     let s = &run.current;
     let p = &active.track.params;
     let speed = s.vx.abs();
-    let bar_len = 20;
-    let filled =
-        (((speed / p.run_speed) * bar_len as f32).round() as usize).min(bar_len);
-    let bar = "#".repeat(filled) + &"-".repeat(bar_len - filled);
+    let bar_len = 20u8;
+    let filled = (((speed / p.run_speed) * f32::from(bar_len)).round() as usize)
+        .min(bar_len.into());
+    let bar = "#".repeat(filled) + &"-".repeat(usize::from(bar_len) - filled);
     // How far a jump started now would carry, by the formula (the debug view shows the
     // simulator's answer).
     let reach = if s.mode == Mode::Running {

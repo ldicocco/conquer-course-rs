@@ -397,8 +397,8 @@ fn build_course(
         .iter()
         .filter(|s| s.x0 <= fx && s.x1 >= fx)
         .map(|s| s.y1)
-        .fold(f32::NEG_INFINITY, f32::max);
-    let floor = if floor.is_finite() { floor } else { 0.0 };
+        .reduce(f32::max)
+        .unwrap_or(0.0);
     for z in [-LANE_DEPTH * 0.5, LANE_DEPTH * 0.5] {
         commands.spawn((
             Mesh3d(meshes.add(Cylinder::new(0.08, 3.0))),

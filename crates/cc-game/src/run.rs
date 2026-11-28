@@ -271,8 +271,8 @@ fn step_ghost(active: Res<ActiveCourse>, run: Res<Run>, mut ghost: ResMut<Ghost>
 // ANCHOR_END: step_ghost
 
 // ANCHOR: restart
-/// Entering `Menu` or `Countdown`: a fresh run from the spawn, and the ghost back at
-/// the start.
+/// Entering `Menu`, `Edit` or `Countdown`: a fresh run from the spawn, and the ghost
+/// back at the start.
 /// State transitions run after `PreUpdate` (where keys are read) and before the fixed
 /// loop, so a restart never waits a frame and never lands between two ticks.
 fn restart_run(
