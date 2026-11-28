@@ -1,8 +1,12 @@
 # Appendix F · Glossary
 
 > [!NOTE]
-> This glossary grows with the project. It covers the terms of Steps 0–4. Terms marked
+> This glossary grows with the project. It covers the terms of Steps 0–5. Terms marked
 > *(planned)* belong to later steps and are listed so that early chapters can use them.
+
+**A\*.** Best-first search ordered by ticks so far plus a lower bound on the ticks
+left (the heuristic); with a bound that never overestimates, its first route is a
+fastest one. Chapter 14.
 
 **Attached body.** A body held by its hands, hanging from a bar, a rope or a ledge
 (`Mode::is_attached`). Its mode moves it, not velocity and gravity: `step` sends it to
@@ -20,6 +24,9 @@ for tapes and inline courses. Chapter 13.
 DOWN as well while falling, so every landing is braced. Since Step 3 it also keeps
 holding on to what it holds and takes a hold ahead when one is in reach. Chapters 6
 and 11.
+
+**Base policy.** What a run does between decisions: the base input, held by the
+autopilot and the solver alike (`cc_solve::policy`). Chapters 6 and 14.
 
 **Brace.** Holding DOWN in the air before landing. A landing faster than
 `hard_landing_speed` is clean with a brace and a stumble without one. Chapter 4.
@@ -53,11 +60,18 @@ Chapter 4.
 **Crawl.** The end of a slide when there is no room to stand: the body keeps sliding at
 `crawl_speed` until it can stand. Chapter 4.
 
-**Decision point** *(planned)*. A state where a player's choice matters (on the
-ground, at the top of a swing, near a grab). The solver branches only there. Chapter 14.
+**Decision point.** A tick on which the solver may take a choice (jump, slide, grab,
+let go) instead of the base policy: any tick of a node's window where the choice could
+change something. Chapter 14.
+
+**Difficulty.** A route's narrowest timing window: its hardest press. Chapter 15.
+
+**Drum lane.** The strip of notes in the game, one per press of the solver's route,
+each as long as its window, scrolling toward a line and graded green or red. Chapter 15.
 
 **Default members.** The workspace members Cargo builds when no `-p` is given:
-`cc-sim` and `cc-cli`, so plain `cargo build` doesn't compile Bevy. Chapter 7.
+`cc-sim`, `cc-share`, `cc-solve` and `cc-cli`, so plain `cargo build` doesn't compile
+Bevy. Chapter 7.
 
 **Determinism.** The same inputs give the same result, bit for bit, on every run and
 every platform. Chapter 5.
@@ -83,12 +97,19 @@ wall. It goes through Step 1's five phases, which since Step 3 are in `fly`. Com
 same referee, in lockstep with the run and never touching it. It is the fastest
 finished run known for the course, yours or a shared one. Chapter 13.
 
+**Greedy best-first.** Search ordered by distance to the finish alone: fast, and its
+routes can be much slower than A*'s. Chapter 14.
+
 **Golden file.** A tape with the exact result (outcome, ticks, final hash) it must
 reproduce, committed to the repository and checked by tests. Chapter 5.
 
 **Grab buffer.** The jump buffer's twin for the hands: a press of Q or E grabs if a
 hold or a ledge comes within reach in the next `grab_buffer_ticks` (15 ticks, 125 ms)
 while the key is still held. Chapter 10.
+
+**Heuristic slack.** How much a heuristic underestimates. A* expands every node whose
+cost plus heuristic is below the best route's, so slack decides how much it
+expands. Chapter 14.
 
 **Hard landing.** A landing faster than `hard_landing_speed` (6.5 m/s downward, the
 speed of a drop of about 2.15 m). Without a brace it is a stumble. Chapter 4.
@@ -98,6 +119,9 @@ only input; presses are derived from consecutive masks. Chapters 4 and 7.
 
 **Hold.** Something to hang from: a bar or a rope (`Track::holds`). Compare *ledge*.
 Chapters 10 and 11.
+
+**Ideal ghost.** The solver's fastest route raced as the ghost when there is no other,
+until you finish a run of your own. Chapter 14.
 
 **Jump buffer.** A jump pressed in the air is kept for `jump_buffer_ticks` ticks,
 counting the press tick, and happens on landing if the runner touches down in time.
@@ -137,6 +161,12 @@ Chapter 8.
 **Phase.** Where the game is: `Menu`, `Countdown`, `Running` or `Ended`, a Bevy state.
 Ticks happen only while `Running`; entering `Countdown` restarts the run. Chapter 13.
 
+**Pass.** The child of a search node that presses nothing: the state after a whole
+window of base policy. Chapter 14.
+
+**Plan.** A run as the ticks of its decisions; `run_plan` plays it with the base policy
+in between. Chapter 14.
+
 **Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (Step 1), and
 `WarpedWall`, `Bars`, `Rope`, `Trampoline` or `Cannon` (Step 3). Chapters 3 and 10.
 
@@ -163,6 +193,9 @@ the new velocity. Stable and cheap; its error is explained in Chapter 5.
 **Share link.** A URL whose query string carries a course (`course=<name>` or
 `custom=<deflated RON>`) and optionally a run (`tape=<base64url>`). The receiver checks
 and replays the run before racing it. Chapter 13.
+
+**Script.** A fixed sequence of choices a search must press, in order, all of them;
+timing windows use it. Chapter 15.
 
 **SOCD.** Simultaneous opposite cardinal directions: LEFT and RIGHT held together.
 Resolved to neutral. Chapter 4.
@@ -196,8 +229,10 @@ Chapter 5.
 
 **Tick.** One step of the simulation, 1/120 s.
 
-**Timing window** *(planned)*. The range of ticks in which a press still clears an
-obstacle; measured by shifting presses in a known-good tape. Chapter 15.
+**Timing window.** The ticks around a press of a route at which it can be pressed and
+the route's remaining keys, in order, can still be played to a finish within 0.25 s of
+the route. Measured by moving the press a tick at a time and running a scripted
+search. Chapter 15.
 
 **Trace diff.** Comparing the tick-by-tick traces of the same tapes before and after
 a change to the referee. Step 3 used one to show that its changes left every old run
@@ -209,6 +244,10 @@ the fingerprint, and since Step 3 the ledges, holds and cannons. Chapters 3 and 
 **Varint.** A number written in as few bytes as it needs (LEB128: seven bits per
 byte, low bits first, the high bit set on every byte but the last). The binary tape
 format is pairs of varints. Chapter 13.
+
+**Weighted A\*.** A* with the heuristic multiplied by a weight above 1: far fewer
+expansions, and a route at most that many times slower. `Strategy::QUICK` is
+w = 1.5. Chapter 14.
 
 **Wall run.** Running up the curved face of a warped wall: hitting it at
 `wall_run_min_speed` or faster turns horizontal speed into upward speed, and the feet

@@ -6,6 +6,7 @@ use cc_sim::{Events, Hand, Mode, Piece, seconds};
 
 use crate::keyboard::HELP;
 use crate::run::{ActiveCourse, EventLog, Ghost, InputSource, Run};
+use crate::solver::Verdict;
 
 #[derive(Component)]
 struct Stats;
@@ -116,6 +117,7 @@ fn update_hud(
     log: Res<EventLog>,
     source: Res<InputSource>,
     ghost: Res<Ghost>,
+    verdict: Res<Verdict>,
     mut stats: Single<&mut Text, With<Stats>>,
 ) {
     let s = &run.current;
@@ -199,14 +201,44 @@ fn update_hud(
          time {:>6.2} s    x {:>6.1} / {:.0} m\n\
          speed {:>4.1} m/s [{bar}]{reach}{warped}{ghost}\n\
          {}\n\
+         {}\n\
          {}",
         crate::display_name(&active.course),
         seconds(s.tick),
         s.x,
         active.course.finish_x,
         speed,
+        verdict_line(&verdict),
         mode_name(s.mode),
         recent.join("\n"),
     );
 }
+
+// ANCHOR: verdict_line
+/// The solver's verdict in one line (Step 5).
+pub fn verdict_line(verdict: &Verdict) -> String {
+    match verdict {
+        Verdict::Idle => String::new(),
+        Verdict::Searching { expanded } => {
+            format!("solver: searching ({expanded} nodes)")
+        }
+        Verdict::Measuring { route, .. } => format!(
+            "solver: fastest {:.2} s; measuring the windows",
+            seconds(route.ticks)
+        ),
+        Verdict::Solved { route, windows, .. } => {
+            let hardest = cc_solve::difficulty(windows).map_or(String::new(), |d| {
+                format!(
+                    ", hardest press {} ms",
+                    d.narrowest * 1000 / cc_sim::TICK_HZ
+                )
+            });
+            format!("solver: fastest {:.2} s{hardest}", seconds(route.ticks))
+        }
+        Verdict::NoRoute { farthest, .. } => {
+            format!("solver: no route; stuck at x = {farthest:.1} m")
+        }
+    }
+}
+// ANCHOR_END: verdict_line
 // ANCHOR_END: update_hud

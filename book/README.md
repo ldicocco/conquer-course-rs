@@ -63,8 +63,8 @@ exist from the start and grow with every step.
 
 | | Chapter |
 |---|---|
-| 14 | Searching over Decision Points (planned) |
-| 15 | Timing Windows and the Drum Lane (planned) |
+| 14 | [Searching over Decision Points](chapters/14-searching-decision-points.md) |
+| 15 | [Timing Windows and the Drum Lane](chapters/15-timing-windows.md) |
 
 **Part VII — Making Courses**
 

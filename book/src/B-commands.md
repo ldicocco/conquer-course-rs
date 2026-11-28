@@ -1,7 +1,7 @@
 # Command Reference
 
 > [!NOTE]
-> This appendix grows with the project. It covers the commands of Steps 0–4 and the
+> This appendix grows with the project. It covers the commands of Steps 0–5 and the
 > book's tools.
 
 ## cc-cli
@@ -24,6 +24,7 @@ Commands:
   autopilot  Make a tape with the greedy rollout policy
   golden     Check the golden files against the current simulator, or rewrite them
   bench      Measure simulator steps per second
+  solve      Search for the fastest route over decision points (Step 5)
   link       Make a share link, or check one with the referee (Step 4)
   help       Print this message or the help of the given subcommand(s)
 ```
@@ -36,6 +37,7 @@ Commands:
 | `autopilot COURSE` | `--out FILE` | make a tape with the greedy rollout policy and print its input changes |
 | `golden` | `--write` | replay every golden file and compare; with `--write`, regenerate them with the autopilot |
 | `bench COURSE` | `--runs N` (2000) | replay the autopilot's tape N times and report steps per second |
+| `solve COURSE` | `--greedy`, `--weight W`, `--windows`, `--out FILE`, `--max-nodes N` (2,000,000) | search for the fastest route (A* by default), print its presses and, with `--windows`, each press's timing window and the route's difficulty; write its tape (Chapters 14–15) |
 | `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape and course in each format (Chapter 13) |
 | `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails unless the run finishes |
 

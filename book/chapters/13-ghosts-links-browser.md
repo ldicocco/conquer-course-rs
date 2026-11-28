@@ -331,6 +331,7 @@ struct ScreenData<'w> {
     records: Res<'w, Records>,
     menu: Res<'w, Menu>,
     settings: Res<'w, FlowSettings>,
+    verdict: Res<'w, Verdict>,
 }
 
 fn draw_screens(
@@ -342,7 +343,7 @@ fn draw_screens(
     let (big, body) = match data.phase.get() {
         Phase::Menu => (
             "ConquerCourse".to_string(),
-            menu_text(&data.menu, &data.ghost, &data.settings),
+            menu_text(&data.menu, &data.ghost, &data.settings, &data.verdict),
         ),
         Phase::Countdown => {
             let left = data.countdown.0.remaining_secs() / BEAT.as_secs_f32();
@@ -395,6 +396,8 @@ pub enum GhostOrigin {
     Shared,
     /// A tape file given with `--ghost`.
     File,
+    /// The solver's fastest route (Step 5), until you have a run of your own.
+    Ideal,
 }
 
 #[derive(Clone, Debug)]
@@ -630,9 +633,11 @@ and needs no setting:
 ```rust
 /// The ghost is the run to beat: the fastest finished run known for this course,
 /// yours or a shared one. A ghost from `--ghost` is kept as it is (it was asked for).
+/// The solver's ideal run (Step 5) only stands in until you have a run of your own.
 fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
     match ghost {
         Some(g) if g.origin == GhostOrigin::File => false,
+        Some(g) if g.origin == GhostOrigin::Ideal => true,
         Some(g) => g.summary.outcome != Outcome::Finished || ticks < g.summary.ticks,
         None => true,
     }

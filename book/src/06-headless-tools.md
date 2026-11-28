@@ -374,10 +374,11 @@ The constants record the whole story:
 ```
 
 The base input braces while falling. Since Step 3 it also holds on, grabs and catches
-lips, which Chapter 11 explains:
+lips, which Chapter 11 explains. Since Step 5 it lives in `crates/cc-solve/src/policy.rs`,
+because the solver uses the same policy between its decisions (Chapter 14):
 
 ```rust
-{{#include ../../crates/cc-cli/src/autopilot.rs:base_input}}
+{{#include ../../crates/cc-solve/src/policy.rs:base_input}}
 ```
 
 And the main loop puts the pieces together, with the last-moment rule and its speed
@@ -425,8 +426,9 @@ decision, and never plans a sequence. It can't find the faster of two routes, it
 tell you how forgiving a course is, and on a course that needs two presses in quick
 succession (jump, then immediately slide on landing) it may fail where a person
 succeeds. It exists to make golden tapes and nothing more. Step 5's solver (Chapter 14)
-replaces it with a search over decision points, and the Search Lab of Chapter 19 will
-show this greedy policy losing to A* on a course built to trap it.
+searches over decision points with the same base policy and choices, and its A* routes
+are as fast as the autopilot's on five courses and faster on three: by 0.80 s on
+`warped`, 1.28 s on `rope` and 3.14 s on `bars`.
 
 ## How fast is the referee?
 

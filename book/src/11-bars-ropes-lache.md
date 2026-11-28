@@ -345,7 +345,7 @@ let go.
 ### A base input that holds on
 
 ```rust
-{{#include ../../crates/cc-cli/src/autopilot.rs:base_input}}
+{{#include ../../crates/cc-solve/src/policy.rs:base_input}}
 ```
 
 The base input is what the policy does when nothing needs deciding, and it now includes
@@ -355,10 +355,11 @@ can. At the top of a wall run, catch the lip. And don't brace above a trampoline
 (Chapter 12). These are reflexes, not decisions: a player does them without thinking,
 and the look-ahead would waste its single decision on them otherwise.
 
-The decisions are now a small enum:
+The decisions are now a small enum (since Step 5 in `cc-solve`, with the base input,
+because the solver decides with the same choices; Chapter 14):
 
 ```rust
-{{#include ../../crates/cc-cli/src/autopilot.rs:choice}}
+{{#include ../../crates/cc-solve/src/policy.rs:choice}}
 ```
 
 ### One decision at a time

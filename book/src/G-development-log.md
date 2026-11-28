@@ -4,7 +4,7 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–4, the start of this book and the review after Step 2.
+> Steps 0–5, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -342,3 +342,56 @@ story; the record:
 - **Numbers:** 21 unit tests in `cc-sim`, 5 in `cc-share` and 1 golden-link test, 5
   game tests (golden at three frame rates, the live path, ghost lockstep, restart,
   built-in courses), the golden replays on wasm32.
+
+## 2026-11-28 · Step 5: the solver
+
+A search over decision points, timing windows, and the solver in the game. Chapters 14
+and 15 tell the story; the record:
+
+- **New crate `cc-solve`** (on `cc-sim`, and `libm` for one cosine). The autopilot's
+  base input and choices moved into `cc_solve::policy`, shared by both. A plan is a list
+  of `(tick, choice)`; `run_plan` plays it. A node expands into every useful choice on
+  each tick of a 24-tick window of base policy, plus the pass.
+- **First measurements.** Flat's route had four pointless jumps: ties now go to fewer
+  presses (in the duplicate check and the open list). The bounce course gave 7.783 s
+  against the autopilot's 6.633 s: on a bed a jump and a brace must be pressed in the
+  air. With those fixed, plain A* ran out of nodes on warped, bars, rope and cannons
+  (warped stuck at 29.80 m, the foot of the wall).
+- **Weighted A\*** measured at w = 1, 1.5, 2, 3: no weight solved every course well
+  (w = 3 solved warped, 1.6 to 2.4 s slow elsewhere).
+- **The slack argument.** A* expands every node below the best route's cost; the
+  bound misses the 385 ticks of climbing on warped, and slides on the 30 m runway make
+  every way of wasting less than that a node. Slides are now offered only with a low
+  solid within 6 m or a cannonball within 14 m. Plain A* then solves all eight courses:
+  133 to 526,477 expansions, 0.000 to 2.55 s (release, one core).
+- **The heuristic's premise, tested.** The search reports its largest one-tick move.
+  On feet: 1.01 m at a grab on bars (the feet jump; the center of mass doesn't). On the
+  center of mass (`SimState::center_of_mass`, new in `cc-sim`, read-only): 0.0593 m
+  against 0.0583 m, a millimeter at the grab. A 5% speed margin fixed it and made A*
+  much worse (flat 545 to 6,523 expansions; cannons out of nodes); a distance of 1 cm
+  per hold, subtracted once, fixed it without cost. The bound is 7 m/s on seven
+  courses and 11.46 m/s on rope (fastest step there: 7.16 m/s).
+- **Routes.** A* matches the autopilot on flat, gaps, training, bounce and cannons (on
+  training and gaps with the golden hashes) and beats it on warped (11.925 s against
+  12.725), rope (7.350 against 8.633) and bars (9.708 against 12.850). Greedy: 23 to 240
+  expansions, routes up to 7.8 s slower. Weighted A* (w = 1.5): within a tick of A* on
+  seven courses, 3% slower on bars.
+- **Timing windows, three definitions.** Later presses pinned: every bars window one
+  tick. Free re-plan: every window as wide as the probe. Scripted re-plan (the same keys
+  in order) with a pace limit (0.25 s; cannons' windows were all full without it) and a
+  probe budget of 100,000 nodes (4,000 made warped's first jump 1 tick wide instead of
+  91; 1,000,000 changes nothing). Narrowest windows: 16 ms (warped) to 491 ms
+  (cannons).
+- **A shortcut found:** on warped the route lets go when the feet reach the top of the
+  pull-up and lands at once, 22 ticks sooner than holding on. Left as is; a decision for
+  the primitives table.
+- **A test was wrong:** a 3 m wall expected to stop the solver was climbed (jump, ledge
+  grab); the wall in the test is 8 m.
+- **The game:** `SolverPlugin` solves the active course with A* on the async compute
+  pool natively (yielding every 10,000 nodes so a change of course cancels it) and 2,000
+  nodes per frame in a browser; the HUD and the menu show the verdict; the route is the
+  ideal ghost until you have a run of your own; the drum lane draws each window as a
+  note and grades presses from the run's tape. Checked in headless Chrome: same verdict
+  as native.
+- **Numbers:** 6 solver tests (routes and the bound on all eight courses, A* against
+  the others, slicing, windows, no route), 1 game test of the sliced solver.

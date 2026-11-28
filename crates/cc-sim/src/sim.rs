@@ -304,6 +304,19 @@ impl SimState {
         }
     }
 
+    /// The center of mass: on the swing while hanging, `com_height` above the feet
+    /// otherwise. A grab and a release keep it where it is (Chapter 11), so it moves
+    /// continuously when the feet jump; the solver measures progress with it (Step 5).
+    pub fn center_of_mass(&self, track: &Track) -> (f32, f32) {
+        let p = &track.params;
+        match self.mode {
+            Mode::Hanging {
+                hold, grip, angle, ..
+            } => along(track.holds[usize::from(hold)], grip + p.swing_length, angle),
+            _ => (self.x, self.y + com_height(p)),
+        }
+    }
+
     /// Was `hand`'s key pressed less than grab_buffer_ticks ago, and is it still held?
     pub fn wants_grab(&self, hand: Hand, input: Input) -> bool {
         self.grab_buffer[hand.index()] > 0 && input.has(hand.key())

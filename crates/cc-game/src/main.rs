@@ -17,10 +17,12 @@ use std::process::ExitCode;
 use bevy::prelude::*;
 use cc_game::capture::{CapturePlugin, CaptureSettings};
 use cc_game::debug::{DebugPlugin, DebugView};
+use cc_game::drum::DrumPlugin;
 use cc_game::flow::{FlowPlugin, FlowSettings};
 use cc_game::hud::HudPlugin;
 use cc_game::keyboard::KeyboardPlugin;
 use cc_game::run::{Ghost, GhostOrigin, GhostRun, InputSource, Phase, RunPlugin};
+use cc_game::solver::{SolveMode, SolverPlugin};
 use cc_game::store::{self, Store};
 use cc_game::view::ViewPlugin;
 use cc_share::{CourseRef, Link};
@@ -230,6 +232,8 @@ fn run(launch: Launch) -> ExitCode {
         HudPlugin,
         FlowPlugin(launch.flow),
         CapturePlugin(launch.capture),
+        SolverPlugin(SolveMode::for_platform()),
+        DrumPlugin,
     ))
     .insert_resource(Ghost(launch.ghost))
     .insert_resource(DebugView {

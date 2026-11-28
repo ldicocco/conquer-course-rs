@@ -44,6 +44,18 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
   floating-point results differ across machines (Chapter 5).
 - The FNV hash: <http://www.isthe.com/chongo/tech/comp/fnv/> (Chapter 5).
 
+## Search
+
+- P. E. Hart, N. J. Nilsson and B. Raphael, "A Formal Basis for the Heuristic
+  Determination of Minimum Cost Paths", *IEEE Transactions on Systems Science and
+  Cybernetics* 4(2), 1968: A* and why an admissible heuristic gives optimal paths
+  (Chapter 14).
+- I. Pohl, "Heuristic search viewed as path finding in a graph", *Artificial
+  Intelligence* 1(3–4), 1970: weighted heuristics and their bounded suboptimality
+  (Chapter 14).
+- Amit Patel's notes on A* for games: <https://theory.stanford.edu/~amitp/GameProgramming/>,
+  including ties, heuristics and their slack (Chapter 14).
+
 ## Crates
 
 - Bevy 0.20.1: <https://bevy.org>, <https://docs.rs/bevy/0.20.1>.

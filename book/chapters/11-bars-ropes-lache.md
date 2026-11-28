@@ -846,7 +846,7 @@ let go.
 /// falling. From Step 3 also: hold on with the hand that holds; take a bar or rope
 /// ahead as soon as one is in reach; on monkey bars, the free hand takes the next bar
 /// when it can; at the top of a wall run, catch the lip.
-fn base_input(track: &Track, s: &SimState) -> Input {
+pub fn base_input(track: &Track, s: &SimState) -> Input {
     // A grab is a fresh press: a key held since the last tick grabs nothing new.
     let press = |hand: Hand| {
         if s.prev_input.has(hand.key()) {
@@ -886,8 +886,29 @@ fn base_input(track: &Track, s: &SimState) -> Input {
     }
 }
 
+/// How far ahead a slide is worth considering, m: a slide from full speed covers about
+/// this much before it ends.
+const SLIDE_AHEAD: f32 = 6.0;
+
+/// How far ahead a cannonball is worth sliding under, m: the ball and the runner close
+/// in on each other, so a ball is reached from farther away than a beam.
+const BALL_AHEAD: f32 = 14.0;
+
+/// A slide only slows a runner down, unless there is something to pass under: a solid
+/// whose underside is between the feet and the head, starting within `SLIDE_AHEAD`,
+/// or a cannonball in flight within `BALL_AHEAD`, low enough to hit a standing body.
+pub fn something_to_slide_under(track: &Track, s: &SimState) -> bool {
+    let head = s.y + track.params.body_height;
+    let beam = track.solids.iter().any(|b| {
+        b.x1 > s.x && b.x0 < s.x + SLIDE_AHEAD && b.y0 > s.y + 0.05 && b.y0 < head
+    });
+    beam || balls(track, s.tick).any(|b| {
+        b.x + b.radius > s.x && b.x < s.x + BALL_AHEAD && b.y - b.radius < head
+    })
+}
+
 /// Is there a trampoline bed under the feet?
-fn over_bed(track: &Track, s: &SimState) -> bool {
+pub fn over_bed(track: &Track, s: &SimState) -> bool {
     track.solids.iter().any(|b| {
         matches!(b.surface, Surface::Bed { .. })
             && (b.x0..=b.x1).contains(&s.x)
@@ -903,12 +924,13 @@ can. At the top of a wall run, catch the lip. And don't brace above a trampoline
 (Chapter 12). These are reflexes, not decisions: a player does them without thinking,
 and the look-ahead would waste its single decision on them otherwise.
 
-The decisions are now a small enum:
+The decisions are now a small enum (since Step 5 in `cc-solve`, with the base input,
+because the solver decides with the same choices; Chapter 14):
 
 ```rust
 /// A decision the policy can take instead of its base input.
-#[derive(Clone, Copy)]
-enum Choice {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Choice {
     /// Press a button on top of the base input.
     Press(Input),
     /// Let go of every hold.
@@ -917,7 +939,7 @@ enum Choice {
 
 impl Choice {
     /// In the order they are tried.
-    const ALL: [Choice; 4] = [
+    pub const ALL: [Choice; 4] = [
         Choice::Press(Input::JUMP),
         Choice::Press(Input::DOWN),
         Choice::Press(Input::GRAB_R),
@@ -925,7 +947,7 @@ impl Choice {
     ];
 
     /// The input that takes this decision in state `s`, if it does anything there.
-    fn input(self, base: Input, s: &SimState) -> Option<Input> {
+    pub fn input(self, base: Input, s: &SimState) -> Option<Input> {
         match self {
             // Only a fresh press does anything.
             Choice::Press(button) => {

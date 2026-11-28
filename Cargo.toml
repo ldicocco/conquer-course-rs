@@ -1,10 +1,21 @@
 # ANCHOR: workspace
 [workspace]
 resolver = "3"
-members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli", "crates/cc-game"]
+members = [
+    "crates/cc-sim",
+    "crates/cc-share",
+    "crates/cc-solve",
+    "crates/cc-cli",
+    "crates/cc-game",
+]
 # Plain `cargo build`/`cargo test` skip the game, so the simulator's loop stays fast
 # without compiling Bevy. Use `-p cc-game` or `--workspace` for the game.
-default-members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli"]
+default-members = [
+    "crates/cc-sim",
+    "crates/cc-share",
+    "crates/cc-solve",
+    "crates/cc-cli",
+]
 # ANCHOR_END: workspace
 
 [workspace.package]
@@ -16,6 +27,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
 cc-share = { path = "crates/cc-share" }
+cc-solve = { path = "crates/cc-solve" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"

@@ -93,6 +93,8 @@ pub enum GhostOrigin {
     Shared,
     /// A tape file given with `--ghost`.
     File,
+    /// The solver's fastest route (Step 5), until you have a run of your own.
+    Ideal,
 }
 
 #[derive(Clone, Debug)]

@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–4) or **planned**.
+Status: **written** (Steps 0–5) or **planned**.
 
 ### Front matter
 
@@ -119,12 +119,18 @@ Status: **written** (Steps 0–4) or **planned**.
     browser run replayed natively. Sources: `cc-share`, `flow.rs`, `store.rs`,
     `run.rs`, `main.rs`, `web/`, `tests/golden_wasm.rs`.
 
-### Part VI · The Solver (planned, Step 5)
+### Part VI · The Solver (Step 5)
 
-14. **Searching over Decision Points**. Greedy and A*, state quantization, resumable
-    search for single-threaded wasm.
-15. **Timing Windows and the Drum Lane**. Measuring windows by shifting presses;
-    difficulty; the lane UI.
+14. **Searching over Decision Points** (written). The base policy and choices shared
+    with the autopilot; plans; nodes, windows of base policy and passes; quantized
+    duplicates and ties by presses; A*'s bound from `Params`, the center of mass and the
+    grab's millimeter; why the first search drowned (slack, not branching) and the
+    slide filter; greedy, A*, weighted A* compared; resumable search, the game's two
+    drivers, the ideal ghost. Sources: `cc-solve`, `cc-game/src/solver.rs`, tests.
+15. **Timing Windows and the Drum Lane** (written). Three definitions of a window;
+    scripted probes, the pace limit and the probe budget; resumable windows; what the
+    eight courses' windows say (and the warped wall's shortcut); the drum lane. Sources:
+    `cc-solve/src/windows.rs`, `cc-game/src/drum.rs`.
 
 ### Part VII · Making Courses (planned, Step 6)
 

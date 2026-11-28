@@ -25,8 +25,9 @@ the project works and how it was developed; it grows with every step.
 | 2 | Bevy shell | done: `cc-game` plays courses at 120 Hz from the keyboard or a tape; interpolated 3D view, follow camera, debug view with predicted paths, HUD |
 | 3 | Obstacles | done: warped wall, ledges (walls, gap edges), monkey bars, rope, lache, trampoline, cannonballs; all 35 meaningful cells of the table implemented and tested; 8 courses with golden tapes |
 | 4 | Runs, ghosts and sharing | done: menu, countdown, results; a ghost of the fastest known run; best runs kept; share links (`cc-share`, `cc-cli link`); the browser build (`web/`), with the golden replays checked on wasm32 |
-| 5 | Solver | next |
-| 6–10 | Editor, labs, animation, server | planned |
+| 5 | Solver | done: `cc-solve`, A* (and greedy, weighted A*) over decision points, solving all eight courses; timing windows and difficulty; `cc-cli solve`; the game solves in the background, races the ideal ghost and draws the drum lane |
+| 6 | World Editor | next |
+| 7–10 | Labs, animation, server | planned |
 
 ## Layout
 
@@ -51,7 +52,8 @@ crates/
     tests/golden/       committed tapes with the exact result they must reproduce
     tests/golden_wasm.rs  the golden replays again, on wasm32 (Step 4)
   cc-share/           share links: binary tapes, base64url, deflated courses (Step 4)
-  cc-cli/             headless tools: table, params, run, autopilot, golden, bench, link
+  cc-solve/           the solver: base policy, plans, A*/greedy search, timing windows (Step 5)
+  cc-cli/             headless tools: table, params, run, autopilot, golden, bench, solve, link
   cc-game/            the Bevy 0.20 app
     src/run.rs          RunPlugin: cc-sim stepped in FixedUpdate (headless-capable)
     src/keyboard.rs     leafwing-input-manager: keys → held-button mask
@@ -61,6 +63,8 @@ crates/
     src/capture.rs      --record, --screenshot, --exit-on-end
     src/flow.rs         menu, countdown, results, best runs, ghost, links (Step 4)
     src/store.rs        best runs (file or localStorage), the address bar (Step 4)
+    src/solver.rs       the course solved in the background; the ideal ghost (Step 5)
+    src/drum.rs         the drum lane: the route's presses as notes (Step 5)
     tests/replay.rs     the game's wiring reproduces the golden hashes; the ghost
 web/                  the browser build: index.html, build.sh (Step 4)
 ```
@@ -118,6 +122,8 @@ cargo run -p cc-cli -- run training /tmp/t.tape.ron --trace 12
 cargo run -p cc-cli -- golden                   # check golden files
 cargo run -p cc-cli -- golden --write           # regenerate after a deliberate change
 cargo run -p cc-cli --release -- bench training # 50 to 60 M steps/s on one core (M-series Mac)
+cargo run -p cc-cli --release -- solve training --windows   # fastest route, timing windows
+cargo run -p cc-cli --release -- solve gaps --greedy        # or --weight 1.5
 cargo run -p cc-cli -- link make training crates/cc-sim/tests/golden/training.golden.ron
 cargo run -p cc-cli -- link check '?course=training&tape=...'   # replay a link's run
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # in node
@@ -125,8 +131,8 @@ cargo clippy --workspace --all-targets
 ```
 
 The `autopilot` is a greedy rollout policy that holds RIGHT and presses JUMP or DOWN
-at the last moment that still works. It exists to produce golden tapes. The solver of
-Step 5 will replace it.
+at the last moment that still works. It exists to produce golden tapes. The solver
+(`solve`) searches over the same decisions with A* and is faster on three courses.
 
 ## Writing a course
 

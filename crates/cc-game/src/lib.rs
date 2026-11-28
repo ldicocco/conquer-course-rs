@@ -9,6 +9,8 @@
 //! - [`capture`]: record tapes, screenshots, exit: for scripts.
 //! - [`flow`]: menu, countdown, results, best runs and share links (Step 4).
 //! - [`store`]: where best runs are kept, and the browser's address bar (Step 4).
+//! - [`solver`]: the course solved in the background; the ideal ghost (Step 5).
+//! - [`drum`]: the drum lane, the route's presses as notes (Step 5).
 
 // ANCHOR: allow
 // The determinism lint in clippy.toml protects the referee (cc-sim). The game only
@@ -19,10 +21,12 @@
 
 pub mod capture;
 pub mod debug;
+pub mod drum;
 pub mod flow;
 pub mod hud;
 pub mod keyboard;
 pub mod run;
+pub mod solver;
 pub mod store;
 pub mod view;
 

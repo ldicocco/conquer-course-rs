@@ -11,10 +11,11 @@ side-scrolling ninja-course game around **one deterministic 120 Hz simulator** t
 judges everything: play, ghosts, solvability search, timing windows, lessons and
 server-side checks of submitted runs.
 
-Done: Steps 0–4 (`cc-sim`, `cc-share`, `cc-cli`, `cc-game`, `web/`; all obstacles of
-the primitives table, eight courses with golden tapes; phases, ghost, best runs, share
-links, the browser build). Next: Step 5, the solver (`cc-solve`: search over decision
-points, greedy and A*, timing windows, resumable search).
+Done: Steps 0–5 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
+obstacles of the primitives table, eight courses with golden tapes; phases, ghost, best
+runs, share links, the browser build; A* over decision points, timing windows, the
+drum lane). Next: Step 6, the World Editor (picking, egui, undo, live verdict, "make it
+easier", "suggest fixes").
 
 ## Non-negotiable rules
 
@@ -53,7 +54,12 @@ points, greedy and A*, timing windows, resumable search).
    the golden hashes at several frame rates and keeps the ghost in lockstep. Keep it
    passing. Anything read from outside (links, stored runs) is checked and replayed
    before it is believed.
-7. **Reach comes from `Params`**, never from meshes or animations. Animation (Step 8)
+7. **The solver shares the policy.** `cc_solve::policy` (base input, choices) is used
+   by the autopilot, the search and the timing windows; `run_plan` is the only way a
+   plan becomes ticks. `cc-solve/tests/solver.rs` checks that A*'s speed bound holds on
+   every step of every search: a new obstacle that moves the center of mass faster
+   than `speed_bound` must update it.
+8. **Reach comes from `Params`**, never from meshes or animations. Animation (Step 8)
    follows the simulator's state and never feeds back into it.
 
 ## Commands
@@ -69,6 +75,7 @@ cargo run -p cc-cli -- golden               # verify golden replays
 cargo run -p cc-cli -- run <course> <tape> --trace 12
 cargo run -p cc-cli --release -- bench training
 cargo run -p cc-cli -- link check '?course=training&tape=...'
+cargo run -p cc-cli --release -- solve <course> --windows   # A*; --greedy, --weight 1.5
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # node
 web/build.sh && python3 -m http.server --directory web/dist 8080          # browser
 # Scripts: --fresh (no saved best runs), --ghost <tape>, --shot-wait N (menu shots).

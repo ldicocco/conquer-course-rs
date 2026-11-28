@@ -804,10 +804,21 @@ now starts like this:
 ```toml
 [workspace]
 resolver = "3"
-members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli", "crates/cc-game"]
+members = [
+    "crates/cc-sim",
+    "crates/cc-share",
+    "crates/cc-solve",
+    "crates/cc-cli",
+    "crates/cc-game",
+]
 # Plain `cargo build`/`cargo test` skip the game, so the simulator's loop stays fast
 # without compiling Bevy. Use `-p cc-game` or `--workspace` for the game.
-default-members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli"]
+default-members = [
+    "crates/cc-sim",
+    "crates/cc-share",
+    "crates/cc-solve",
+    "crates/cc-cli",
+]
 ```
 
 `default-members` lists the crates Cargo builds when you don't name one with `-p`.
@@ -822,6 +833,7 @@ Bevy and leafwing are defined once, for the whole workspace:
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
 cc-share = { path = "crates/cc-share" }
+cc-solve = { path = "crates/cc-solve" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"

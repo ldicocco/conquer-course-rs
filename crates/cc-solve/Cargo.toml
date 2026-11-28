@@ -1,0 +1,15 @@
+[package]
+name = "cc-solve"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The solver: search over decision points and timing windows, on top of cc-sim"
+
+[dependencies]
+cc-sim.workspace = true
+# cos for the speed bound of A*'s heuristic (the workspace bans std's).
+libm.workspace = true
+
+[dev-dependencies]
+ron.workspace = true

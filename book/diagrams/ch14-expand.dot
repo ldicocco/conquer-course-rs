@@ -1,0 +1,21 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.25, ranksep=0.4, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  n  [label="node\n(state, presses)", fillcolor="#f3e8ff", color="#7e22ce"];
+  t0 [label="tick +0", fillcolor="#dbeafe", color="#1d4ed8"];
+  t1 [label="tick +1", fillcolor="#dbeafe", color="#1d4ed8"];
+  td [label="...", shape=plaintext, style=""];
+  t23 [label="tick +23", fillcolor="#dbeafe", color="#1d4ed8"];
+  pass [label="pass child\n(state at +24)", fillcolor="#f3e8ff", color="#7e22ce"];
+  j0 [label="jump at +0", fillcolor="#dcfce7", color="#15803d"];
+  s0 [label="slide at +0\n(something to slide under)", fillcolor="#dcfce7", color="#15803d"];
+  j1 [label="jump at +1", fillcolor="#dcfce7", color="#15803d"];
+  j23 [label="jump at +23", fillcolor="#dcfce7", color="#15803d"];
+
+  n -> t0;
+  t0 -> t1 [label="base policy"]; t1 -> td -> t23; t23 -> pass [label="base policy"];
+  t0 -> j0 [style=dashed]; t0 -> s0 [style=dashed]; t1 -> j1 [style=dashed]; t23 -> j23 [style=dashed];
+}

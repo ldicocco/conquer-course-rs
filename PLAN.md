@@ -5,9 +5,9 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-28):** Steps 0–4 are done (`crates/cc-sim`, `crates/cc-share`,
-`crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1); see README.md.
-Step 5 is next. Sections 2 and 3 describe what was built where it differs
+**Status (2026-11-28):** Steps 0–5 are done (`crates/cc-sim`, `crates/cc-share`,
+`crates/cc-solve`, `crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1);
+see README.md. Step 6 is next. Sections 2 and 3 describe what was built where it differs
 from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
@@ -266,6 +266,18 @@ Book: Vol 1 Ch 10, 15, 28; Vol 2 Ch 3 (saving) and Ch 17 (recording and replay).
   `Search` struct with `fn run(&mut self, budget: usize)`, called each frame with a node
   budget. The article mentions UI blocking from its simulator's searches. Plan for this
   from the start.
+
+As built: the base policy and choices moved from the autopilot into
+`cc_solve::policy`; a node expands into every useful choice on each tick of a 24-tick
+window, plus a pass; duplicates by a quantized key, ties by fewer presses. A*'s
+heuristic uses the center of mass (a grab moves the feet by up to 1 m) and a speed bound
+from `Params`, less 1 cm per hold. The first search drowned in slack (slides on open
+ground); offering a slide only near something to slide under made plain A* solve all
+eight courses (0.000–2.55 s). Greedy and weighted A* are strategies too. A timing
+window is where a moved press still lets the route's remaining keys, in order, finish
+within 0.25 s (a scripted re-plan); fixing later presses or re-planning freely both gave
+nonsense. The game solves on the async pool natively and 2,000 nodes per frame in a
+browser; the route is the ideal ghost and the drum lane (book, Chapters 14–15).
 
 Book: Vol 1 Ch 12 (performance, parallelism), Ch 13 (async tasks); Vol 2 Ch 12
 (routing and A*).

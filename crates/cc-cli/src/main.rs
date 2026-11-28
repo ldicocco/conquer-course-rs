@@ -20,6 +20,7 @@ use std::time::Instant;
 use cc_share::{CourseRef, Link};
 use cc_sim::primitives::{Move, ObstacleKind, Status, TABLE, cell};
 use cc_sim::{Course, Golden, Outcome, SimState, Tape, Track, replay, seconds, step};
+use cc_solve::{Limits, Strategy, difficulty, timing_windows};
 use clap::{Parser, Subcommand};
 
 /// Longest run any tool simulates: 10 minutes.
@@ -77,6 +78,25 @@ enum Command {
         course: String,
         #[arg(long, default_value_t = 2000)]
         runs: u32,
+    },
+    /// Search for the fastest route over decision points (Step 5).
+    Solve {
+        course: String,
+        /// Greedy best-first (by distance) instead of A*.
+        #[arg(long, conflicts_with = "weight")]
+        greedy: bool,
+        /// Weighted A*: multiply the heuristic by this (e.g. 1.5).
+        #[arg(long)]
+        weight: Option<f32>,
+        /// Also measure the timing window of every press.
+        #[arg(long)]
+        windows: bool,
+        /// Write the route's tape here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Give up after this many nodes.
+        #[arg(long, default_value_t = 2_000_000)]
+        max_nodes: usize,
     },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
@@ -216,6 +236,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Golden { write } => return golden(write),
+        Command::Solve {
+            course,
+            greedy,
+            weight,
+            windows,
+            out,
+            max_nodes,
+        } => {
+            let strategy = match (greedy, weight) {
+                (true, _) => Strategy::Greedy,
+                (false, Some(w)) => Strategy::Weighted {
+                    tenths: (w * 10.0).round() as u16,
+                },
+                (false, None) => Strategy::AStar,
+            };
+            return solve(&course, strategy, windows, out.as_deref(), max_nodes);
+        }
         Command::Link {
             action:
                 LinkAction::Make {
@@ -251,6 +288,86 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     Ok(ExitCode::SUCCESS)
 }
+
+// ANCHOR: solve
+fn solve(
+    name: &str,
+    strategy: Strategy,
+    windows: bool,
+    out: Option<&Path>,
+    max_nodes: usize,
+) -> Result<ExitCode> {
+    let track = Track::new(&load_course(name)?);
+    let limits = Limits {
+        max_nodes,
+        max_ticks: MAX_TICKS,
+    };
+    let start = Instant::now();
+    let (status, stats) = cc_solve::solve(&track, strategy, limits);
+    let secs = start.elapsed().as_secs_f64();
+    println!(
+        "{strategy}: {} expanded, {} kept, {} duplicates, {} steps, {secs:.3} s",
+        stats.expanded, stats.generated, stats.duplicates, stats.steps
+    );
+    let cc_solve::Status::Solved(solution) = status else {
+        println!(
+            "{status:?}: no route found; the farthest state reached x = {:.2} m",
+            stats.farthest
+        );
+        return Ok(ExitCode::FAILURE);
+    };
+    // The referee has the last word: the tape must replay to a finish.
+    let (_, summary) = replay(&track, &solution.tape, MAX_TICKS)?;
+    println!(
+        "route: {:?} in {:.3} s ({} ticks), {} presses, hash {:016x}",
+        summary.outcome,
+        seconds(summary.ticks),
+        summary.ticks,
+        solution.plan.presses.len(),
+        summary.final_hash
+    );
+    let found = if windows {
+        let found = timing_windows(&track, &solution.plan, 60, MAX_TICKS);
+        Some(found)
+    } else {
+        None
+    };
+    for (i, press) in solution.plan.presses.iter().enumerate() {
+        let (what, key) = press.choice.label();
+        let window = found.as_ref().map_or(String::new(), |w| {
+            let w = w[i];
+            format!(
+                "  window {:>3} ticks ({:>3} ms): -{} / +{}",
+                w.width(),
+                w.width() * 1000 / cc_sim::TICK_HZ,
+                w.early,
+                w.late
+            )
+        });
+        println!(
+            "  {:>5}  {:>7.3} s  {what:<6} {key:<3}{window}",
+            press.tick,
+            seconds(press.tick)
+        );
+    }
+    if let Some(d) = found.as_deref().and_then(difficulty) {
+        println!(
+            "difficulty: narrowest window {} ticks ({} ms), mean {:.1} ticks",
+            d.narrowest,
+            d.narrowest * 1000 / cc_sim::TICK_HZ,
+            d.mean
+        );
+    }
+    if let Some(out) = out {
+        std::fs::write(
+            out,
+            ron::ser::to_string_pretty(&solution.tape, pretty())? + "\n",
+        )?;
+        println!("wrote {}", out.display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+// ANCHOR_END: solve
 
 // ANCHOR: make_link
 fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Result<()> {

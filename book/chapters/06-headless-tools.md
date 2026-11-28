@@ -77,6 +77,25 @@ enum Command {
         #[arg(long, default_value_t = 2000)]
         runs: u32,
     },
+    /// Search for the fastest route over decision points (Step 5).
+    Solve {
+        course: String,
+        /// Greedy best-first (by distance) instead of A*.
+        #[arg(long, conflicts_with = "weight")]
+        greedy: bool,
+        /// Weighted A*: multiply the heuristic by this (e.g. 1.5).
+        #[arg(long)]
+        weight: Option<f32>,
+        /// Also measure the timing window of every press.
+        #[arg(long)]
+        windows: bool,
+        /// Write the route's tape here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Give up after this many nodes.
+        #[arg(long, default_value_t = 2_000_000)]
+        max_nodes: usize,
+    },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
         #[command(subcommand)]
@@ -559,14 +578,15 @@ const MIN_WAIT_SPEED: f32 = 0.5;
 ```
 
 The base input braces while falling. Since Step 3 it also holds on, grabs and catches
-lips, which Chapter 11 explains:
+lips, which Chapter 11 explains. Since Step 5 it lives in `crates/cc-solve/src/policy.rs`,
+because the solver uses the same policy between its decisions (Chapter 14):
 
 ```rust
 /// What the policy holds when it has nothing to decide: RIGHT, and a brace while
 /// falling. From Step 3 also: hold on with the hand that holds; take a bar or rope
 /// ahead as soon as one is in reach; on monkey bars, the free hand takes the next bar
 /// when it can; at the top of a wall run, catch the lip.
-fn base_input(track: &Track, s: &SimState) -> Input {
+pub fn base_input(track: &Track, s: &SimState) -> Input {
     // A grab is a fresh press: a key held since the last tick grabs nothing new.
     let press = |hand: Hand| {
         if s.prev_input.has(hand.key()) {
@@ -606,8 +626,29 @@ fn base_input(track: &Track, s: &SimState) -> Input {
     }
 }
 
+/// How far ahead a slide is worth considering, m: a slide from full speed covers about
+/// this much before it ends.
+const SLIDE_AHEAD: f32 = 6.0;
+
+/// How far ahead a cannonball is worth sliding under, m: the ball and the runner close
+/// in on each other, so a ball is reached from farther away than a beam.
+const BALL_AHEAD: f32 = 14.0;
+
+/// A slide only slows a runner down, unless there is something to pass under: a solid
+/// whose underside is between the feet and the head, starting within `SLIDE_AHEAD`,
+/// or a cannonball in flight within `BALL_AHEAD`, low enough to hit a standing body.
+pub fn something_to_slide_under(track: &Track, s: &SimState) -> bool {
+    let head = s.y + track.params.body_height;
+    let beam = track.solids.iter().any(|b| {
+        b.x1 > s.x && b.x0 < s.x + SLIDE_AHEAD && b.y0 > s.y + 0.05 && b.y0 < head
+    });
+    beam || balls(track, s.tick).any(|b| {
+        b.x + b.radius > s.x && b.x < s.x + BALL_AHEAD && b.y - b.radius < head
+    })
+}
+
 /// Is there a trampoline bed under the feet?
-fn over_bed(track: &Track, s: &SimState) -> bool {
+pub fn over_bed(track: &Track, s: &SimState) -> bool {
     track.solids.iter().any(|b| {
         matches!(b.surface, Surface::Bed { .. })
             && (b.x0..=b.x1).contains(&s.x)
@@ -703,8 +744,9 @@ decision, and never plans a sequence. It can't find the faster of two routes, it
 tell you how forgiving a course is, and on a course that needs two presses in quick
 succession (jump, then immediately slide on landing) it may fail where a person
 succeeds. It exists to make golden tapes and nothing more. Step 5's solver (Chapter 14)
-replaces it with a search over decision points, and the Search Lab of Chapter 19 will
-show this greedy policy losing to A* on a course built to trap it.
+searches over decision points with the same base policy and choices, and its A* routes
+are as fast as the autopilot's on five courses and faster on three: by 0.80 s on
+`warped`, 1.28 s on `rope` and 3.14 s on `bars`.
 
 ## How fast is the referee?
 

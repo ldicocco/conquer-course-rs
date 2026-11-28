@@ -130,9 +130,9 @@ it: the referee, the search around it, and the application that shows it.
 
 ## The architecture
 
-The code is a Cargo workspace. The diagram shows its crates, two of them planned.
+The code is a Cargo workspace. The diagram shows its crates, one of them planned.
 
-![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links; cc-solve and cc-server are planned.](../images/ch01-architecture.svg)
+![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links, cc-solve searches for routes; cc-server is planned.](../images/ch01-architecture.svg)
 
 - **`cc-sim`** is the referee: the course model, the body's numbers, the step function,
   tapes and hashes. It depends on `serde`, and since Step 3 on `libm`, a pure-Rust math
@@ -147,8 +147,9 @@ The code is a Cargo workspace. The diagram shows its crates, two of them planned
 - **`cc-game`** is the Bevy application, natively and in a browser. It reads the
   keyboard, steps the simulator at 120 Hz, and draws. It never decides anything about
   the game.
-- **`cc-solve`** (Step 5) will search for runs, measure timing windows and propose
-  course fixes. It will depend only on `cc-sim`.
+- **`cc-solve`** (Step 5) searches for the fastest route and measures the timing
+  window of every press; Step 6 will use it to propose course fixes. It depends on
+  `cc-sim` only (and `libm`).
 - **`cc-server`** (Step 9) will replay submitted tapes with the same `cc-sim` and keep
   a leaderboard.
 
@@ -305,7 +306,7 @@ wrong.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
   it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
   it too.
-- The project follows eleven steps. Steps 0–4 are built and covered by this edition.
+- The project follows eleven steps. Steps 0–5 are built and covered by this edition.
 
 ## Exercises
 
