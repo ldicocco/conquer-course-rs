@@ -10,6 +10,7 @@ description = "Headless tools: print the primitives table, run and verify tapes,
 cc-sim.workspace = true
 cc-share.workspace = true
 cc-solve.workspace = true
+cc-lab.workspace = true
 miniz_oxide.workspace = true
 serde.workspace = true
 ron.workspace = true

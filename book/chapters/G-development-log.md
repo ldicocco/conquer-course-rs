@@ -4,7 +4,7 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–6, the start of this book and the review after Step 2.
+> Steps 0–7, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -432,3 +432,36 @@ the record:
   presented; not confirmed. The editor's screenshots were taken in headless Chrome.
 - **Numbers:** 4 tuning tests (nudge, make it easier, fixes local and clearable, same
   seed same fixes), 2 history tests.
+
+## 2026-11-28 · Step 7: the Dojo and the Labs
+
+Six lessons, computed by the referee. Chapters 18 and 19 tell the story; the record:
+
+- **New crate `cc-lab`** (on `cc-sim` and `cc-solve`): `dojo` (jump, swing, energy) and
+  `labs` (comparison of strategies, timing map, determinism). `cc-cli lab <lesson>`.
+  The game's `Phase::Lab` (F3, `--lab`, `&lab=`): an egui window with tabs and
+  egui_plot 0.37 plots. `cc-solve` gained `Search::explored`.
+- **Jump:** the lab's copy of the integration rule at 120 Hz is the referee's flight bit
+  for bit. Apex error halves with the step (-69.3, -34.7, -17.4, -8.7 mm); the range
+  error does not (-43.9 mm at both 60 and 120 Hz for 7 m/s: both land at 0.85 s). The
+  test's first version asserted a monotone range error and passed only by rounding.
+- **Swing:** referee 4.267 s against exact 4.262 s at 8.6°; 4.600 against 4.798 at 77°,
+  shorter because drag shrinks the swing. Exact period by the AGM.
+- **Energy:** each bounce keeps 0.64 (0.8²); the integrator loses 0.8% of a 3 m fall's
+  energy.
+- **Search Lab:** greedy 112 expansions (17.717 s), weighted A* 465, A* 7,787 (9.925 s)
+  on gaps; the explored states show greedy's staircase. Two trap courses measured and
+  not kept (greedy 45 expansions on the first; 130,828 on the second, A* 145,580).
+- **A hang:** `Comparison::run` returned `None` through `pending.pop()?` once done, so
+  the wrapper looped forever; found by the first test run.
+- **Timing map:** a rectangle on gaps (independent windows), a slanted shape on rope.
+  egui_plot's heatmap replaced by painted cells after the first screenshot.
+- **Determinism:** a jump a tick early, held a tick longer, or on open ground reconverges
+  to the same final hash; RIGHT let go for one tick at tick 200 leaves the run 1.2 mm
+  behind, so it lands at the drop on tick 1161, after the tape's brace ends at 1160, and
+  finishes 85 ticks late. The first test expected every flip to change the hash.
+- **Not blocking frames:** the comparison and the map were first one slice each; both
+  are now resumable (node budget; a row per call).
+- **Screenshots:** native again once the session was active; one more intermittent black
+  shot (the swing), fine on retry.
+- **Numbers:** 6 lesson tests.

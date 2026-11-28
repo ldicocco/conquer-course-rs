@@ -115,6 +115,14 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Print a lesson of the Dojo or the Labs as a table (Step 7).
+    Lab {
+        /// jump, swing, energy, search, timing or determinism.
+        lesson: String,
+        /// The course, for search and timing (default: gaps).
+        #[arg(long, default_value = "gaps")]
+        course: String,
+    },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
         #[command(subcommand)]
@@ -271,6 +279,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             return solve(&course, strategy, windows, out.as_deref(), max_nodes);
         }
         Command::Easier { course, out } => make_easier(&course, out.as_deref())?,
+        Command::Lab { lesson, course } => lab(&lesson, &course)?,
         Command::Fix { course, seed, out } => {
             return fix(&course, seed, out.as_deref());
         }
@@ -389,6 +398,131 @@ fn solve(
     Ok(ExitCode::SUCCESS)
 }
 // ANCHOR_END: solve
+
+// ANCHOR: lab
+fn lab(lesson: &str, name: &str) -> Result<()> {
+    use cc_lab::{dojo, labs};
+    match lesson {
+        "jump" => {
+            for speed in [3.0, 7.0] {
+                let jump = dojo::jump(speed);
+                let (a, r) = dojo::errors(&jump.referee, speed);
+                println!(
+                    "{speed} m/s: referee (120 Hz) apex {:+.1} mm, range {:+.1} mm, \
+                     {} ticks",
+                    a * 1000.0,
+                    r * 1000.0,
+                    jump.referee.len() - 1
+                );
+                for (hz, flight) in &jump.steps {
+                    let (a, r) = dojo::errors(flight, speed);
+                    println!(
+                        "  {hz:>3} Hz: apex {:+7.1} mm, range {:+7.1} mm",
+                        a * 1000.0,
+                        r * 1000.0
+                    );
+                }
+            }
+        }
+        "swing" => {
+            println!("amplitude  referee  small angle    exact   (s; rope grip 3 m)");
+            for i in 1..=9 {
+                let s = dojo::swing(0.15 * i as f32, 3.0);
+                println!(
+                    "  {:>5.1}°  {:>7.3}  {:>11.3}  {:>7.3}",
+                    s.amplitude.to_degrees(),
+                    s.referee,
+                    s.small_angle,
+                    s.exact
+                );
+            }
+        }
+        "energy" => {
+            let energy = dojo::bounce(3.0, 0.8, 4.0);
+            println!(
+                "    t   kinetic  potential    total   \
+                 (J/kg; drop 3 m, restitution 0.8)"
+            );
+            for e in energy.iter().step_by(24) {
+                println!(
+                    "{:>5.2}  {:>8.2}  {:>9.2}  {:>7.2}",
+                    e.t,
+                    e.kinetic,
+                    e.potential,
+                    e.total()
+                );
+            }
+        }
+        "search" => {
+            for a in labs::compare(&load_course(name)?, 2_000_000, 0) {
+                println!(
+                    "{:<22} {:>8} expanded, route {}",
+                    a.strategy.to_string(),
+                    a.stats.expanded,
+                    a.ticks
+                        .map_or("none".into(), |t| format!("{:.3} s", seconds(t)))
+                );
+            }
+        }
+        "timing" => {
+            let track = Track::new(&load_course(name)?);
+            let (cc_solve::Status::Solved(route), _) =
+                cc_solve::solve(&track, Strategy::QUICK, Limits::default())
+            else {
+                return Err("no route".into());
+            };
+            let map = labs::timing_map(&track, &route.plan, 0, 1, 40)
+                .ok_or("the route has fewer than two presses")?;
+            println!(
+                "rows: press 0 moved -40..+40 ticks (every 8); columns: press 1; \
+                 '#' finishes in the route's time, '+' later, '.' no finish"
+            );
+            for (i, row) in map.cells.iter().enumerate().step_by(8) {
+                let cells: String = row
+                    .iter()
+                    .step_by(2)
+                    .map(|c| match c {
+                        Some(t) if *t == route.ticks => '#',
+                        Some(_) => '+',
+                        None => '.',
+                    })
+                    .collect();
+                println!("{:>+4} {cells}", map.offsets[i]);
+            }
+        }
+        "determinism" => {
+            let track = Track::new(&load_course("training")?);
+            let golden = load_tape(&golden_dir().join("training.golden.ron"))?;
+            let same = labs::diverge(&track, &golden, &golden, MAX_TICKS);
+            println!(
+                "twice: hashes {:016x} {:016x}, first difference {:?}",
+                same.hashes.0, same.hashes.1, same.first
+            );
+            let flips = [
+                (368, cc_sim::Input::JUMP, "JUMP pressed a tick early"),
+                (370, cc_sim::Input::JUMP, "JUMP held a tick longer"),
+                (200, cc_sim::Input::RIGHT, "RIGHT let go for a tick"),
+                (200, cc_sim::Input::JUMP, "JUMP pressed on flat ground"),
+            ];
+            for (tick, button, what) in flips {
+                let flipped = labs::flip(&golden, tick, button);
+                let d = labs::diverge(&track, &golden, &flipped, MAX_TICKS);
+                let far = d.distance.iter().map(|&(_, x)| x).fold(0.0f32, f32::max);
+                println!(
+                    "{what} (tick {tick}): first difference {:?}, same final hash: {}, \
+                     ends {:?} / {:?}, farthest apart {far:.3} m",
+                    d.first,
+                    d.hashes.0 == d.hashes.1,
+                    d.ends[0],
+                    d.ends[1]
+                );
+            }
+        }
+        other => return Err(format!("no lesson {other}").into()),
+    }
+    Ok(())
+}
+// ANCHOR_END: lab
 
 // ANCHOR: tune
 fn describe(score: &cc_solve::Score) -> String {

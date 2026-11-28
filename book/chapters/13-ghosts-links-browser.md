@@ -71,6 +71,8 @@ pub enum Phase {
     Ended,
     /// The World Editor (Step 6): the course is edited, the runner waits at the spawn.
     Edit,
+    /// The Dojo and the Labs (Step 7): lessons over the scene.
+    Lab,
 }
 ```
 
@@ -201,6 +203,8 @@ fn phase_keys(
                 next.set(Phase::Countdown);
             } else if pressed(Action::Edit) && live {
                 next.set(Phase::Edit);
+            } else if pressed(Action::Lab) {
+                next.set(Phase::Lab);
             }
         }
         Phase::Countdown | Phase::Running => {
@@ -221,8 +225,9 @@ fn phase_keys(
                 next.set(Phase::Edit);
             }
         }
-        // The editor reads its own keys, so that typing in its panel is not a command.
-        Phase::Edit => {}
+        // The editor and the lab read their own keys, so that typing in their panels
+        // is not a command.
+        Phase::Edit | Phase::Lab => {}
     }
 }
 ```
@@ -369,7 +374,7 @@ fn draw_screens(
         Phase::Running if data.run.current.tick < 60 => {
             ("GO!".to_string(), String::new())
         }
-        Phase::Running | Phase::Edit => (String::new(), String::new()),
+        Phase::Running | Phase::Edit | Phase::Lab => (String::new(), String::new()),
         Phase::Ended => ended_text(&data.run, &data.ghost, &data.records),
     };
     banner.0 = big;
@@ -1422,6 +1427,12 @@ fn web_launch() -> Launch {
             _ => EditorStart::Nothing,
         },
         start_editing: edit.is_some(),
+        // `&lab=search` opens the Dojo and Labs on a tab.
+        lab: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("lab="))
+            .and_then(Tab::named),
     }
 }
 
@@ -1445,6 +1456,8 @@ struct Launch {
     debug: bool,
     edit: EditorStart,
     start_editing: bool,
+    /// Open the lab on this tab at start.
+    lab: Option<Tab>,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the

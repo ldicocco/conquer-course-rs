@@ -1,7 +1,7 @@
 # Command Reference
 
 > [!NOTE]
-> This appendix grows with the project. It covers the commands of Steps 0–6 and the
+> This appendix grows with the project. It covers the commands of Steps 0–7 and the
 > book's tools.
 
 ## cc-cli
@@ -27,6 +27,7 @@ Commands:
   solve      Search for the fastest route over decision points (Step 5)
   easier     Widen a course's narrowest timing window by small moves of pieces (Step 6)
   fix        Propose small moves of pieces that make an uncleared course clearable (Step 6)
+  lab        Print a lesson of the Dojo or the Labs as a table (Step 7)
   link       Make a share link, or check one with the referee (Step 4)
   help       Print this message or the help of the given subcommand(s)
 ```
@@ -42,6 +43,7 @@ Commands:
 | `solve COURSE` | `--greedy`, `--weight W`, `--windows`, `--out FILE`, `--max-nodes N` (2,000,000) | search for the fastest route (A* by default), print its presses and, with `--windows`, each press's timing window and the route's difficulty; write its tape (Chapters 14–15) |
 | `easier COURSE` | `--out FILE` | hill-climb 10 cm / 5 cm moves of the pieces near the hardest press while the narrowest window widens; print the moves (Chapter 17) |
 | `fix COURSE` | `--seed N` (0), `--out FILE` | for a course with no route: anneal the pieces around where it stops, polish, print up to three fixes with their times (Chapter 17) |
+| `lab LESSON` | `--course NAME` (gaps) | print a lesson: `jump`, `swing`, `energy`, `search`, `timing` (on the course) or `determinism` (Chapters 18–19) |
 | `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape and course in each format (Chapter 13) |
 | `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails unless the run finishes |
 
@@ -73,6 +75,7 @@ Options:
       --edit                     Open the World Editor at once (Step 6)
       --edit-run <EDIT_RUN>      With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`)
       --shot-after <SHOT_AFTER>  Take the screenshot this many seconds after the start, instead of at a tick
+      --lab <LAB>                Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or determinism (Step 7)
 ```
 
 A screenshot of the menu needs `--shot-tick 0 --shot-wait 40` (the menu never ticks),
@@ -99,6 +102,7 @@ run ended: Finished after 1406 ticks (11.717 s), hash 049e14e27c3256b3, 9 presse
 | W, S, ↑, ↓ | in the menu: choose a course |
 | L | on the results screen: print a link to the ghost's run (natively) |
 | F2 | from the menu or the results: open the World Editor (Step 6) |
+| F3 | from the menu: open the Dojo and the Labs; Esc closes them (Step 7) |
 
 In the World Editor (Chapter 16):
 
@@ -113,7 +117,8 @@ In the World Editor (Chapter 16):
 | Esc | back to the menu |
 
 In a browser, `&edit` in the address opens the editor, and `&edit=fix` or
-`&edit=easier` also starts a helper.
+`&edit=easier` also starts a helper; `&lab=search` (or another tab) opens the Dojo and
+Labs.
 
 ## The browser build
 

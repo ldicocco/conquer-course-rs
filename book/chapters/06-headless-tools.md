@@ -113,6 +113,14 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Print a lesson of the Dojo or the Labs as a table (Step 7).
+    Lab {
+        /// jump, swing, energy, search, timing or determinism.
+        lesson: String,
+        /// The course, for search and timing (default: gaps).
+        #[arg(long, default_value = "gaps")]
+        course: String,
+    },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
         #[command(subcommand)]

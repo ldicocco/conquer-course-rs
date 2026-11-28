@@ -825,6 +825,7 @@ Chapter 23), without its clipboard and URL features, which the editor doesn't ne
 cc-sim = { path = "crates/cc-sim" }
 cc-share = { path = "crates/cc-share" }
 cc-solve = { path = "crates/cc-solve" }
+cc-lab = { path = "crates/cc-lab" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"
@@ -840,6 +841,8 @@ miniz_oxide = "0.9.1"
 # The World Editor's panel (Step 6). bevy_egui 0.43 is the line for Bevy 0.20 (Bevy
 # Beyond Games, Vol 1 Ch 23). No clipboard or URL opening: the editor needs neither.
 bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts", "picking", "bevy_ui"] }
+# Plots for the Dojo and the Labs (Step 7); 0.37 is on egui 0.36 (0.38 needs 0.37).
+egui_plot = "0.37.0"
 # The browser build: the address bar and localStorage (Step 4). wasm-bindgen must be
 # the version of the installed wasm-bindgen CLI.
 wasm-bindgen = "=0.2.130"

@@ -265,6 +265,8 @@ fn phase_keys(
                 next.set(Phase::Countdown);
             } else if pressed(Action::Edit) && live {
                 next.set(Phase::Edit);
+            } else if pressed(Action::Lab) {
+                next.set(Phase::Lab);
             }
         }
         Phase::Countdown | Phase::Running => {
@@ -285,8 +287,9 @@ fn phase_keys(
                 next.set(Phase::Edit);
             }
         }
-        // The editor reads its own keys, so that typing in its panel is not a command.
-        Phase::Edit => {}
+        // The editor and the lab read their own keys, so that typing in their panels
+        // is not a command.
+        Phase::Edit | Phase::Lab => {}
     }
 }
 // ANCHOR_END: phase_keys
@@ -422,7 +425,7 @@ fn draw_screens(
         Phase::Running if data.run.current.tick < 60 => {
             ("GO!".to_string(), String::new())
         }
-        Phase::Running | Phase::Edit => (String::new(), String::new()),
+        Phase::Running | Phase::Edit | Phase::Lab => (String::new(), String::new()),
         Phase::Ended => ended_text(&data.run, &data.ghost, &data.records),
     };
     banner.0 = big;
@@ -462,7 +465,10 @@ fn menu_text(
     if let Some(notice) = &settings.notice {
         lines.push(notice.clone());
     }
-    lines.push("Up/Down: choose a course   Enter: start   F2: edit it".to_string());
+    lines.push(
+        "Up/Down: choose a course   Enter: start   F2: edit it   F3: Dojo and Labs"
+            .to_string(),
+    );
     lines.join("\n")
 }
 

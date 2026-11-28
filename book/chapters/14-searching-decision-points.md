@@ -731,6 +731,12 @@ impl Search {
         self.strategy
     }
 
+    /// Every state the search kept, in the order it kept them (Step 7: the Search Lab
+    /// draws where a strategy looked).
+    pub fn explored(&self) -> impl Iterator<Item = &SimState> {
+        self.nodes.iter().map(|n| &n.state)
+    }
+
     /// The open list's order. A*: ticks so far plus the fewest ticks the distance
     /// left can take. Greedy: the distance left alone, in millimeters.
     fn priority(&self, s: &SimState) -> u32 {

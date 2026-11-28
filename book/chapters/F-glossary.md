@@ -1,12 +1,16 @@
 # Appendix F · Glossary
 
 > [!NOTE]
-> This glossary grows with the project. It covers the terms of Steps 0–6. Terms marked
+> This glossary grows with the project. It covers the terms of Steps 0–7. Terms marked
 > *(planned)* belong to later steps and are listed so that early chapters can use them.
 
 **A\*.** Best-first search ordered by ticks so far plus a lower bound on the ticks
 left (the heuristic); with a bound that never overestimates, its first route is a
 fastest one. Chapter 14.
+
+**AGM.** The arithmetic-geometric mean: repeat $a, b \leftarrow (a+b)/2, \sqrt{ab}$.
+It gives the complete elliptic integral $K(k) = \pi / (2\,\mathrm{AGM}(1, \sqrt{1-k^2}))$,
+and so a pendulum's exact period. Chapter 18.
 
 **Attached body.** A body held by its hands, hanging from a bar, a rope or a ledge
 (`Mode::is_attached`). Its mode moves it, not velocity and gravity: `step` sends it to
@@ -68,6 +72,13 @@ change something. Chapter 14.
 
 **Drum lane.** The strip of notes in the game, one per press of the solver's route,
 each as long as its window, scrolling toward a line and graded green or red. Chapter 15.
+
+**Divergence.** Where two runs of nearly the same tape part: the first tick whose
+states differ in any bit, and how far apart they get. Some flips reconverge to the same
+final hash. Chapter 19.
+
+**Dojo.** The physics lessons, computed by the referee: the jump, the swing, stored
+energy. F3. Chapter 18.
 
 **Default members.** The workspace members Cargo builds when no `-p` is given:
 `cc-sim`, `cc-share`, `cc-solve` and `cc-cli`, so plain `cargo build` doesn't compile
@@ -140,6 +151,9 @@ Chapter 4.
 
 **Kill plane.** The height (`kill_y`) below which a falling body ends the run.
 Chapter 3.
+
+**Lab.** The computer-science lessons, and the game's `Phase::Lab` that shows them with
+the Dojo: search, timing, determinism. Chapter 19.
 
 **Lache.** Swinging on a bar, letting go at the front of the swing and flying to the
 next bar (`Release × Bars`). Chapter 11.
@@ -252,6 +266,10 @@ prints the state after each step, so the same press shows up there one tick late
 Chapter 5.
 
 **Tick.** One step of the simulation, 1/120 s.
+
+**Timing map.** The outcome of a plan with two of its presses moved over a grid of
+ticks: a rectangle when their windows are independent, a slanted shape when they
+interact. Chapter 19.
 
 **Timing window.** The ticks around a press of a route at which it can be pressed and
 the route's remaining keys, in order, can still be played to a finish within 0.25 s of

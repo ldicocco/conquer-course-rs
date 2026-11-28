@@ -22,6 +22,7 @@ use cc_game::editor::{EditorPlugin, EditorStart};
 use cc_game::flow::{FlowPlugin, FlowSettings};
 use cc_game::hud::HudPlugin;
 use cc_game::keyboard::KeyboardPlugin;
+use cc_game::lab::{LabPlugin, Tab};
 use cc_game::run::{Ghost, GhostOrigin, GhostRun, InputSource, Phase, RunPlugin};
 use cc_game::solver::{SolveMode, SolverPlugin};
 use cc_game::store::{self, Store};
@@ -79,6 +80,10 @@ struct Args {
     /// Take the screenshot this many seconds after the start, instead of at a tick.
     #[arg(long)]
     shot_after: Option<f32>,
+    /// Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or
+    /// determinism (Step 7).
+    #[arg(long)]
+    lab: Option<String>,
 }
 // ANCHOR_END: args
 
@@ -93,6 +98,8 @@ struct Launch {
     debug: bool,
     edit: EditorStart,
     start_editing: bool,
+    /// Open the lab on this tab at start.
+    lab: Option<Tab>,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the
@@ -175,6 +182,12 @@ fn native_launch(args: Args) -> Result<Launch, String> {
             None => EditorStart::Nothing,
         },
         start_editing: args.edit,
+        lab: match args.lab.as_deref() {
+            Some(name) => {
+                Some(Tab::named(name).ok_or(format!("--lab: no tab {name}"))?)
+            }
+            None => None,
+        },
     })
 }
 // ANCHOR_END: native_launch
@@ -213,6 +226,12 @@ fn web_launch() -> Launch {
             _ => EditorStart::Nothing,
         },
         start_editing: edit.is_some(),
+        // `&lab=search` opens the Dojo and Labs on a tab.
+        lab: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("lab="))
+            .and_then(Tab::named),
     }
 }
 
@@ -242,6 +261,7 @@ fn run(launch: Launch) -> ExitCode {
     let start = match launch.source {
         InputSource::Replay(_) => Phase::Running,
         InputSource::Live if launch.start_editing => Phase::Edit,
+        InputSource::Live if launch.lab.is_some() => Phase::Lab,
         InputSource::Live => Phase::Menu,
     };
     let mut app = App::new();
@@ -270,6 +290,7 @@ fn run(launch: Launch) -> ExitCode {
         SolverPlugin(SolveMode::for_platform()),
         DrumPlugin,
         EditorPlugin(launch.edit),
+        LabPlugin(launch.lab.unwrap_or_default()),
     ))
     .insert_resource(Ghost(launch.ghost))
     .insert_resource(DebugView {

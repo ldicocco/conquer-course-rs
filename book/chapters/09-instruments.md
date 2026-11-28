@@ -547,6 +547,10 @@ struct Args {
     /// Take the screenshot this many seconds after the start, instead of at a tick.
     #[arg(long)]
     shot_after: Option<f32>,
+    /// Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or
+    /// determinism (Step 7).
+    #[arg(long)]
+    lab: Option<String>,
 }
 ```
 
@@ -604,6 +608,7 @@ fn run(launch: Launch) -> ExitCode {
     let start = match launch.source {
         InputSource::Replay(_) => Phase::Running,
         InputSource::Live if launch.start_editing => Phase::Edit,
+        InputSource::Live if launch.lab.is_some() => Phase::Lab,
         InputSource::Live => Phase::Menu,
     };
     let mut app = App::new();
@@ -632,6 +637,7 @@ fn run(launch: Launch) -> ExitCode {
         SolverPlugin(SolveMode::for_platform()),
         DrumPlugin,
         EditorPlugin(launch.edit),
+        LabPlugin(launch.lab.unwrap_or_default()),
     ))
     .insert_resource(Ghost(launch.ghost))
     .insert_resource(DebugView {

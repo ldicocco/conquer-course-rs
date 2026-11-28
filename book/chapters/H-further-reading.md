@@ -59,6 +59,9 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - S. Kirkpatrick, C. D. Gelatt and M. P. Vecchi, "Optimization by Simulated
   Annealing", *Science* 220(4598), 1983 (Chapter 17).
 
+- On the pendulum's exact period and the arithmetic-geometric mean: J. M. Borwein and
+  P. B. Borwein, *Pi and the AGM*, Wiley, 1987 (Chapter 18).
+
 ## Crates
 
 - Bevy 0.20.1: <https://bevy.org>, <https://docs.rs/bevy/0.20.1>.
@@ -72,6 +75,8 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
   <https://docs.rs/miniz_oxide>.
 - wasm-bindgen and web-sys (the browser build): <https://rustwasm.github.io/docs/wasm-bindgen/>,
   <https://docs.rs/web-sys>.
+- egui_plot 0.37 (the Dojo's and the Labs' plots, Chapters 18–19):
+  <https://docs.rs/egui_plot/0.37.0>.
 - bevy_egui 0.43 and egui 0.36 (the World Editor's panel, Chapter 16):
   <https://docs.rs/bevy_egui/0.43.1>, <https://docs.rs/egui>.
 - RFC 4648, section 5, for the base64url alphabet:

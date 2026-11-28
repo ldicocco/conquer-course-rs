@@ -77,8 +77,8 @@ exist from the start and grow with every step.
 
 | | Chapter |
 |---|---|
-| 18 | The Dojo (planned) |
-| 19 | The Labs (planned) |
+| 18 | [The Dojo](chapters/18-dojo.md) |
+| 19 | [The Labs](chapters/19-labs.md) |
 
 **Part IX — Characters and Community**
 

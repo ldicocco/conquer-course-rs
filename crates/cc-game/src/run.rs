@@ -49,6 +49,8 @@ pub enum Phase {
     Ended,
     /// The World Editor (Step 6): the course is edited, the runner waits at the spawn.
     Edit,
+    /// The Dojo and the Labs (Step 7): lessons over the scene.
+    Lab,
 }
 // ANCHOR_END: phase
 

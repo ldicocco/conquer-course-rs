@@ -11,6 +11,8 @@
 //! - [`store`]: where best runs are kept, and the browser's address bar (Step 4).
 //! - [`solver`]: the course solved in the background; the ideal ghost (Step 5).
 //! - [`drum`]: the drum lane, the route's presses as notes (Step 5).
+//! - [`editor`], [`edit`], [`work`]: the World Editor (Step 6).
+//! - [`lab`]: the Dojo and the Labs (Step 7).
 
 // ANCHOR: allow
 // The determinism lint in clippy.toml protects the referee (cc-sim). The game only
@@ -27,6 +29,7 @@ pub mod editor;
 pub mod flow;
 pub mod hud;
 pub mod keyboard;
+pub mod lab;
 pub mod run;
 pub mod solver;
 pub mod store;

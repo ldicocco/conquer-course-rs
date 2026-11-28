@@ -5,9 +5,9 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-28):** Steps 0–6 are done (`crates/cc-sim`, `crates/cc-share`,
-`crates/cc-solve`, `crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1);
-see README.md. Step 7 is next. Sections 2 and 3 describe what was built where it differs
+**Status (2026-11-28):** Steps 0–7 are done (`crates/cc-sim`, `crates/cc-share`,
+`crates/cc-solve`, `crates/cc-lab`, `crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100,
+Bevy 0.20.1); see README.md. Step 8 is next. Sections 2 and 3 describe what was built where it differs
 from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
@@ -326,6 +326,16 @@ Every number comes from `cc-sim`:
 - **Timing Lab:** heat-map of press tick × outcome, showing how a timing window arises.
 - **Determinism Lab:** run a tape twice and compare hashes, then flip one bit of input
   and show where the runs diverge.
+
+As built: a pure crate, `cc-lab`, computes the lessons; the game draws them (F3, egui
+window, egui_plot 0.37) and `cc-cli lab` prints them. Dojo: the jump (the referee's rule
+re-run at 30–240 Hz, identical to the referee at 120 Hz), the swing (referee, small-angle
+and exact period by the AGM; drag shortens large swings), stored energy (restitution²,
+and the integrator's small loss). Labs: greedy, weighted A* and A* with their explored
+states; a timing map of two presses; a determinism lab that flips one button on one tick
+(most flips reconverge; RIGHT let go for one tick costs 0.71 s). Not done: the trap
+course where greedy fails and A* clears it; the two candidates measured didn't show the
+contrast (book, Chapters 18–19).
 
 ### Step 8: characters and animation (open-ended; the book doesn't cover this)
 

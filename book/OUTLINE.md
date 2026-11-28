@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–6) or **planned**.
+Status: **written** (Steps 0–7) or **planned**.
 
 ### Front matter
 
@@ -144,11 +144,17 @@ Status: **written** (Steps 0–6) or **planned**.
     simulated annealing around the stuck point, and the polish; the broken course and
     the rule its fixes reveal. Sources: `cc-solve/src/tune.rs`, `tests/tune.rs`.
 
-### Part VIII · Learning (planned, Step 7)
+### Part VIII · Learning (Step 7)
 
-18. **The Dojo**. Lessons computed by the simulator: jumps, pendulums, energy,
-    integration error.
-19. **The Labs**. Search, timing and determinism as computer-science lessons.
+18. **The Dojo** (written). `cc-lab`; the jump against the parabola and the referee's
+    rule at other steps (checked bit for bit at 120 Hz); apex and range errors; the
+    swing's period against the small-angle and exact (AGM) periods, and drag; stored
+    energy, restitution² and the integrator's loss; the lab window. Sources:
+    `cc-lab/src/dojo.rs`, `cc-game/src/lab.rs`, `tests/lessons.rs`.
+19. **The Labs** (written). Greedy, weighted A* and A* compared resumably, with their
+    explored states; the timing map (rectangle on gaps, slanted on rope); flipping one
+    bit of a golden tape, flips that reconverge and one that costs 0.7 s. Sources:
+    `cc-lab/src/labs.rs`, `cc-game/src/lab.rs`.
 
 ### Part IX · Characters and Community (planned, Steps 8–10)
 

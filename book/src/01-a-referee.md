@@ -306,7 +306,7 @@ wrong.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
   it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
   it too.
-- The project follows eleven steps. Steps 0–6 are built and covered by this edition.
+- The project follows eleven steps. Steps 0–7 are built and covered by this edition.
 
 ## Exercises
 

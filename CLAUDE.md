@@ -14,8 +14,9 @@ server-side checks of submitted runs.
 Done: Steps 0–6 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
 obstacles of the primitives table, eight courses with golden tapes; phases, ghost, best
 runs, share links, the browser build; A* over decision points, timing windows, the
-drum lane; the World Editor with "make it easier" and "suggest fixes"). Next: Step 7,
-the Dojo and Labs (egui pages driven by the simulator).
+drum lane; the World Editor with "make it easier" and "suggest fixes"; the Dojo and
+Labs, `cc-lab`). Next: Step 8, characters and animation (glTF, clips from state,
+two-bone IK; animation follows the simulator and never feeds back).
 
 ## Non-negotiable rules
 
@@ -78,6 +79,8 @@ cargo run -p cc-cli -- link check '?course=training&tape=...'
 cargo run -p cc-cli --release -- solve <course> --windows   # A*; --greedy, --weight 1.5
 cargo run -p cc-cli --release -- easier <course>   # / fix <course> (Step 6)
 cargo run -p cc-game -- --edit --course broken     # the World Editor (F2 in the menu)
+cargo run -p cc-cli --release -- lab <lesson>      # jump swing energy search timing determinism
+cargo run -p cc-game -- --lab search --course gaps # the Dojo and Labs (F3)
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # node
 web/build.sh && python3 -m http.server --directory web/dist 8080          # browser
 # Scripts: --fresh (no saved best runs), --ghost <tape>, --shot-wait N (menu shots).
@@ -102,6 +105,9 @@ opt-level 1 for our code and 3 for dependencies (Bevy). `default-members` exclud
   the root `Cargo.toml` (`[workspace.dependencies]`).
 - Bevy's built-in font covers ASCII only: no arrows, bullets or block characters in
   HUD text.
+- Lessons (`cc-lab`) compute with the referee only; a copy of a referee rule (the
+  jump lesson's integrator) must be tested bit for bit against the referee. Long lab
+  or editor work is resumable and runs as `Work<T>`, never in one slice.
 - The editor changes courses only through `Edit` + `Switch::to` (validated, undoable);
   it never touches a run. egui is 0.36 (bevy_egui 0.43): `egui::Panel`, not
   `SidePanel`; UI systems go in `EguiPrimaryContextPass`.
