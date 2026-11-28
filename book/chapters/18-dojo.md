@@ -432,11 +432,6 @@ amplitude  referee  small angle    exact   (s; rope grip 3 m)
 
 ![The rope swing: period against amplitude, in degrees. The small-angle period is flat; the exact period rises away from it; the referee follows the exact curve at small amplitudes and falls below it as the amplitude grows.](../images/screens/ch18_swing.png)
 
-The picture predates the swing change of Chapter 20 (`swing_length` 1.5 → 1.2 m): it
-was drawn with a 4.5 m pendulum, so its curves sit about 0.15 s above the table's (the
-small-angle period at 4.256 s, the exact one at 4.67 s at 69°). Their shapes are the
-same.
-
 At small amplitudes the referee follows the exact period: 4.125 s against 4.117 s at
 8.6°, a difference of one tick. As the amplitude grows the referee falls behind the
 exact curve, 0.19 s short at 77°. The reason is the referee's air drag (`swing_drag`,

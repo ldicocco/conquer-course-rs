@@ -218,7 +218,7 @@ Rewriting a `String` every frame is not free, but it is a few hundred bytes. The
 does it unconditionally rather than tracking which values changed, because the time
 changes every frame anyway.
 
-![The end of the training course, in a screenshot retaken in Step 4: the stats show 80.0 of 80 m and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop; the result in the middle ("Finished in 11.72 s") and the keys under it come from Step 4's phases.](../images/screens/ch09_finish.png)
+![The end of the training course: the stats show 80.0 of 80 m and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop; the result in the middle ("Finished in 11.72 s") and the keys under it come from Step 4's phases, and the ghost, the solver's route, finished in the same time (+0.00 s).](../images/screens/ch09_finish.png)
 
 ## Unattended runs
 
@@ -436,10 +436,11 @@ was already in the air, where a new jump is impossible. The line now appears onl
 mode.
 
 Every fix was confirmed the same way the problems were found: rerun the same tape, take
-the same screenshot, look at it. The screenshots in this part were taken again for the
-book with the same commands once the fixes were in, at the end of Step 2 (the finish
-was retaken in Step 4), so they show the shell of that time: the placeholder figure,
-no ghost and no solver.
+the same screenshot, look at it. The screenshots in this part were first taken again
+with the same commands once the fixes were in, at the end of Step 2, and retaken after
+Step 10 with the same ticks, so they show today's game: the rigged runner of Chapter 20,
+the solver's verdict in the HUD, its route as a pale ghost and the drum lane of
+Chapter 15.
 
 ## Common pitfalls
 

@@ -1121,7 +1121,7 @@ near the top of the swing, at 1.27 rad and 1.5 m/s. It catches bar 7 at tick 111
 0.44 s into the flight, still behind it (at −0.76 rad, swinging forward), and lets go
 of it at about the same angle as the first, to land.
 
-![A screenshot from Step 3, when the bars hung 0.3 m higher and the arms were 1 m long: crossing the monkey bars, 0.3 s after catching the second bar, hanging by the left hand (Q) from the third and swinging forward. The green prediction is the swing if the runner holds on; the yellow one is "let go now", landing on the far side of the pit. The bars run across the lane, seen almost end-on.](../images/screens/ch11_monkey_bars.png)
+![Crossing the monkey bars, 0.2 s after catching the third bar, hanging by the left hand (Q) and swinging forward. The green prediction is the swing if the runner holds on; the yellow one is "let go now", landing on the far side of the pit. The bars run across the lane, seen at an angle; the pale figure is the solver's route, the ideal ghost of Chapter 14.](../images/screens/ch11_monkey_bars.png)
 
 The rope course, `assets/courses/rope.course.ron`, is simpler, because a rope has one
 decision: when to let go. Its rope too hangs 0.3 m lower than in Step 3.
@@ -1156,7 +1156,7 @@ over the pit on the run's momentum, helped by the D its base input holds through
 lets go 1.3 s later, still on the first forward swing, 3.69 m up, to land braced on the
 far side, which starts 9.5 m from the edge it jumped from.
 
-![A screenshot from Step 3, when the rope hung 0.3 m higher: swinging over the pit, hanging by E. The figure lies along the rope at the simulator's angle; the yellow "let go now" prediction lands on the far platform.](../images/screens/ch11_rope.png)
+![Swinging over the pit, hanging by E: the runner lies along the rope at the simulator's angle, and the yellow "let go now" prediction lands on the far platform, where the pale ideal ghost (Chapter 14) already runs.](../images/screens/ch11_rope.png)
 
 ## The view follows the angle
 

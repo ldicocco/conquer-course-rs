@@ -290,7 +290,7 @@ at ticks 400 and 596, over x = 23 and 35. The second cannon's ball 1, fired at t
 reaches the runner at x = 64.4, and the slide starts on the last tick before it would
 touch.
 
-![Sliding under a high cannonball at x = 64.7: the ball passes over the figure, which lies back under the ball's bottom at 1.05 m; the white hitbox is 0.8 m tall.](../images/screens/ch12_slide_under.png)
+![Sliding under a high cannonball at x = 64.7: the ball passes over the runner, who lies back under the ball's bottom at 1.05 m; the white hitbox is 0.8 m tall.](../images/screens/ch12_slide_under.png)
 
 ### The bug the cannons found
 
@@ -344,7 +344,7 @@ The cannons themselves stand beside the lane, pointing at the start, so the runn
 doesn't run through them; the balls fly in the lane. Because the view calls the same
 function the referee calls, a ball on screen can't disagree with a ball in a hit.
 
-![Jumping the first cannon's first ball at x = 22.8, 0.14 s after take-off: the ball, its top at 0.55 m, is about to pass under the runner's feet. The cannon itself is 17 m ahead, beside the lane.](../images/screens/ch12_jump_ball.png)
+![Jumping the first cannon's first ball at x = 22.9, 0.14 s after take-off: the ball, its top at 0.55 m, is about to pass under the runner's feet. The cannon itself is 17 m ahead, beside the lane.](../images/screens/ch12_jump_ball.png)
 
 ## Step 3 in numbers
 

@@ -815,7 +815,7 @@ comes into view, as in the frames below. The position is interpolated between ti
 like the figures (Chapter 8), and the lens widens to 80°. C switches between the two cameras; `--camera first` or `&camera=first`
 starts in first person. Nothing here is read back by the run.
 
-![The bars course at the same ticks from beside the lane (left) and from the runner's eyes (right): running toward the lache bars with a hand in view (top), and hanging from the first lache bar with the second bar and the platform ahead (bottom).](../images/screens/ch22_first_person.png)
+![The bars course at the same ticks from beside the lane (left) and from the runner's eyes (right): jumping for the first lache bar with both hands in view (top), and hanging from it with the second bar and the platform ahead (bottom).](../images/screens/ch22_first_person.png)
 
 ## Film
 

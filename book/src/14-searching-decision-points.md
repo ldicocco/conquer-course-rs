@@ -360,7 +360,7 @@ exact run. Where it is not, A* is faster: by 0.66 s on warped, 1.26 s on rope an
 bar, lets go at once and flies to the far platform, instead of swinging bar to bar.
 The autopilot, which looks one decision ahead, never considered that.
 
-![The bars course, replaying the autopilot's golden run at 3.76 s while it still swings on the monkey bars; the see-through ideal ghost, the solver's route, has already let go and is flying toward the far platform. The drum lane at the bottom shows the release the autopilot never played, in red. The screenshot predates the shorter arms of Chapter 20: the bars hung 0.3 m higher, and the HUD's hardest press, 41 ms then, is one tick now.](../images/screens/ch14_ideal_ghost.png)
+![The bars course, replaying the autopilot's golden run at 3.76 s while it still swings on the monkey bars; the see-through ideal ghost, the solver's route, has already let go and is flying toward the far platform. The drum lane at the bottom shows the release the autopilot never played, in red.](../images/screens/ch14_ideal_ghost.png)
 
 ## Three strategies
 
@@ -510,7 +510,7 @@ The browser build was checked the same way as in Chapter 13, in headless Chrome:
 the time of the screenshot below, 25 seconds after the page started loading (the
 download included), the sliced solver had found the route and measured its windows.
 
-![The browser build on the training course, 1.57 s into a run: the HUD's verdict, "fastest 11.72 s, hardest press 291 ms", is the native one; the see-through ideal ghost runs half a meter ahead; the drum lane shows the next notes.](../images/screens/ch14_browser_solver.png)
+![The browser build on the training course, 1.39 s into a run: the HUD's verdict, "fastest 11.72 s, hardest press 291 ms", is the native one; the see-through ideal ghost runs in step with the runner (0.0 m ahead), since both have held RIGHT from the start; the drum lane shows the next notes.](../images/screens/ch14_browser_solver.png)
 
 ### The ideal ghost
 

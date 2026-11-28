@@ -661,8 +661,17 @@ record:
   were regenerated (`golden --write`); `runner.glb` was regenerated too (277,424
   bytes). The close-ups of Chapter 20 were retaken (`--zoom 3`, a ghost shifted 3 s;
   two native shots came out black and were retaken), and an eight-panel montage
-  rebuilt from them. The editor's two pictures (Chapters 16 and 17) and the Labs' search
-  and timing pictures (Chapter 19) were retaken natively with the new numbers.
+  rebuilt from them.
+- **Every screenshot retaken,** so that no picture shows the old heights, the old arms
+  or the placeholder figure: the native ones with `--screenshot` at ticks read from the
+  referee's trace of each golden run (the moment each caption names), Chapter 22's
+  montages from films (`--film`, 640 × 360 frames), and the browser and server pictures
+  in headless Chrome driven over the DevTools protocol, against a fresh `cc-server
+  --web`. Served by a plain file server, the browser build now shows "404 File not
+  found" in its leaderboard panel (it asks its own origin for a board), so the browser
+  pictures were taken from `cc-server`. A click on an egui button reached the lane
+  instead, and selected the piece behind the panel, until the pointer hovered over the
+  button for a few frames before the press.
 - **A*'s bound broke on bars.** Revising Chapter 14, a probe found that plain A* on the
   bars course moved the center of mass 0.26 m in one tick, 0.20 m more than the bound
   allows: a grab hangs the center of mass `swing_length` from the bar, so a grab of a
@@ -717,7 +726,6 @@ record:
   halves with the tick rate; Bevy 0.20 has `and_then`/`and_eager`, not `.and()`; the
   greedy search never jumps on gaps (it falls in and climbs out); the share link of the
   README and Chapters 13 and 21 was refused (its fingerprint predated the arm change).
-  Screenshots older than the arm change say so in their captions.
 - **Numbers:** 130 tests pass (`cargo test --workspace`; new: the plain-A* bound and
   `Tape::record` in one tick), Clippy reports nothing, the eight golden replays match
   natively and under wasm, `cc-cli rig` confirms the character.

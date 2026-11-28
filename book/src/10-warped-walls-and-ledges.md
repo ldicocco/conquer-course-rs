@@ -330,7 +330,7 @@ supplies 0.9 m of that, and the remaining 1.0 m needs $\sqrt{2g \cdot 1.0}/0.8 =
 m/s of run. The formula is the continuous one; the simulator's answer differs by a few
 centimeters, as the next test shows.
 
-![Running at 7 m/s toward the warped wall, 7 m before its face, in a screenshot from Step 3, when the wall was 4.3 m tall and the arms 1 m long. The lip was 1.9 m above the hands then too, so the HUD gives today's speed: in reach only with a jump at 5.5 m/s or more. The green prediction (keep running) hits the face and rises 1.6 m, and the yellow one (jump now) arcs into the face.](../images/screens/ch10_warped_hint.png)
+![Running at 7 m/s toward the 4.0 m warped wall, 7 m before its face. The lip is 1.9 m above the standing runner's hands, so the HUD says it is in reach only with a jump, at 5.5 m/s or more. The green prediction (keep running) hits the face and rises 1.6 m, and the yellow one (jump now) arcs into the face.](../images/screens/ch10_warped_hint.png)
 
 ### Testing the rise
 
@@ -440,7 +440,7 @@ at the grab is the room these two moves need, so a climb never collides with any
 Letting go of the key before the climb ends drops the body: it becomes airborne with no
 speed, falls along the face, and lands by the ordinary rules.
 
-![Pulling up onto the lip of the warped wall, 0.5 s after the grab, in a screenshot from Step 3, when the wall was 4.3 m tall: one hand holds the corner and the body rises along the face at 2 m/s. The green prediction finishes the climb and runs on along the top; the orange one, "let go now", falls back to the foot of the wall.](../images/screens/ch10_pull_up.png)
+![Pulling up onto the lip of the 4.0 m warped wall, 0.5 s after the grab: one hand holds the corner and the body rises along the face at 2 m/s. The green prediction finishes the climb and runs on along the top; the orange one, "let go now", falls back to the foot of the wall.](../images/screens/ch10_pull_up.png)
 
 A pull-up from a full hang (feet about 2.1 m below the corner) takes just over 1 s up
 and 0.2 s across. That feels slow in a game, and it is meant to: catching the lip is a

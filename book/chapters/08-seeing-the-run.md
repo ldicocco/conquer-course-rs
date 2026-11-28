@@ -839,9 +839,9 @@ enough to follow a jump, slow enough to hide the instant switch of a mode change
 Rotation uses `slerp` (spherical interpolation of quaternions), and scale and shift use
 `lerp`.
 
-![Mid-jump over the 0.7 m wall of the training course, with the debug view off: the figure leans forward slightly, the low beam waits ahead on the right, and the HUD shows the jump at 4.22 s.](../images/screens/ch08_wall_jump.png)
+![Mid-jump over the 0.7 m wall of the training course, with the debug view off: the runner tucks its legs over the wall, the low beam waits ahead on the right, and the HUD shows the jump at 4.22 s.](../images/screens/ch08_wall_jump.png)
 
-![Sliding under the low beam at 38.9 m: the figure lies back, feet first, across the white hitbox of the debug view (0.8 m tall), with the slide that started at 5.61 s at the top of the event list.](../images/screens/ch08_slide.png)
+![Sliding under the low beam at 38.9 m: the runner lies back, feet first, across the white hitbox of the debug view (0.8 m tall), with the slide that started at 5.61 s at the top of the event list.](../images/screens/ch08_slide.png)
 
 ## A camera that follows
 
@@ -899,7 +899,7 @@ The camera's lag is visible in one situation: falling. After the 3.1 m drop near
 end of the training course, the camera catches up a little after the runner, so for a
 moment the runner sits lower in the frame than usual.
 
-![Falling from the 0.6 m step to the lower ground at -2.5 m, debug view off: the figure is squashed because DOWN is held (a brace), the edge of the step is on the left, and the camera, still catching up, shows the runner low in the frame.](../images/screens/ch08_brace.png)
+![Falling from the 0.6 m step to the lower ground at -2.5 m, debug view off: the runner crouches with its arms forward because DOWN is held (a brace), the edge of the step is on the left, and the camera, still catching up, shows the runner low in the frame.](../images/screens/ch08_brace.png)
 
 The camera system's parameter type is long. It needs a mutable transform that is
 provably not the runner's or the pose's, so the query excludes both:

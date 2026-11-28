@@ -634,7 +634,7 @@ send key events, read `location.search`, take a screenshot. The checks:
 5. `?course=nope/../x`, a link whose name is a path, opened the menu on the training
    course with the line "link: a course name is a-z, 0-9, _ and -" above the keys.
 
-![The browser build, reloaded after a run on Flat: the menu shows the best time, 4.49 s, kept in localStorage, and that run as the ghost.](../images/screens/ch13_browser_best.png)
+![The browser build, reloaded after a run on Flat: the menu shows the best time, 4.49 s, kept in localStorage, and that run as the ghost, loaded from the link the end screen put in the address bar ("a shared run"). The panel at the top right is the leaderboard of Chapter 21, empty here.](../images/screens/ch13_browser_best.png)
 
 ### Determinism across targets
 

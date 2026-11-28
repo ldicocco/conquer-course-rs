@@ -573,9 +573,9 @@ The board is drawn beside the menu and the results, in the HUD's ASCII:
 {{#include ../../crates/cc-game/src/board.rs:draw_board}}
 ```
 
-![The browser build served by cc-server, on the flat course: the leaderboard (top right) holds one run of 4.74 s by speedy-moose-81, and the menu shows it as the ghost, "the leaderboard's best", after the browser replayed it.](../images/screens/ch21_board_menu.png)
+![The browser build served by cc-server, on the flat course: the leaderboard (top right) holds one run of 4.74 s by smart-gecko-12, and the menu shows it as the ghost, "the leaderboard's best", after the browser replayed it.](../images/screens/ch21_board_menu.png)
 
-![After a run held on the right arrow and a press of P: the server named the player jolly-newt-50, replayed the run and ranked it first with 4.49 s; the board marks your row, and the status line reads "Ranked: 4.49 s, place 1 (29 of 30 left today)".](../images/screens/ch21_board_published.png)
+![After a run held on the right arrow and a press of P: the server named the player bright-shrew-66, replayed the run and ranked it first with 4.49 s; the board marks your row, and the status line reads "Ranked: 4.49 s, place 1 (29 of 30 left today)".](../images/screens/ch21_board_published.png)
 
 ### Sharing a course, and the community list
 
@@ -591,7 +591,7 @@ course.fingerprint()`) covers the frames between an edit and the next verdict, w
 editor shows a new course but the route is still the old one's. The server would
 refuse such a proof anyway; the editor doesn't send it.
 
-![The browser's World Editor on a course carried in a link (the rooftops of Chapter 22): the live verdict found a 9.56 s route, and after Share the panel shows the server's answer, "Shared as b1c0deb1483659b3; listed once someone else finishes it (2 of 3 left today)".](../images/screens/ch21_share.png)
+![The browser's World Editor on a course carried in a link (the rooftops of Chapter 22): the live verdict found a 9.56 s route, and after Share the panel shows the server's answer, "Shared as 3b3a95121336e00e; listed once someone else finishes it (2 of 3 left today)".](../images/screens/ch21_share.png)
 
 A shared course is listed once another player finishes it, and the menu shows the
 community list after the built-in courses. Like the board's rows, each course is
