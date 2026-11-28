@@ -1,9 +1,9 @@
 # Appendix E · File Formats
 
 > [!NOTE]
-> This appendix grows with the project. It covers the formats of Steps 0–6: courses,
-> tapes, golden files, share links, stored best runs and saved courses. The server's records (Step 9)
-> will be added here.
+> This appendix grows with the project. It covers the formats of Steps 0–8: courses,
+> tapes, golden files, share links, stored best runs, saved courses and the
+> character's glTF file. The server's records (Step 9) will be added here.
 
 Courses, tapes and golden files are RON (Rusty Object Notation), read and written with the `ron`
 crate through `serde`. RON looks like Rust literals: structs in parentheses with named
@@ -224,3 +224,22 @@ format above (with `params` left out when they are `Params::EARTH`), to
 `~/.conquer-course/courses/<fingerprint>.course.ron`. `cc-game --course` and `cc-cli`
 accept the path. In a browser the course is kept in the address bar instead, as a
 `custom=` share link.
+
+## The character
+
+`assets/characters/runner.glb` (Step 8, Chapter 20) is a binary glTF 2.0 file written
+by `cc-rig` from `Params::EARTH`. It is generated, not edited: `cargo run -p cc-cli --
+rig` checks the committed bytes against the builder and `rig --write` rewrites them.
+The game compiles it in and loads it from `embedded://cc_game/runner.glb`.
+
+| Part | Content |
+|---|---|
+| scene 0 | node `Runner`, with children `Body` (the mesh) and `Hips` (the skeleton) |
+| nodes | one per joint, named as `cc_rig::Bone::name` (`Hips`, `UpperArm.L`, `Grip.R`, ...), with its offset from its parent as translation and no rotation |
+| mesh `Body` | four primitives, one per material (`Gi`, `Red`, `Skin`, `Dark`): `POSITION`, `NORMAL`, `JOINTS_0` (unsigned short), `WEIGHTS_0` (one joint at 1 per vertex), 16-bit indices |
+| skin `Runner` | the 16 joints in `Bone::ALL` order; inverse bind matrices that translate by minus each joint's rest position |
+| animations | 11, in `Clip::ALL` order and named as `Clip::name`; each 1 s long, with a `LINEAR` rotation curve per animated joint (all but the grips) and a translation curve for `Hips`, on the clip's key times |
+
+A replacement character (a model made in Blender, say) must keep the joint names, the
+grips at `arm_reach` from the shoulders and the shoulders at `shoulder_height`; its
+clips, if any, must be in the same order with the same names.

@@ -103,7 +103,7 @@ the server never call them. That constraint shaped every decision about what to 
 | "Ask AI for ideas" | replaced | seeded local search, judged by the simulator |
 | Dojo and Labs | core (a few lessons) | lessons computed by the simulator |
 | Leaderboard and server replay | later | the same crate on a server |
-| Rigged characters, motion | later | open assets and a two-bone IK formula |
+| Rigged characters, motion | core (Step 8) | a skeleton generated from the referee's numbers, clips from state, a two-bone IK formula |
 | Photo to 3D, text to character | dropped | pieces built from primitives |
 | AI moderation of uploads | dropped | no photos or free text in shared content |
 
@@ -302,11 +302,11 @@ wrong.
 - A referee needs a fixed step, inputs as data (tapes), and results that are the same
   bit for bit.
 - No AI runs in the game or the server. Suggestions come from search, moderation from
-  policy, characters from open assets.
+  policy, the character from a program that builds it from the referee's numbers.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
   it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
   it too.
-- The project follows eleven steps. Steps 0–7 are built and covered by this edition.
+- The project follows eleven steps. Steps 0–8 are built and covered by this edition.
 
 ## Exercises
 

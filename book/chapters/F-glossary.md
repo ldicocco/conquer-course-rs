@@ -1,7 +1,7 @@
 # Appendix F · Glossary
 
 > [!NOTE]
-> This glossary grows with the project. It covers the terms of Steps 0–7. Terms marked
+> This glossary grows with the project. It covers the terms of Steps 0–8. Terms marked
 > *(planned)* belong to later steps and are listed so that early chapters can use them.
 
 **A\*.** Best-first search ordered by ticks so far plus a lower bound on the ticks
@@ -32,6 +32,11 @@ and 11.
 **Base policy.** What a run does between decisions: the base input, held by the
 autopilot and the solver alike (`cc_solve::policy`). Chapters 6 and 14.
 
+**Bind pose, inverse bind matrix.** The pose a mesh was made in, and, for each joint,
+the matrix that takes a vertex from model space into that joint's own space in it. The
+runner's joints have no rotation at rest, so each inverse bind matrix is a translation
+by minus the joint's position. Chapter 20.
+
 **Brace.** Holding DOWN in the air before landing. A landing faster than
 `hard_landing_speed` is clean with a brace and a stumble without one. Chapter 4.
 
@@ -50,6 +55,11 @@ rule. Chapter 2.
 `swing_length` below the hands. The pendulum's length is measured to it, and a release
 starts the flight from it. Chapter 11.
 
+**Clip.** A keyframed motion of the whole skeleton (`cc_rig::Clip`): eleven of them,
+one per kind of motion the referee has, each one second long in the glTF file and
+never played by the clock: the game seeks it to a phase computed from the state.
+Chapter 20.
+
 **Counter-based generator.** A random number generator whose k-th number is computed
 directly from the seed and k, with no state to advance: here `splitmix64(seed + k)`.
 Cannons use one, so the state a search copies holds no generator. Chapter 12.
@@ -64,11 +74,19 @@ Chapter 4.
 **Crawl.** The end of a slide when there is no room to stand: the body keeps sliding at
 `crawl_speed` until it can stand. Chapter 4.
 
+**Cross-fade.** Moving the clips' weights toward the ones the state asks for over
+about 1/15 s, so a change of mode doesn't pop. The only memory of the character's
+view, and purely cosmetic. Chapter 20.
+
 **Decision point.** A tick on which the solver may take a choice (jump, slide, grab,
 let go) instead of the base policy: any tick of a node's window where the choice could
 change something. Chapter 14.
 
 **Difficulty.** A route's narrowest timing window: its hardest press. Chapter 15.
+
+**Drive.** `cc_rig::drive`: from a `SimState`, the clips to show with their phases
+and weights, the body's tilt, and where each hand must be. A pure function of the
+state. Chapter 20.
 
 **Drum lane.** The strip of notes in the game, one per press of the solver's route,
 each as long as its window, scrolling toward a line and graded green or red. Chapter 15.
@@ -108,6 +126,10 @@ name). Tapes store it. Chapter 3.
 **Fixed step.** Advancing a simulation by a constant time step (1/120 s here) however
 long frames take. In Bevy, the `FixedUpdate` schedule. Chapters 1 and 7.
 
+**Forward kinematics.** Placing every joint from the joints' rotations, parents
+first (`Pose::place`). The rig's tests use it to check poses against the referee's
+boxes. Chapter 20.
+
 **Free body.** A body that is running, in the air, sliding, stumbling or running up a
 wall. It goes through Step 1's five phases, which since Step 3 are in `fly`. Compare
 *attached body*. Chapter 10.
@@ -118,6 +140,10 @@ finished run known for the course, yours or a shared one. Chapter 13.
 
 **Greedy best-first.** Search ordered by distance to the finish alone: fast, and its
 routes can be much slower than A*'s. Chapter 14.
+
+**glTF, GLB.** The Khronos format for 3D scenes: JSON for the structure, a binary
+buffer for the numbers; GLB packs both in one file. The runner is a GLB written by
+`cc-rig`. Chapter 20.
 
 **Golden file.** A tape with the exact result (outcome, ticks, final hash) it must
 reproduce, committed to the repository and checked by tests. Chapter 5.
@@ -144,6 +170,11 @@ Chapters 10 and 11.
 
 **Ideal ghost.** The solver's fastest route raced as the ghost when there is no other,
 until you finish a run of your own. Chapter 14.
+
+**Inverse kinematics (two-bone).** Bending a chain of two bones so its end reaches a
+target: the law of cosines places the middle joint, a pole picks its side. The
+runner's arms use it to put the hands on holds, clamped to the bones' lengths so it
+never stretches. Chapter 20.
 
 **Jump buffer.** A jump pressed in the air is kept for `jump_buffer_ticks` ticks,
 counting the press tick, and happens on landing if the runner touches down in time.
@@ -179,6 +210,10 @@ the ground than not pressing. Chapter 6.
 **Monkey bars.** A row of bars (`Bars` with a `count` above 1) crossed hand over hand:
 the free hand takes the next bar when the swing brings it within reach. Chapter 11.
 
+**One skeleton.** The article's rule that every character is fitted to the same
+bones, so reach comes from the referee's numbers and not from a mesh. Here the
+skeleton is built from `Params`. Chapter 20.
+
 **Overstep.** The part of a fixed step that has accumulated but not yet run; as a
 fraction of the step, the weight for drawing between the last two states.
 Chapter 8.
@@ -198,6 +233,9 @@ editor picks and drags. Chapter 16.
 **Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (Step 1), and
 `WarpedWall`, `Bars`, `Rope`, `Trampoline` or `Cannon` (Step 3). Chapters 3 and 10.
 
+**Pole.** In two-bone IK, a point the middle joint (the elbow) should bend toward;
+the runner's is 30 cm behind the elbow the clip chose. Chapter 20.
+
 **Polish.** Undoing a fix's unneeded changes and shrinking the rest, 5 cm at a time,
 while the course stays clearable. Chapter 17.
 
@@ -214,8 +252,14 @@ add `pump_accel` and build up the swing, like kicking your legs on a playground 
 **Referee.** The simulator, as the single source of truth that every other part asks.
 Chapter 1.
 
+**Rest pose.** The skeleton with every joint unrotated: standing, the arms hanging
+straight down. Every turn in a clip is relative to it. Chapter 20.
+
 **Restitution.** The fraction of the landing speed that a trampoline bed returns,
 between 0 and 1. Chapter 12.
+
+**Rig.** A skeleton, the mesh bound to it and the controls that move it; here the
+crate `cc-rig`, which builds the runner's and holds its IK. Chapter 20.
 
 **Rollout.** Copying the simulator's state and stepping the copy ahead with some
 inputs, to see what would happen. Used by the autopilot and the debug view.
@@ -234,6 +278,10 @@ timing windows use it. Chapter 15.
 **Simulated annealing.** Random local search that also accepts worse moves, with a
 probability that shrinks as a temperature cools; "suggest fixes" uses it, seeded.
 Chapter 17.
+
+**Skin.** The binding of a mesh to joints: for each vertex, the joints that move it
+and their weights. Every vertex of the runner has one joint with weight 1 (rigid
+parts). Chapter 20.
 
 **SOCD.** Simultaneous opposite cardinal directions: LEFT and RIGHT held together.
 Resolved to neutral. Chapter 4.

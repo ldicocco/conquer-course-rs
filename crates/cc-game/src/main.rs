@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use bevy::prelude::*;
 use cc_game::capture::{CapturePlugin, CaptureSettings};
+use cc_game::character::CharacterPlugin;
 use cc_game::debug::{DebugPlugin, DebugView};
 use cc_game::drum::DrumPlugin;
 use cc_game::editor::{EditorPlugin, EditorStart};
@@ -26,7 +27,7 @@ use cc_game::lab::{LabPlugin, Tab};
 use cc_game::run::{Ghost, GhostOrigin, GhostRun, InputSource, Phase, RunPlugin};
 use cc_game::solver::{SolveMode, SolverPlugin};
 use cc_game::store::{self, Store};
-use cc_game::view::ViewPlugin;
+use cc_game::view::{CameraZoom, ViewPlugin};
 use cc_share::{CourseRef, Link};
 use cc_sim::{Course, Tape, Track};
 use clap::Parser;
@@ -84,6 +85,13 @@ struct Args {
     /// determinism (Step 7).
     #[arg(long)]
     lab: Option<String>,
+    /// Follow the runner this many times closer than usual (e.g. 3 for a close-up
+    /// of the character).
+    #[arg(long, default_value_t = 1.0)]
+    zoom: f32,
+    /// Hide the HUD, the drum lane and the screens: pictures of the scene alone.
+    #[arg(long)]
+    no_ui: bool,
 }
 // ANCHOR_END: args
 
@@ -100,6 +108,7 @@ struct Launch {
     start_editing: bool,
     /// Open the lab on this tab at start.
     lab: Option<Tab>,
+    zoom: f32,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the
@@ -171,6 +180,7 @@ fn native_launch(args: Args) -> Result<Launch, String> {
             shot_wait: args.shot_wait,
             shot_after: args.shot_after,
             exit_on_end: args.exit_on_end,
+            hide_ui: args.no_ui,
         },
         debug: !args.no_debug,
         edit: match args.edit_run.as_deref() {
@@ -188,6 +198,7 @@ fn native_launch(args: Args) -> Result<Launch, String> {
             }
             None => None,
         },
+        zoom: args.zoom,
     })
 }
 // ANCHOR_END: native_launch
@@ -232,6 +243,7 @@ fn web_launch() -> Launch {
             .split('&')
             .find_map(|pair| pair.strip_prefix("lab="))
             .and_then(Tab::named),
+        zoom: 1.0,
     }
 }
 
@@ -283,6 +295,7 @@ fn run(launch: Launch) -> ExitCode {
         },
         KeyboardPlugin,
         ViewPlugin,
+        CharacterPlugin,
         DebugPlugin,
         HudPlugin,
         FlowPlugin(launch.flow),
@@ -293,6 +306,7 @@ fn run(launch: Launch) -> ExitCode {
         LabPlugin(launch.lab.unwrap_or_default()),
     ))
     .insert_resource(Ghost(launch.ghost))
+    .insert_resource(CameraZoom(launch.zoom))
     .insert_resource(DebugView {
         enabled: launch.debug,
     });

@@ -1,7 +1,7 @@
 # Command Reference
 
 > [!NOTE]
-> This appendix grows with the project. It covers the commands of Steps 0–7 and the
+> This appendix grows with the project. It covers the commands of Steps 0–8 and the
 > book's tools.
 
 ## cc-cli
@@ -28,6 +28,7 @@ Commands:
   easier     Widen a course's narrowest timing window by small moves of pieces (Step 6)
   fix        Propose small moves of pieces that make an uncleared course clearable (Step 6)
   lab        Print a lesson of the Dojo or the Labs as a table (Step 7)
+  rig        Check the runner's glTF file against the rig builder, or rewrite it (Step 8)
   link       Make a share link, or check one with the referee (Step 4)
   help       Print this message or the help of the given subcommand(s)
 ```
@@ -44,12 +45,15 @@ Commands:
 | `easier COURSE` | `--out FILE` | hill-climb 10 cm / 5 cm moves of the pieces near the hardest press while the narrowest window widens; print the moves (Chapter 17) |
 | `fix COURSE` | `--seed N` (0), `--out FILE` | for a course with no route: anneal the pieces around where it stops, polish, print up to three fixes with their times (Chapter 17) |
 | `lab LESSON` | `--course NAME` (gaps) | print a lesson: `jump`, `swing`, `energy`, `search`, `timing` (on the course) or `determinism` (Chapters 18–19) |
+| `rig` | `--write` | print the runner's skeleton and check `assets/characters/runner.glb` against the builder; with `--write`, rewrite it (Chapter 20) |
 | `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape and course in each format (Chapter 13) |
 | `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails unless the run finishes |
 
 `golden` exits with a failure status if any golden file doesn't match, so it can run in
 CI. Use `golden --write` only after a deliberate change to the simulator's behavior,
-and commit the new files with the change (Chapter 5).
+and commit the new files with the change (Chapter 5). `rig` follows the same rule for
+the character's file: `rig --write` after a deliberate change to the skeleton, the
+clips or the body, committed with the change.
 
 ## cc-game
 
@@ -76,10 +80,14 @@ Options:
       --edit-run <EDIT_RUN>      With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`)
       --shot-after <SHOT_AFTER>  Take the screenshot this many seconds after the start, instead of at a tick
       --lab <LAB>                Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or determinism (Step 7)
+      --zoom <ZOOM>              Follow the runner this many times closer than usual (e.g. 3 for a close-up of the character) [default: 1]
+      --no-ui                    Hide the HUD, the drum lane and the screens: pictures of the scene alone
 ```
 
 A screenshot of the menu needs `--shot-tick 0 --shot-wait 40` (the menu never ticks),
-and one of the results screen `--shot-wait 20`.
+and one of the results screen `--shot-wait 20`. Chapter 20's close-ups of the
+character were taken with `--zoom 2` to `--zoom 3`, `--no-ui` and `--no-debug`, with a
+`--ghost` tape shifted three seconds later so the ghost stays out of the frame.
 
 When a run ends, the game prints its summary, the same fields `cc-cli run` prints:
 

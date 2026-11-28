@@ -5,10 +5,10 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-28):** Steps 0–7 are done (`crates/cc-sim`, `crates/cc-share`,
-`crates/cc-solve`, `crates/cc-lab`, `crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100,
-Bevy 0.20.1); see README.md. Step 8 is next. Sections 2 and 3 describe what was built where it differs
-from the first draft.
+**Status (2026-11-28):** Steps 0–8 are done (`crates/cc-sim`, `crates/cc-share`,
+`crates/cc-solve`, `crates/cc-lab`, `crates/cc-rig`, `crates/cc-cli`, `crates/cc-game`,
+`web/`; Rust 1.100, Bevy 0.20.1); see README.md. Step 9 is next. Sections 2 and 3
+describe what was built where it differs from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
 code and inverse kinematics, Tripo, SAM 3D and Muse Image for characters, Kimodo for
@@ -354,6 +354,19 @@ contrast (book, Chapters 18–19).
   formula.
 - Start with the procedural stick figure from Step 2. The article concluded that
   clumsy, silly movement "is part of the charm".
+
+As built: no asset pack and no Blender work; a program makes the character. A new pure
+crate, `cc-rig`, builds a 16-joint skeleton from `Params` (shoulders at
+`shoulder_height`, grips `arm_reach` below them: long arms, kept on purpose), keys 11
+clips as data, makes a body of simple solids bound rigidly to joints, and writes
+`assets/characters/runner.glb` byte-identically (libm, serde structs); `cc-cli rig`
+checks it like a golden file and `rig --write` rewrites it. `cc_rig::drive` maps a
+state to clips and phases with no clock (the run cycle by distance, the jump by vy,
+...) and to hand targets; free hands reach only when the referee's reach test would let
+them grab. Two-bone IK by the law of cosines, clamped to the bones. The game embeds the
+file, seeks paused clips each frame, cross-fades weights, and runs the IK between
+Bevy's animation systems and transform propagation. Tests hold poses to the referee's
+boxes and put every hand on its hold over the golden runs (book, Chapter 20).
 
 ### Step 9: server, leaderboard, abuse limits (3–4 days)
 

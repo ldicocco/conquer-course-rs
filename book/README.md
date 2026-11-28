@@ -84,7 +84,7 @@ exist from the start and grow with every step.
 
 | | Chapter |
 |---|---|
-| 20 | Characters Driven by the Simulator (planned) |
+| 20 | [Characters Driven by the Simulator](chapters/20-characters.md) |
 | 21 | A Server that Replays Every Run (planned) |
 | 22 | Real Places, Time of Day and Film (planned) |
 

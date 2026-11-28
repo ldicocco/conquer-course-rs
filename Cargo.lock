@@ -2212,6 +2212,7 @@ name = "cc-cli"
 version = "0.1.0"
 dependencies = [
  "cc-lab",
+ "cc-rig",
  "cc-share",
  "cc-sim",
  "cc-solve",
@@ -2228,6 +2229,7 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "cc-lab",
+ "cc-rig",
  "cc-share",
  "cc-sim",
  "cc-solve",
@@ -2248,6 +2250,19 @@ dependencies = [
  "cc-solve",
  "libm",
  "ron",
+]
+
+[[package]]
+name = "cc-rig"
+version = "0.1.0"
+dependencies = [
+ "cc-sim",
+ "glam",
+ "gltf",
+ "libm",
+ "ron",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

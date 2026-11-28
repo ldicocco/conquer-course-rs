@@ -11,6 +11,7 @@ cc-sim.workspace = true
 cc-share.workspace = true
 cc-solve.workspace = true
 cc-lab.workspace = true
+cc-rig.workspace = true
 egui_plot.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true

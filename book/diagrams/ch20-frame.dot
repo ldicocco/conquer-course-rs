@@ -1,0 +1,20 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.3, ranksep=0.45, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  run [label="Run, Ghost\nprev, current", fillcolor="#f3e8ff", color="#7e22ce"];
+  subgraph cluster_update { label="Update"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    place [label="place_figures\n(feet, interpolated)", fillcolor="#ffedd5", color="#c2410c"];
+    animate [label="animate_figures\nfades, seek, weights,\nbody turn", fillcolor="#ffedd5", color="#c2410c"];
+  }
+  drive [label="cc_rig::between\ncc_rig::drive\n(clips, phase, tilt, hands)"];
+  subgraph cluster_post { label="PostUpdate"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    anim [label="AnimationSystems\nclips pose the bones", fillcolor="#ffedd5", color="#c2410c"];
+    ik [label="reach_hands\ncc_rig::two_bone", fillcolor="#ffedd5", color="#c2410c"];
+    prop [label="TransformSystems::\nPropagate", fillcolor="#ffedd5", color="#c2410c"];
+  }
+  run -> place -> animate -> anim -> ik -> prop;
+  run -> drive -> animate;
+}

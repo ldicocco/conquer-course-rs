@@ -28,6 +28,9 @@ pub struct CaptureSettings {
     pub shot_after: Option<f32>,
     /// Exit when the run ends (after the screenshot, if any).
     pub exit_on_end: bool,
+    /// Hide the HUD, the drum lane and the screens: pictures of the scene alone
+    /// (Step 8: the character's close-ups in the book).
+    pub hide_ui: bool,
 }
 
 #[derive(Resource, Default)]
@@ -47,7 +50,21 @@ impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.0.clone())
             .init_resource::<CaptureState>()
-            .add_systems(Update, (on_run_ended, take_screenshot, count_down).chain());
+            .add_systems(Update, (on_run_ended, take_screenshot, count_down).chain())
+            .add_systems(
+                Update,
+                hide_ui.run_if(|settings: Res<CaptureSettings>| settings.hide_ui),
+            );
+    }
+}
+
+/// Take every top-level UI node out of the layout. Other systems show and hide
+/// parts of the UI with `Visibility`; `display` is left to this one.
+fn hide_ui(mut roots: Query<&mut Node, Without<ChildOf>>) {
+    for mut node in &mut roots {
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
     }
 }
 // ANCHOR_END: plugin

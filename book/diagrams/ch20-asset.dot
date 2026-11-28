@@ -1,0 +1,25 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.3, ranksep=0.45, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  params [label="Params::EARTH\n(the referee's numbers)", fillcolor="#dbeafe", color="#1d4ed8"];
+  subgraph cluster_rig { label="cc-rig (offline, no Bevy)"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    skel [label="Skeleton::new\n16 joints"];
+    parts [label="body::parts\nsolids per joint"];
+    clips [label="Clip::keys\n11 clips"];
+    glb [label="glb::write"];
+  }
+  file [label="assets/characters/\nrunner.glb", fillcolor="#f3e8ff", color="#7e22ce"];
+  cli [label="cc-cli rig --write", fillcolor="#dcfce7", color="#15803d"];
+  test [label="test: committed bytes\n== builder's bytes", fillcolor="#dcfce7", color="#15803d"];
+  game [label="cc-game: include_bytes!\n-> embedded:// asset\n-> scene + AnimationGraph", fillcolor="#ffedd5", color="#c2410c"];
+
+  params -> skel -> parts -> glb;
+  skel -> glb; clips -> glb;
+  cli -> glb [style=dashed, label="runs"];
+  glb -> file [label="writes"];
+  file -> test; glb -> test;
+  file -> game;
+}

@@ -6,10 +6,11 @@ chapter adds the part a player actually sees: the course as solid shapes, a runn
 that leans and slides, motion that stays smooth whatever the frame rate, and a camera
 that follows without swinging.
 
-All of it lives in one file, `crates/cc-game/src/view.rs`, and all of it obeys the rule
+All of it lived in one file, `crates/cc-game/src/view.rs`, and all of it obeys the rule
 of Chapter 7: the view reads the run and never writes it. The view is also deliberately
 plain. The course is boxes, the runner is a capsule with a head, and the "animation" is
-a lean and a squash. Proper rigged characters are Step 8 (Chapter 20). What Step 2
+a lean and a squash. Proper rigged characters are Step 8 (Chapter 20), which moved the
+figure out of `view.rs`; this chapter shows the placeholder as it was. What Step 2
 needs is a view that is *honest*, one that shows where the referee thinks the runner
 is, and *smooth*, so that a 120 Hz simulation doesn't look like 120 Hz steps on a
 screen that runs at 60 or 144.
@@ -59,10 +60,6 @@ pub struct Figure(pub Who);
 #[derive(Component)]
 pub struct PlayerView;
 
-/// The part of a figure that leans and crouches, pivoting at the feet.
-#[derive(Component)]
-struct Pose(Who);
-
 #[derive(Component)]
 pub struct FollowCamera;
 
@@ -70,10 +67,6 @@ pub struct FollowCamera;
 /// editor picks and drags it).
 #[derive(Component)]
 pub struct PieceView(pub usize);
-
-/// The arms, shown only while the hands hold or reach (Step 3).
-#[derive(Component)]
-struct Arms(Who);
 
 /// The root of everything drawn for the course; replaced when the course changes.
 #[derive(Component)]
@@ -99,12 +92,7 @@ type CameraTransform<'w, 's> = Single<
     'w,
     's,
     &'static mut Transform,
-    (
-        With<FollowCamera>,
-        Without<PlayerView>,
-        Without<Figure>,
-        Without<Pose>,
-    ),
+    (With<FollowCamera>, Without<PlayerView>, Without<Figure>),
 >;
 ```
 
@@ -116,11 +104,12 @@ platform. Three meters is enough to read as solid ground and leaves the pit visi
 center, so a runner pressed against a 4 m face is not hidden behind it.
 
 The same block declares the marker components. `PlayerView` marks the runner's root
-entity, `Pose` the child that leans and crouches, and `FollowCamera` the camera.
-(`Arms`, `RopeView` and `BallView` are Step 3's, for the figure's arms, ropes and
-cannonballs. `Who`, `Figure` and `CourseView` are Step 4's: there are two figures since
-then, the runner and the ghost, and the course can be replaced from the menu;
-Chapter 13.) Bevy queries select entities by components, so markers are how systems
+entity and `FollowCamera` the camera. Until Step 8, `Pose` marked the child that leaned
+and crouched, and `Arms` (Step 3's) the figure's arms; the rigged character that
+replaced them has markers of its own (Chapter 20). (`RopeView` and `BallView` are
+Step 3's, for ropes and cannonballs. `Who`, `Figure` and `CourseView` are Step 4's:
+there are two figures since then, the runner and the ghost, and the course can be
+replaced from the menu; Chapter 13.) Bevy queries select entities by components, so markers are how systems
 find "the runner" and "the camera". The `CameraTransform` alias is there for clippy; the
 camera section explains it.
 
@@ -132,11 +121,12 @@ pub struct ViewPlugin;
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(Color::srgb(0.62, 0.78, 0.92)))
+            .init_resource::<CameraZoom>()
             .insert_resource(GlobalAmbientLight {
                 brightness: 600.0,
                 ..default()
             })
-            .add_systems(Startup, (spawn_scene, spawn_figures))
+            .add_systems(Startup, spawn_scene)
             .add_systems(
                 Update,
                 spawn_course.run_if(resource_changed::<ActiveCourse>),
@@ -145,7 +135,6 @@ impl Plugin for ViewPlugin {
                 Update,
                 (
                     place_figures,
-                    pose_figures,
                     // The editor moves the camera itself (Step 6).
                     follow_camera.run_if(not(in_state(Phase::Edit))),
                 )
@@ -156,12 +145,15 @@ impl Plugin for ViewPlugin {
 }
 ```
 
-Two startup systems build the camera, the light and the figures once. The course is
+A startup system builds the camera and the light once; until Step 8 a second one built
+the figures, which `CharacterPlugin` spawns now (Chapter 20). The course is
 built in `Update` whenever `ActiveCourse` changes, which includes the first frame (a
 resource that was just added counts as changed) and, since Step 4, every change of
-course in the menu. Three update systems run every frame, chained so that they run in
-order: place the figures, pose them, then move the camera to where the runner now is. Without the chain, the camera could follow last frame's
-position, one frame of lag that shows up as jitter. The two systems outside the chain,
+course in the menu. The update systems that move things run every frame, chained so
+that they run in order: place the figures, then move the camera to where the runner now
+is. (Until Step 8 the chain had a third system between them, which posed the figures.)
+Without the chain, the camera could follow last frame's position, one frame of lag that
+shows up as jitter. The two systems outside the chain,
 `swing_ropes` and `place_balls`, came with Step 3 (Chapters 11 and 12).
 
 The camera and the sun:
@@ -461,7 +453,10 @@ and a dark band for the eyes. Two details make it more than a capsule:
 
 Step 3 added a pair of raised arms, hidden unless the hands hold or reach. Step 4 made
 the function build any figure from a palette, so the ghost is the same figure in one
-see-through material (Chapter 13). The structure matters more than the shapes:
+see-through material (Chapter 13). Step 8 replaced the whole figure with a rigged
+character posed by clips (Chapter 20); the listing below is its last version, from
+`view.rs` as of Step 7. The structure matters more than the shapes, and the rigged
+character keeps it:
 
 ```rust
 /// The figure's colors: navy gi, red belt and headband, skin, dark eyes.
@@ -619,7 +614,11 @@ the clock has advanced past the last one:
 ```rust
 /// The states before and after the last tick of a figure; `None` if there is no
 /// ghost.
-fn states<'a>(who: Who, run: &'a Run, ghost: &'a Ghost) -> Option<[&'a SimState; 2]> {
+pub(crate) fn states<'a>(
+    who: Who,
+    run: &'a Run,
+    ghost: &'a Ghost,
+) -> Option<[&'a SimState; 2]> {
     match who {
         Who::Runner => Some([&run.prev, &run.current]),
         Who::Ghost => ghost.0.as_ref().map(|g| [&g.prev, &g.current]),
@@ -628,7 +627,7 @@ fn states<'a>(who: Who, run: &'a Run, ghost: &'a Ghost) -> Option<[&'a SimState;
 
 /// Draw each figure between its last two ticks, by the fixed clock's overstep: smooth
 /// motion at any frame rate from a 120 Hz simulation.
-fn place_figures(
+pub(crate) fn place_figures(
     run: Res<Run>,
     ghost: Res<Ghost>,
     fixed: Res<Time<Fixed>>,
@@ -680,8 +679,9 @@ pose smoothing below hides the moment a mode changes.
 
 ## A pose from the state
 
-Step 8 will drive real animation clips from the simulator's state. Step 2 does the same
-with three numbers: a lean angle, a vertical squash and, for slides, a forward shift.
+Step 8 drives real animation clips from the simulator's state (Chapter 20). Steps 2 to 7
+did the same with three numbers: a lean angle, a vertical squash and, for slides, a
+forward shift. This is the system as it was before Step 8 replaced it:
 
 ```rust
 /// Lean, crouch, slide and hang: a stand-in for animation (Step 8), driven by the
@@ -818,18 +818,31 @@ Rotation uses `slerp` (spherical interpolation of quaternions), and scale and sh
 The camera is the last system in the chain:
 
 ```rust
+/// How much closer than usual the camera follows: 1 is 11 m away, 3 is a close-up
+/// of the runner (Step 8, `--zoom`).
+#[derive(Resource)]
+pub struct CameraZoom(pub f32);
+
+impl Default for CameraZoom {
+    fn default() -> CameraZoom {
+        CameraZoom(1.0)
+    }
+}
+
 /// A side view that leads the runner a little and follows smoothly.
 fn follow_camera(
     time: Res<Time>,
+    zoom: Res<CameraZoom>,
     player: Single<&Transform, With<PlayerView>>,
     mut camera: CameraTransform,
 ) {
-    let target = player.translation + Vec3::new(3.0, 0.0, 0.0);
-    let eye = target + Vec3::new(0.0, 2.6, 11.0);
+    let z = zoom.0.max(0.1);
+    let target = player.translation + Vec3::new(3.0 / z, 1.0, 0.0);
+    let eye = target + Vec3::new(0.0, 1.6, 11.0) / z;
     let k = 1.0 - (-4.0 * time.delta_secs()).exp();
     camera.translation = camera.translation.lerp(eye, k);
     // Look at a point that follows the camera itself, so the view never swings.
-    let look = camera.translation - Vec3::new(0.0, 1.6, 11.0);
+    let look = camera.translation - Vec3::new(0.0, 1.6, 11.0) / z;
     camera.look_at(look, Vec3::Y);
 }
 ```
@@ -837,7 +850,9 @@ fn follow_camera(
 It does three things:
 
 1. **It leads the runner.** The target is 3 m ahead of the runner, so more of the course
-   ahead is visible than behind. That is where the decisions are.
+   ahead is visible than behind. That is where the decisions are. (`CameraZoom`, from
+   Step 8's `--zoom`, divides the lead and the distance, for close-ups of the
+   character; it is 1 unless asked for.)
 2. **It follows smoothly.** The camera moves toward its ideal position (11 m in front,
    2.6 m up) with the same frame-rate-independent smoothing as the pose, at a slower
    rate of 4 per second, a time constant of a quarter second. Steady running produces
@@ -871,7 +886,7 @@ and Bevy refuses to run a system whose queries could alias a mutable component. 
 called the type "very complex", and the `CameraTransform` alias in the markers block
 gives it a name. Step 4 added `Without<Figure>`, because the pose and placement systems
 now query every figure, and keeping `Without<PlayerView>` turned out to matter
-(Chapter 13 tells how). *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint
+(Chapter 13 tells how). Step 8 dropped `Without<Pose>` with the component. *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint
 queries.
 Volume 3, Chapter 4 builds full inspection cameras with orbit and zoom, which this
 game doesn't need yet.
@@ -944,6 +959,7 @@ window hashes stayed the same.
   heights are the simulator's, so on-screen edges are the referee's edges.
 - The runner is a hierarchy: the root carries the interpolated position, the `Pose`
   child the lean, squash and slide shift, and the meshes are fixed relative to it.
+  Step 8's rigged character keeps the root and a child that turns (Chapter 20).
 - `place_figures` interpolates x and y between `prev` and `current` by
   `Time<Fixed>::overstep_fraction()`, trading one tick of latency for smooth motion at
   any frame rate.

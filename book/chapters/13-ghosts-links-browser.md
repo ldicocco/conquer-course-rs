@@ -583,7 +583,11 @@ figures look up whose states to draw:
 ```rust
 /// The states before and after the last tick of a figure; `None` if there is no
 /// ghost.
-fn states<'a>(who: Who, run: &'a Run, ghost: &'a Ghost) -> Option<[&'a SimState; 2]> {
+pub(crate) fn states<'a>(
+    who: Who,
+    run: &'a Run,
+    ghost: &'a Ghost,
+) -> Option<[&'a SimState; 2]> {
     match who {
         Who::Runner => Some([&run.prev, &run.current]),
         Who::Ghost => ghost.0.as_ref().map(|g| [&g.prev, &g.current]),
@@ -592,7 +596,7 @@ fn states<'a>(who: Who, run: &'a Run, ghost: &'a Ghost) -> Option<[&'a SimState;
 
 /// Draw each figure between its last two ticks, by the fixed clock's overstep: smooth
 /// motion at any frame rate from a 120 Hz simulation.
-fn place_figures(
+pub(crate) fn place_figures(
     run: Res<Run>,
     ghost: Res<Ghost>,
     fixed: Res<Time<Fixed>>,
@@ -1433,6 +1437,7 @@ fn web_launch() -> Launch {
             .split('&')
             .find_map(|pair| pair.strip_prefix("lab="))
             .and_then(Tab::named),
+        zoom: 1.0,
     }
 }
 
@@ -1458,6 +1463,7 @@ struct Launch {
     start_editing: bool,
     /// Open the lab on this tab at start.
     lab: Option<Tab>,
+    zoom: f32,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the

@@ -11,12 +11,13 @@ side-scrolling ninja-course game around **one deterministic 120 Hz simulator** t
 judges everything: play, ghosts, solvability search, timing windows, lessons and
 server-side checks of submitted runs.
 
-Done: Steps 0–6 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
+Done: Steps 0–8 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
 obstacles of the primitives table, eight courses with golden tapes; phases, ghost, best
 runs, share links, the browser build; A* over decision points, timing windows, the
 drum lane; the World Editor with "make it easier" and "suggest fixes"; the Dojo and
-Labs, `cc-lab`). Next: Step 8, characters and animation (glTF, clips from state,
-two-bone IK; animation follows the simulator and never feeds back).
+Labs, `cc-lab`; the rigged runner, `cc-rig`: a skeleton built from `Params`, clips from
+state, two-bone IK). Next: Step 9, the server (axum, SQLite, replaying every
+submitted run).
 
 ## Non-negotiable rules
 
@@ -60,8 +61,13 @@ two-bone IK; animation follows the simulator and never feeds back).
    plan becomes ticks. `cc-solve/tests/solver.rs` checks that A*'s speed bound holds on
    every step of every search: a new obstacle that moves the center of mass faster
    than `speed_bound` must update it.
-8. **Reach comes from `Params`**, never from meshes or animations. Animation (Step 8)
-   follows the simulator's state and never feeds back into it.
+8. **Reach comes from `Params`**, never from meshes or animations. Animation
+   follows the simulator's state and never feeds back into it: `cc_rig::drive` is a
+   function of a `SimState`, the IK is clamped to the bones, and the skeleton is
+   built from `Params`. The character's file (`assets/characters/runner.glb`) is
+   generated: after a deliberate change to `cc-rig`'s skeleton, clips or body, run
+   `cargo run -p cc-cli -- rig --write`, say so, and commit it with the change
+   (`the_committed_asset_is_current` fails until you do). Never edit the file by hand.
 
 ## Commands
 
@@ -81,6 +87,8 @@ cargo run -p cc-cli --release -- easier <course>   # / fix <course> (Step 6)
 cargo run -p cc-game -- --edit --course broken     # the World Editor (F2 in the menu)
 cargo run -p cc-cli --release -- lab <lesson>      # jump swing energy search timing determinism
 cargo run -p cc-game -- --lab search --course gaps # the Dojo and Labs (F3)
+cargo run -p cc-cli -- rig                         # check the runner's glTF (--write: rewrite)
+cargo run -p cc-game -- --tape … --zoom 3 --no-ui --no-debug --screenshot /tmp/c.png  # close-up
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # node
 web/build.sh && python3 -m http.server --directory web/dist 8080          # browser
 # Scripts: --fresh (no saved best runs), --ghost <tape>, --shot-wait N (menu shots).
@@ -119,6 +127,12 @@ opt-level 1 for our code and 3 for dependencies (Bevy). `default-members` exclud
 - The `clippy.toml` determinism lint applies to the whole workspace. `cc-game` allows it
   at crate level (the view's smoothing is not part of the referee). Don't add that
   allow to `cc-sim`.
+- `cc-rig` (Step 8) is pure (no Bevy) and obeys the determinism lint: its output file
+  is compared byte for byte. glam is the workspace's `default-features = false,
+  features = ["std"]`: any other glam feature is unified into Bevy's glam and rebuilds
+  all of Bevy (`libm` would also change Bevy's math). Joints are found by
+  `Bone::name`; clips are the file's animations in `Clip::ALL` order. In Bevy 0.20 a
+  glTF scene is spawned with `WorldAssetRoot` and announced by `WorldInstanceReady`.
 - leafwing 0.22: actions are polled from `ActionState<Action>` in `PreUpdate` after
   `InputManagerSystem::ManualControl`. `Actionlike` has no `variants()`; list actions
   explicitly.

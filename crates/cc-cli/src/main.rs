@@ -9,6 +9,7 @@
 //! cargo run -p cc-cli --release -- bench training
 //! cargo run -p cc-cli -- link make training training.tape.ron   # a share link
 //! cargo run -p cc-cli -- link check '?course=training&tape=...'   # replay one
+//! cargo run -p cc-cli -- rig --write                 # rewrite the runner's glTF (Step 8)
 //! ```
 
 mod autopilot;
@@ -122,6 +123,11 @@ enum Command {
         /// The course, for search and timing (default: gaps).
         #[arg(long, default_value = "gaps")]
         course: String,
+    },
+    /// Check the runner's glTF file against the rig builder, or rewrite it (Step 8).
+    Rig {
+        #[arg(long)]
+        write: bool,
     },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
@@ -261,6 +267,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Golden { write } => return golden(write),
+        Command::Rig { write } => return rig(write),
         Command::Solve {
             course,
             greedy,
@@ -976,6 +983,50 @@ fn print_params(markdown: bool) {
         }
     }
 }
+
+// ANCHOR: rig_cmd
+/// The runner's glTF file is built from the body's numbers, so it is checked like a
+/// golden file: the committed bytes must be what the builder writes now.
+fn rig(write: bool) -> Result<ExitCode> {
+    let path = workspace_root().join(cc_rig::ASSET);
+    let built = cc_rig::build(&cc_sim::Params::EARTH);
+    let skeleton = cc_rig::Skeleton::new(&cc_sim::Params::EARTH);
+    println!(
+        "{} joints, {} clips, {} bytes",
+        cc_rig::Bone::COUNT,
+        cc_rig::Clip::COUNT,
+        built.len()
+    );
+    for bone in cc_rig::Bone::ALL {
+        let at = skeleton.joint(bone);
+        let parent = bone.parent().map_or("-", cc_rig::Bone::name);
+        println!(
+            "  {:<11} {:>6.3} {:>6.3} {:>6.3}   parent {parent}",
+            bone.name(),
+            at.x,
+            at.y,
+            at.z
+        );
+    }
+    if write {
+        std::fs::write(&path, &built)?;
+        println!("wrote {}", path.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let committed = std::fs::read(&path).unwrap_or_default();
+    if committed == built {
+        println!("{}: ok", cc_rig::ASSET);
+        Ok(ExitCode::SUCCESS)
+    } else {
+        println!(
+            "{}: OUT OF DATE ({} bytes committed); `rig --write` rewrites it",
+            cc_rig::ASSET,
+            committed.len()
+        );
+        Ok(ExitCode::FAILURE)
+    }
+}
+// ANCHOR_END: rig_cmd
 
 // ANCHOR: golden_cmd
 fn golden(write: bool) -> Result<ExitCode> {

@@ -13,7 +13,7 @@ never disagree.
 This book is about rebuilding that idea in Rust. The project is a partial equivalent
 of ConquerCourse. It keeps the simulator-as-referee design and drops nearly everything
 that depended on AI at runtime: suggestions come from search, moderation from policy,
-characters from open assets. The rendering, input and interface are written with
+the character from a program that builds it from the referee's numbers. The rendering, input and interface are written with
 Bevy 0.20.
 
 ## A book that grows with its project
@@ -21,7 +21,7 @@ Bevy 0.20.
 The book and the project are written together. The project follows a plan in eleven
 steps, from a table of moves and obstacles (Step 0) to a server that replays every
 ranked run (Step 9) and optional extras (Step 10). Each step becomes one or more
-chapters once it is built, never before. This edition covers Steps 0 to 7:
+chapters once it is built, never before. This edition covers Steps 0 to 8:
 
 - **Part I** explains the project and its first decision, the table of moves and
   obstacles.
@@ -39,9 +39,11 @@ chapters once it is built, never before. This edition covers Steps 0 to 7:
   solver to make a course easier or to fix one that can't be finished.
 - **Part VIII** teaches: physics lessons (the Dojo) and computer-science lessons (the
   Labs), every number computed by the referee.
+- **Part IX** begins with the character: a rigged runner built from the referee's
+  numbers and posed by its state.
 
-Part IX is planned and appear in the contents of `book/README.md`; the
-outline in `book/OUTLINE.md` gives their scope. The appendices started on the first
+The rest of Part IX (the server, and the extras) is planned and appears in the
+contents of `book/README.md`; the outline in `book/OUTLINE.md` gives its scope. The appendices started on the first
 day and grow with every step. They are partial by design, and each says which steps
 it covers.
 

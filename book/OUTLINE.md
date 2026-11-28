@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–7) or **planned**.
+Status: **written** (Steps 0–8) or **planned**.
 
 ### Front matter
 
@@ -156,9 +156,18 @@ Status: **written** (Steps 0–7) or **planned**.
     bit of a golden tape, flips that reconverge and one that costs 0.7 s. Sources:
     `cc-lab/src/labs.rs`, `cc-game/src/lab.rs`.
 
-### Part IX · Characters and Community (planned, Steps 8–10)
+### Part IX · Characters and Community (Step 8 written; Steps 9–10 planned)
 
-20. **Characters Driven by the Simulator**. glTF rigs, clips from state, two-bone IK.
+20. **Characters Driven by the Simulator** (written). Step 8. Where the character
+    comes from (a program, `cc-rig`); one skeleton built from `Params` and its long
+    arms; poses as data, `libm` quaternions, forward kinematics, fit tests against the
+    referee's boxes; a GLB written by hand and checked like a golden file (and in
+    Blender); `drive`: clips and phases from state with no clock, hands that reach only
+    when the referee would grab; two-bone IK by the law of cosines, never stretching;
+    the game side (embedded asset, paused clips seeked each frame, cross-fades, IK
+    between animation and propagation); the end-to-end test over the golden runs and
+    the rope hand it caught. Sources: `cc-rig`, `cc-game/src/character.rs`,
+    `cc-rig/tests/rig.rs`.
 21. **A Server that Replays Every Run**. axum, SQLite, verification, limits.
 22. **Real Places, Time of Day and Film**. OpenStreetMap lanes, lighting presets,
     scripted capture.

@@ -3,7 +3,9 @@
 //! - [`run`]: the simulator stepped at 120 Hz in `FixedUpdate`. Headless; tests use it
 //!   alone.
 //! - [`keyboard`]: keys → held-button mask (leafwing-input-manager).
-//! - [`view`]: the course and the runner in 3D, interpolated between ticks; the camera.
+//! - [`view`]: the course in 3D, the figures placed between ticks; the camera.
+//! - [`character`]: the runner and the ghost as a rigged glTF character, posed from
+//!   the state, hands put on holds by IK (Step 8).
 //! - [`debug`]: hitbox, velocity and predicted paths (Tab).
 //! - [`hud`]: text on screen.
 //! - [`capture`]: record tapes, screenshots, exit: for scripts.
@@ -22,6 +24,7 @@
 // ANCHOR_END: allow
 
 pub mod capture;
+pub mod character;
 pub mod debug;
 pub mod drum;
 pub mod edit;

@@ -154,8 +154,8 @@ character's ability lives in an animation, a mesh or a collider shape. The origi
 game learned this the hard way. Its simulator let a hand grab a ledge 2.4 m from the
 hips while a real arm reaches about 1 m, and the animation had to cheat by blending.
 Here `arm_reach` is 1.0 m. The ledge grab of Step 3 measures reach with exactly that
-number (Chapter 10), and the animation of Step 8 will have to follow the referee, not
-the other way around.
+number (Chapter 10), and the animation of Step 8 follows the referee, not the other way
+around: its skeleton is built from `Params` (Chapter 20).
 
 **Durations are counted in ticks where the rule is about ticks.** `coyote_ticks`,
 `jump_buffer_ticks`, `slide_ticks` and `stumble_ticks` are integers. They are

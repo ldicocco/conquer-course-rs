@@ -103,7 +103,7 @@ the server never call them. That constraint shaped every decision about what to 
 | "Ask AI for ideas" | replaced | seeded local search, judged by the simulator |
 | Dojo and Labs | core (a few lessons) | lessons computed by the simulator |
 | Leaderboard and server replay | later | the same crate on a server |
-| Rigged characters, motion | later | open assets and a two-bone IK formula |
+| Rigged characters, motion | core (Step 8) | a skeleton generated from the referee's numbers, clips from state, a two-bone IK formula |
 | Photo to 3D, text to character | dropped | pieces built from primitives |
 | AI moderation of uploads | dropped | no photos or free text in shared content |
 
@@ -163,6 +163,7 @@ members = [
     "crates/cc-share",
     "crates/cc-solve",
     "crates/cc-lab",
+    "crates/cc-rig",
     "crates/cc-cli",
     "crates/cc-game",
 ]
@@ -173,6 +174,7 @@ default-members = [
     "crates/cc-share",
     "crates/cc-solve",
     "crates/cc-lab",
+    "crates/cc-rig",
     "crates/cc-cli",
 ]
 ```
@@ -190,6 +192,7 @@ cc-sim = { path = "crates/cc-sim" }
 cc-share = { path = "crates/cc-share" }
 cc-solve = { path = "crates/cc-solve" }
 cc-lab = { path = "crates/cc-lab" }
+cc-rig = { path = "crates/cc-rig" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"
@@ -199,6 +202,14 @@ clap = { version = "4.6", features = ["derive"] }
 bevy = "0.20.1"
 # Only the keyboard: no gamepads, mouse or picking yet.
 leafwing-input-manager = { version = "0.22.0", default-features = false, features = ["keyboard"] }
+# The runner's rig (Step 8): vectors and quaternions from Bevy's own glam, so the
+# game passes its types straight to cc-rig. Only `std`, which Bevy already turns on:
+# any other feature (`libm` above all, which would change Bevy's math) would be
+# unified into Bevy's glam and rebuild all of Bevy. JSON for the glTF it writes;
+# `gltf` only reads that file back in tests.
+glam = { version = "0.33.12", default-features = false, features = ["std"] }
+serde_json = "1.0.154"
+gltf = { version = "1.4.1", default-features = false, features = ["names", "utils"] }
 # Share links (Step 4): pure Rust, so they build for wasm32 as well.
 base64 = "0.23.1"
 miniz_oxide = "0.9.1"
@@ -345,11 +356,11 @@ wrong.
 - A referee needs a fixed step, inputs as data (tapes), and results that are the same
   bit for bit.
 - No AI runs in the game or the server. Suggestions come from search, moderation from
-  policy, characters from open assets.
+  policy, the character from a program that builds it from the referee's numbers.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
   it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
   it too.
-- The project follows eleven steps. Steps 0–7 are built and covered by this edition.
+- The project follows eleven steps. Steps 0–8 are built and covered by this edition.
 
 ## Exercises
 

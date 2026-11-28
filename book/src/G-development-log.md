@@ -4,7 +4,7 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–7, the start of this book and the review after Step 2.
+> Steps 0–8, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -465,3 +465,58 @@ Six lessons, computed by the referee. Chapters 18 and 19 tell the story; the rec
 - **Screenshots:** native again once the session was active; one more intermittent black
   shot (the swing), fine on retry.
 - **Numbers:** 6 lesson tests.
+
+## 2026-11-28 · Step 8: characters and animation
+
+A rigged runner posed from the referee's state. Chapter 20 tells the story; the record:
+
+- **Source of the character:** neither an asset pack nor motion capture, but a program.
+  New crate `cc-rig` (on `cc-sim`, glam, libm, serde_json; no Bevy): a 16-joint skeleton
+  built from `Params` (shoulders at 1.4 m, grips 1.0 m below them), 11 keyframed clips,
+  a body of 21 solids each bound to one joint, written as `assets/characters/runner.glb`
+  (277,404 bytes: 3,852 vertices, 6,468 triangles, 9,440 bytes of animation).
+  `cc-cli rig` checks the committed file, `rig --write` rewrites it; a test compares
+  the bytes like a golden file. Blender 4 imports it (16 bones, 11 actions, 4
+  materials).
+- **Long arms:** a reach of 1.0 m from the shoulder puts the hands at knee height
+  (a person of 1.7 m reaches about 0.75 m). Kept: the skeleton shows the referee's
+  reach instead of hiding it; a test reads the reach back from the file.
+- **Determinism of a file:** quaternions and circle points from `libm`, JSON from serde
+  structs (not `json!` maps, whose order depends on a feature cargo may unify in), no
+  time stamps. The determinism lint applies to `cc-rig` with no `allow`.
+- **Fit tests failed three times on the first run:** the Hang clip's arched back put
+  the grips 21 cm off the referee's line; the slide's 1 m arms went 23 cm into the
+  floor; the run cycle sank a foot 3.8 cm between keys. Fixed by a straight back while
+  hanging, a forward and a planted arm in the slide, a mid-stance key in the run. One
+  tuning step went the wrong way (-128° instead of -142°) and the probe showed it.
+- **Clips from state:** `cc_rig::drive` maps a state to at most two clips with phases
+  (the run from the distance run, 2.6 m per cycle; the jump from vy; slide and stumble
+  from their ticks; the pull-up from the height climbed), the hanging tilt, and hand
+  targets. Free hands reach only when `hold_in_reach`/`ledge_in_reach` say a grab
+  would succeed: the pose prompts the key.
+- **Two-bone IK** by the law of cosines, clamped to the bones (never stretches); pole
+  30 cm behind the clip's elbow. Three unit tests.
+- **The game:** `CharacterPlugin` embeds the file (`EmbeddedAssetRegistry`), loads the
+  scene (`WorldAssetRoot`, Bevy 0.20's name for `SceneRoot`) and the clips into one
+  `AnimationGraph`, starts every clip paused and seeks it each frame; weights
+  cross-fade in about 1/15 s; `reach_hands` runs after `AnimationSystems` and before
+  `TransformSystems::Propagate`, with `TransformHelper` in a `ParamSet`. The capsule
+  figure and `pose_figures` left `view.rs` (Chapter 8 keeps them as listings).
+- **A rebuild of all of Bevy:** glam's default features (`all-types`) are more than
+  Bevy enables, and cargo unified them into Bevy's glam. `default-features = false`
+  with `std` only: the next build compiled two crates in 10 s.
+- **End to end over the golden runs:** every hand on its hold within 1 mm on 373
+  hanging ticks of bars and 166 of rope, and at both ledge grabs of warped. Found a rope
+  hand placed 15 cm above the holding one, 1.15 m from its shoulder; with the old line
+  back, the test fails with "rope tick 412: Left 0.15000035 m off".
+- **Script options:** `--zoom` (the follow camera closer) and `--no-ui` (no HUD, drum
+  lane or screens), for close-ups; a ghost tape shifted 3 s keeps the ghost out of
+  frame. Debug gizmos, drawn at z = 0.9 in front of the lane, look offset from the
+  figure at close zoom (perspective), not a bug.
+- **Screenshots:** three of about thirty native ones came out black (15,057 bytes) and
+  were retaken. The browser build runs the character (headless Chrome, no console
+  errors); module 55.5 MB, 14.5 MB with gzip.
+- **Clippy:** two `too_many_arguments` allows replaced by a split observer and a
+  `SystemParam` (`Referee`).
+- **Numbers:** 16 tests in `cc-rig` (3 IK, 13 integration).
+

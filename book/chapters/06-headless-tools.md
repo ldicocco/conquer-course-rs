@@ -121,6 +121,11 @@ enum Command {
         #[arg(long, default_value = "gaps")]
         course: String,
     },
+    /// Check the runner's glTF file against the rig builder, or rewrite it (Step 8).
+    Rig {
+        #[arg(long)]
+        write: bool,
+    },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
         #[command(subcommand)]

@@ -1,7 +1,7 @@
 # Further Reading
 
 > [!NOTE]
-> This list grows with the project. It covers the sources of Steps 0–3 and the ones
+> This list grows with the project. It covers the sources of Steps 0–8 and the ones
 > the plan relies on for later steps.
 
 ## The original
@@ -62,6 +62,19 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - On the pendulum's exact period and the arithmetic-geometric mean: J. M. Borwein and
   P. B. Borwein, *Pi and the AGM*, Wiley, 1987 (Chapter 18).
 
+## Characters and animation
+
+*Bevy Beyond Games* does not cover skeletal animation; Step 8 (Chapter 20) used these.
+
+- The glTF 2.0 specification, Khronos Group:
+  <https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html>. The GLB container,
+  accessors, skins and inverse bind matrices, and animation samplers.
+- Bevy's animation examples for 0.20 (`examples/animation/` in the Bevy repository:
+  `animated_mesh`, `animation_graph`, `custom_skinned_mesh`):
+  <https://github.com/bevyengine/bevy/tree/v0.20.1/examples/animation>.
+- The article's section "One skeleton, so courses still work", and its regret about
+  an animation that "had to cheat by blending" (Chapter 20).
+
 ## Crates
 
 - Bevy 0.20.1: <https://bevy.org>, <https://docs.rs/bevy/0.20.1>.
@@ -70,6 +83,10 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - libm 0.2, a pure-Rust port of musl's math library, for the simulator's `sinf`,
   `cosf` and `atan2f` (Chapters 5 and 11): <https://docs.rs/libm>.
 - clap: <https://docs.rs/clap>.
+- glam 0.33, Bevy's vector math, used directly by `cc-rig` (Chapter 20):
+  <https://docs.rs/glam/0.33.12>.
+- serde_json, for the glTF file's JSON, and gltf 1.4 (read back in tests only)
+  (Chapter 20): <https://docs.rs/serde_json>, <https://docs.rs/gltf/1.4.1>.
 - base64 0.23 (share links, Chapter 13): <https://docs.rs/base64>.
 - miniz_oxide 0.9, pure-Rust deflate, which builds for WebAssembly unchanged:
   <https://docs.rs/miniz_oxide>.
