@@ -2,15 +2,19 @@
 //!
 //! The golden tapes are replayed through `RunPlugin` in a headless app, once from the
 //! tape and once through `HeldInput`, as the keyboard would deliver them. Any missed or
-//! doubled tick, or input applied to the wrong tick, changes the final hash.
+//! doubled tick, or input applied to the wrong tick, changes the final hash. Step 4
+//! adds the ghost, which must match the run tick for tick, and the restart.
 
 use std::path::Path;
 use std::time::Duration;
 
 use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
-use cc_game::run::{HeldInput, InputSource, Run, RunPlugin};
-use cc_sim::{Golden, TICK_HZ};
+use cc_game::run::{
+    Ghost, GhostOrigin, GhostRun, HeldInput, InputSource, Phase, Run, RunPlugin,
+};
+use cc_sim::{Golden, SimState, TICK_HZ, Tape, Track};
 
 // ANCHOR: helpers
 fn golden(name: &str) -> Golden {
@@ -21,10 +25,11 @@ fn golden(name: &str) -> Golden {
 
 fn app(name: &str, source: InputSource, frame: Duration) -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((MinimalPlugins, StatesPlugin))
         .add_plugins(RunPlugin {
             course: cc_game::load_course(name).unwrap(),
             source,
+            start: Phase::Running,
         })
         .insert_resource(TimeUpdateStrategy::ManualDuration(frame));
     app
@@ -89,3 +94,77 @@ fn live_input_path_matches_golden() {
     }
 }
 // ANCHOR_END: live
+
+// ANCHOR: ghost_lockstep
+#[test]
+fn the_ghost_steps_in_lockstep_with_the_run() {
+    // The ghost replays the same tape as the run: at every frame, at any frame rate,
+    // the two must be the same state, bit for bit.
+    for frame in [
+        Duration::from_secs_f64(1.0 / 60.0),
+        Duration::from_millis(27),
+    ] {
+        for name in ["training", "rope", "cannons"] {
+            let g = golden(name);
+            let mut app = app(name, InputSource::Replay(g.tape.clone()), frame);
+            let track = Track::new(&cc_game::load_course(name).unwrap());
+            let ghost =
+                GhostRun::new(&track, g.tape.clone(), GhostOrigin::File).unwrap();
+            assert_eq!(ghost.summary, g.expected, "{name}: the ghost's own replay");
+            app.insert_resource(Ghost(Some(ghost)));
+            for _ in 0..20_000 {
+                app.update();
+                let world = app.world();
+                let run = &world.resource::<Run>().current;
+                let ghost = &world.resource::<Ghost>().0.as_ref().unwrap().current;
+                assert_eq!(ghost, run, "{name} at {frame:?}, tick {}", run.tick);
+                if world.resource::<Run>().summary.is_some() {
+                    break;
+                }
+            }
+            assert_eq!(app.world().resource::<Run>().summary, Some(g.expected));
+        }
+    }
+}
+// ANCHOR_END: ghost_lockstep
+
+// ANCHOR: restart_test
+#[test]
+fn entering_countdown_restarts_the_run_and_rewinds_the_ghost() {
+    let g = golden("training");
+    let frame = Duration::from_secs_f64(1.0 / 60.0);
+    let mut app = app("training", InputSource::Replay(g.tape.clone()), frame);
+    let track = Track::new(&cc_game::load_course("training").unwrap());
+    let ghost = GhostRun::new(&track, g.tape.clone(), GhostOrigin::Shared).unwrap();
+    app.insert_resource(Ghost(Some(ghost)));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert!(app.world().resource::<Run>().current.tick > 100);
+    app.world_mut()
+        .resource_mut::<NextState<Phase>>()
+        .set(Phase::Countdown);
+    app.update();
+    let world = app.world();
+    assert_eq!(*world.resource::<State<Phase>>().get(), Phase::Countdown);
+    let run = world.resource::<Run>();
+    assert_eq!(run.current, SimState::spawn(&track));
+    assert_eq!(run.tape, Tape::new(track.fingerprint));
+    let ghost = world.resource::<Ghost>().0.as_ref().unwrap();
+    assert_eq!(ghost.current, SimState::spawn(&track));
+    // No tick happens during the countdown.
+    app.update();
+    assert_eq!(app.world().resource::<Run>().current.tick, 0);
+}
+// ANCHOR_END: restart_test
+
+#[test]
+fn builtin_courses_are_the_course_files() {
+    for (name, course) in cc_game::builtin_courses() {
+        let path = cc_game::courses_dir().join(format!("{name}.course.ron"));
+        let text = std::fs::read_to_string(path).unwrap();
+        let file = cc_sim::Course::parse_with(&text, ron::from_str).unwrap();
+        assert_eq!(course, &file, "{name}");
+        assert_eq!(cc_game::builtin_name(course), Some(*name));
+    }
+}

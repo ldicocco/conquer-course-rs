@@ -8,8 +8,13 @@ description = "The Bevy app: draws the course, reads the keyboard and steps cc-s
 
 [dependencies]
 cc-sim.workspace = true
+cc-share.workspace = true
 bevy.workspace = true
 leafwing-input-manager.workspace = true
 serde.workspace = true
 ron.workspace = true
 clap.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+web-sys.workspace = true

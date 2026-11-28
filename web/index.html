@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ConquerCourse</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #9fc6eb; overflow: hidden; }
+    /* Bevy follows the canvas's parent (fit_canvas_to_parent). */
+    main { position: fixed; inset: 0; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center;
+               font: 20px system-ui, sans-serif; color: #1e293b; }
+  </style>
+</head>
+<body>
+  <main><canvas id="game" tabindex="0"></canvas></main>
+  <div id="loading">Loading ConquerCourse...</div>
+  <script type="module">
+    import init from "./cc-game.js";
+    const canvas = document.getElementById("game");
+    // Keys go to the game once the canvas has focus.
+    canvas.addEventListener("pointerdown", () => canvas.focus());
+    // Bevy's event loop runs from init(); hide the message once the first frame is up.
+    requestAnimationFrame(function wait() {
+      if (canvas.width > 0 && canvas.dataset.started) {
+        document.getElementById("loading").remove();
+      } else {
+        requestAnimationFrame(wait);
+      }
+    });
+    init().catch((e) => {
+      // winit ends the module's start function with an exception on purpose
+      // ("Using exceptions for control flow"); that is not a failure.
+      if (!String(e).includes("Using exceptions for control flow")) {
+        document.getElementById("loading").textContent = "Could not start: " + e;
+        throw e;
+      }
+    });
+    canvas.dataset.started = "1";
+    canvas.focus();
+  </script>
+</body>
+</html>

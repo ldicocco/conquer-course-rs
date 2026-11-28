@@ -21,7 +21,7 @@ Bevy 0.20.
 The book and the project are written together. The project follows a plan in eleven
 steps, from a table of moves and obstacles (Step 0) to a server that replays every
 ranked run (Step 9) and optional extras (Step 10). Each step becomes one or more
-chapters once it is built, never before. This edition covers Steps 0 to 3:
+chapters once it is built, never before. This edition covers Steps 0 to 4:
 
 - **Part I** explains the project and its first decision, the table of moves and
   obstacles.
@@ -31,8 +31,10 @@ chapters once it is built, never before. This edition covers Steps 0 to 3:
   wiring, the 3D view, and the instruments (debug view and HUD).
 - **Part IV** fills the table: warped walls and ledges, bars, ropes and the lache,
   trampolines and cannonballs.
+- **Part V** makes runs worth sharing: a ghost, links that carry a run, and the game
+  in a browser.
 
-Parts V to IX are planned and appear in the contents of `book/README.md`; the
+Parts VI to IX are planned and appear in the contents of `book/README.md`; the
 outline in `book/OUTLINE.md` gives their scope. The appendices started on the first
 day and grow with every step. They are partial by design, and each says which steps
 it covers.

@@ -44,20 +44,35 @@ const GROUND_DEPTH: f32 = 3.0;
 /// hide a runner standing against its face (Step 3's tall walls did).
 const WALL_FRONT: f32 = 0.2;
 
-/// The runner's root, at the feet, interpolated between ticks.
+/// Whose figure it is (Step 4): the live runner or the ghost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    Runner,
+    Ghost,
+}
+
+/// A figure's root, at the feet, interpolated between ticks.
+#[derive(Component)]
+pub struct Figure(pub Who);
+
+/// The runner's root: the camera and the debug view follow it.
 #[derive(Component)]
 pub struct PlayerView;
 
-/// The part of the figure that leans and crouches, pivoting at the feet.
+/// The part of a figure that leans and crouches, pivoting at the feet.
 #[derive(Component)]
-struct Pose;
+struct Pose(Who);
 
 #[derive(Component)]
 struct FollowCamera;
 
 /// The arms, shown only while the hands hold or reach (Step 3).
 #[derive(Component)]
-struct Arms;
+struct Arms(Who);
+
+/// The root of everything drawn for the course; replaced when the course changes.
+#[derive(Component)]
+struct CourseView;
 
 /// A rope's pivot at its anchor; `hold` is its index in `Track::holds`, `drawn` the
 /// angle it is drawn at.
@@ -79,7 +94,12 @@ type CameraTransform<'w, 's> = Single<
     'w,
     's,
     &'static mut Transform,
-    (With<FollowCamera>, Without<PlayerView>, Without<Pose>),
+    (
+        With<FollowCamera>,
+        Without<PlayerView>,
+        Without<Figure>,
+        Without<Pose>,
+    ),
 >;
 ```
 
@@ -93,7 +113,9 @@ center, so a runner pressed against a 4 m face is not hidden behind it.
 The same block declares the marker components. `PlayerView` marks the runner's root
 entity, `Pose` the child that leans and crouches, and `FollowCamera` the camera.
 (`Arms`, `RopeView` and `BallView` are Step 3's, for the figure's arms, ropes and
-cannonballs.) Bevy queries select entities by components, so markers are how systems
+cannonballs. `Who`, `Figure` and `CourseView` are Step 4's: there are two figures since
+then, the runner and the ghost, and the course can be replaced from the menu;
+Chapter 13.) Bevy queries select entities by components, so markers are how systems
 find "the runner" and "the camera". The `CameraTransform` alias is there for clippy; the
 camera section explains it.
 
@@ -109,30 +131,31 @@ impl Plugin for ViewPlugin {
                 brightness: 600.0,
                 ..default()
             })
-            .add_systems(Startup, (spawn_scene, spawn_course, spawn_player))
-            .add_systems(Update, (place_player, pose_player, follow_camera).chain())
+            .add_systems(Startup, (spawn_scene, spawn_figures))
+            .add_systems(
+                Update,
+                spawn_course.run_if(resource_changed::<ActiveCourse>),
+            )
+            .add_systems(Update, (place_figures, pose_figures, follow_camera).chain())
             .add_systems(Update, (swing_ropes, place_balls));
     }
 }
 ```
 
-Three startup systems build the scene once, and three update systems run every frame,
-chained so that they run in order: place the runner, pose it, then move the camera to
-where the runner now is. Without the chain, the camera could follow last frame's
+Two startup systems build the camera, the light and the figures once. The course is
+built in `Update` whenever `ActiveCourse` changes, which includes the first frame (a
+resource that was just added counts as changed) and, since Step 4, every change of
+course in the menu. Three update systems run every frame, chained so that they run in
+order: place the figures, pose them, then move the camera to where the runner now is. Without the chain, the camera could follow last frame's
 position, one frame of lag that shows up as jitter. The two systems outside the chain,
 `swing_ropes` and `place_balls`, came with Step 3 (Chapters 11 and 12).
 
 The camera and the sun:
 
 ```rust
-fn spawn_scene(mut commands: Commands, active: Res<ActiveCourse>) {
-    let (x, y) = active.course.spawn;
-    commands.spawn((
-        FollowCamera,
-        Camera3d::default(),
-        Transform::from_xyz(x + 3.0, y + 2.6, 11.0)
-            .looking_at(Vec3::new(x + 3.0, y + 1.0, 0.0), Vec3::Y),
-    ));
+fn spawn_scene(mut commands: Commands) {
+    // Placed by `spawn_course`, at the course's spawn.
+    commands.spawn((FollowCamera, Camera3d::default()));
     commands.spawn((
         DirectionalLight {
             illuminance: 9_000.0,
@@ -151,8 +174,9 @@ fn spawn_scene(mut commands: Commands, active: Res<ActiveCourse>) {
 }
 ```
 
-The camera starts 11 m in front of the lane (positive z), 2.6 m above the spawn and 3 m
-ahead of it, looking slightly down at the lane. The directional light has shadows on,
+The camera is placed by `spawn_course`, so that it jumps to a new course's spawn: 11 m
+in front of the lane (positive z), 2.6 m above the spawn and 3 m ahead of it, looking
+slightly down at the lane. The directional light has shadows on,
 coming from the upper left and slightly toward the camera so that shadows fall on the
 ground in front of walls and beams, where the player can see them. A cascade shadow
 configuration with a 60 m maximum distance keeps shadow resolution where the action is.
@@ -160,7 +184,9 @@ configuration with a 60 m maximum distance keeps shadow resolution where the act
 
 ### The pieces
 
-`spawn_course` turns the course's pieces into boxes. It looks the course up in
+`spawn_course` turns the course's pieces into boxes, under one root entity that a
+change of course despawns with everything below it (Chapter 13). It looks the course up
+in
 `ActiveCourse` (Chapter 7) and reads `Course`, not `Track`, because it needs to know
 what each piece *is* (ground, wall or beam) to color it, while `Track` has only solid
 boxes, which since Step 3 carry what touching them does but not what they are
@@ -181,17 +207,11 @@ for piece in &active.course.pieces {
                 y0,
                 y1: top,
             };
-            spawn_box(
-                &mut commands,
-                &mut meshes,
-                ground.clone(),
-                solid,
-                LANE_DEPTH,
-            );
+            spawn_box(commands, meshes, ground.clone(), solid, LANE_DEPTH);
         }
         Piece::Wall { x0, x1, top } => {
             let material = wall.clone();
-            spawn_wall(&mut commands, &mut meshes, material, (x0, x1), top, pit);
+            spawn_wall(commands, meshes, material, (x0, x1), top, pit);
         }
         Piece::LowBeam {
             x0,
@@ -201,13 +221,7 @@ for piece in &active.course.pieces {
         } => {
             let (y0, y1) = (bottom, bottom + thickness);
             let solid = Aabb { x0, x1, y0, y1 };
-            spawn_box(
-                &mut commands,
-                &mut meshes,
-                beam.clone(),
-                solid,
-                LANE_DEPTH + 0.6,
-            );
+            spawn_box(commands, meshes, beam.clone(), solid, LANE_DEPTH + 0.6);
             // Posts at both ends, behind and in front of the lane: decoration only.
             for x in [x0 + 0.1, x1 - 0.1] {
                 for z in [-(LANE_DEPTH * 0.5 + 0.2), LANE_DEPTH * 0.5 + 0.2] {
@@ -225,18 +239,11 @@ for piece in &active.course.pieces {
         }
         Piece::WarpedWall { x0, x1, top } => {
             let material = warped.clone();
-            spawn_wall(&mut commands, &mut meshes, material, (x0, x1), top, pit);
+            spawn_wall(commands, meshes, material, (x0, x1), top, pit);
             // A pale lip along the top of the face: what the hands grab.
             let material = lip_color.clone();
             let lip = (x0 - 0.03, x0 + 0.12);
-            spawn_wall(
-                &mut commands,
-                &mut meshes,
-                material,
-                lip,
-                top + 0.02,
-                top - 0.1,
-            );
+            spawn_wall(commands, meshes, material, lip, top + 0.02, top - 0.1);
         }
         Piece::Bars {
             x0,
@@ -307,20 +314,14 @@ for piece in &active.course.pieces {
                 y0: top - GROUND_DEPTH,
                 y1: top - 0.06,
             };
-            spawn_box(&mut commands, &mut meshes, post.clone(), frame, LANE_DEPTH);
+            spawn_box(commands, meshes, post.clone(), frame, LANE_DEPTH);
             let bed = Aabb {
                 x0: x0 + 0.05,
                 x1: x1 - 0.05,
                 y0: top - 0.06,
                 y1: top,
             };
-            spawn_box(
-                &mut commands,
-                &mut meshes,
-                bed_color.clone(),
-                bed,
-                LANE_DEPTH,
-            );
+            spawn_box(commands, meshes, bed_color.clone(), bed, LANE_DEPTH);
         }
         Piece::Cannon { x, y, radius, .. } => {
             // Beside the lane, pointing at the start; the balls fly in the lane.
@@ -358,7 +359,7 @@ Step 3:
 ```rust
 /// A box covering `solid` in the lane, `depth` deep across it.
 fn spawn_box(
-    commands: &mut Commands,
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     material: Handle<StandardMaterial>,
     solid: Aabb,
@@ -438,85 +439,143 @@ and a dark band for the eyes. Two details make it more than a capsule:
 - The eye band is on the +x side of the head, so you can tell which way the runner
   faces.
 
-Step 3 added a pair of raised arms, hidden unless the hands hold or reach. The
-structure matters more than the shapes:
+Step 3 added a pair of raised arms, hidden unless the hands hold or reach. Step 4 made
+the function build any figure from a palette, so the ghost is the same figure in one
+see-through material (Chapter 13). The structure matters more than the shapes:
 
 ```rust
-/// A placeholder figure, 1.7 m tall: navy gi, red belt and headband. Proper rigged
-/// characters come in Step 8.
-fn spawn_player(
+/// The figure's colors: navy gi, red belt and headband, skin, dark eyes.
+struct Palette {
+    gi: Handle<StandardMaterial>,
+    red: Handle<StandardMaterial>,
+    skin: Handle<StandardMaterial>,
+    dark: Handle<StandardMaterial>,
+}
+
+/// Two figures: the runner, and the ghost in one pale, see-through material.
+fn spawn_figures(
     mut commands: Commands,
-    run: Res<Run>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let gi = materials.add(Color::srgb(0.12, 0.17, 0.38));
-    let gi_arms = gi.clone();
-    let red = materials.add(Color::srgb(0.85, 0.12, 0.12));
-    let skin = materials.add(Color::srgb(0.93, 0.76, 0.62));
-    let dark = materials.add(Color::srgb(0.05, 0.05, 0.06));
-    commands.spawn((
-        Name::new("Runner"),
-        PlayerView,
-        Transform::from_xyz(run.current.x, run.current.y, 0.0),
-        Visibility::default(),
-        children![(
-            Pose,
+    let runner = Palette {
+        gi: materials.add(Color::srgb(0.12, 0.17, 0.38)),
+        red: materials.add(Color::srgb(0.85, 0.12, 0.12)),
+        skin: materials.add(Color::srgb(0.93, 0.76, 0.62)),
+        dark: materials.add(Color::srgb(0.05, 0.05, 0.06)),
+    };
+    let glass = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.8, 0.9, 1.0, 0.35),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    let ghost = Palette {
+        gi: glass.clone(),
+        red: glass.clone(),
+        skin: glass.clone(),
+        dark: glass,
+    };
+    let runner = spawn_figure(&mut commands, &mut meshes, runner, Who::Runner, ());
+    commands
+        .entity(runner)
+        .insert((Name::new("Runner"), PlayerView));
+    // A ghost casts no shadow.
+    let ghost = spawn_figure(
+        &mut commands,
+        &mut meshes,
+        ghost,
+        Who::Ghost,
+        NotShadowCaster,
+    );
+    commands.entity(ghost).insert(Name::new("Ghost"));
+}
+
+/// A placeholder figure, 1.7 m tall. Proper rigged characters come in Step 8.
+/// `extra` goes on every mesh of it.
+fn spawn_figure(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: Palette,
+    who: Who,
+    extra: impl Bundle + Clone,
+) -> Entity {
+    let Palette {
+        gi,
+        red,
+        skin,
+        dark,
+    } = palette;
+    commands
+        .spawn((
+            Figure(who),
             Transform::default(),
-            Visibility::default(),
-            children![
-                // Body: capsule from 0.07 to 1.43 m.
-                (
-                    Mesh3d(meshes.add(Capsule3d::new(0.18, 1.0))),
-                    MeshMaterial3d(gi),
-                    Transform::from_xyz(0.0, 0.75, 0.0),
-                ),
-                (
-                    Mesh3d(meshes.add(Cylinder::new(0.19, 0.07))),
-                    MeshMaterial3d(red.clone()),
-                    Transform::from_xyz(0.0, 0.85, 0.0),
-                ),
-                // Head: top at 1.70 m.
-                (
-                    Mesh3d(meshes.add(Sphere::new(0.15))),
-                    MeshMaterial3d(skin),
-                    Transform::from_xyz(0.0, 1.55, 0.0),
-                ),
-                (
-                    Mesh3d(meshes.add(Cylinder::new(0.155, 0.05))),
-                    MeshMaterial3d(red),
-                    Transform::from_xyz(0.0, 1.62, 0.0),
-                ),
-                // Eyes: a dark band on the face, which shows where the runner looks.
-                (
-                    Mesh3d(meshes.add(Cuboid::new(0.04, 0.04, 0.16))),
-                    MeshMaterial3d(dark),
-                    Transform::from_xyz(0.14, 1.56, 0.0),
-                ),
-                // Arms raised from the shoulders (1.4 m) to the hands (2.4 m): shown
-                // while hanging, climbing or running up a wall.
-                (
-                    Arms,
-                    Mesh3d(meshes.add(Capsule3d::new(0.05, 0.9))),
-                    MeshMaterial3d(gi_arms),
-                    Transform::from_xyz(0.0, 1.9, 0.0),
-                    Visibility::Hidden,
-                ),
-            ],
-        )],
-    ));
+            Visibility::Hidden,
+            children![(
+                Pose(who),
+                Transform::default(),
+                Visibility::default(),
+                children![
+                    // Body: capsule from 0.07 to 1.43 m.
+                    (
+                        Mesh3d(meshes.add(Capsule3d::new(0.18, 1.0))),
+                        MeshMaterial3d(gi.clone()),
+                        Transform::from_xyz(0.0, 0.75, 0.0),
+                        extra.clone(),
+                    ),
+                    (
+                        Mesh3d(meshes.add(Cylinder::new(0.19, 0.07))),
+                        MeshMaterial3d(red.clone()),
+                        Transform::from_xyz(0.0, 0.85, 0.0),
+                        extra.clone(),
+                    ),
+                    // Head: top at 1.70 m.
+                    (
+                        Mesh3d(meshes.add(Sphere::new(0.15))),
+                        MeshMaterial3d(skin),
+                        Transform::from_xyz(0.0, 1.55, 0.0),
+                        extra.clone(),
+                    ),
+                    (
+                        Mesh3d(meshes.add(Cylinder::new(0.155, 0.05))),
+                        MeshMaterial3d(red),
+                        Transform::from_xyz(0.0, 1.62, 0.0),
+                        extra.clone(),
+                    ),
+                    // Eyes: a dark band on the face, which shows where the runner
+                    // looks.
+                    (
+                        Mesh3d(meshes.add(Cuboid::new(0.04, 0.04, 0.16))),
+                        MeshMaterial3d(dark),
+                        Transform::from_xyz(0.14, 1.56, 0.0),
+                        extra.clone(),
+                    ),
+                    // Arms raised from the shoulders (1.4 m) to the hands (2.4 m):
+                    // shown while hanging, climbing or running up a wall.
+                    (
+                        Arms(who),
+                        Mesh3d(meshes.add(Capsule3d::new(0.05, 0.9))),
+                        MeshMaterial3d(gi),
+                        Transform::from_xyz(0.0, 1.9, 0.0),
+                        extra.clone(),
+                        Visibility::Hidden,
+                    ),
+                ],
+            )],
+        ))
+        .id()
 }
 ```
 
-The root entity, with `PlayerView`, has its origin at the feet and is moved to the
-simulator's position every frame. Its only child, with `Pose`, also has its origin at
+The root entity, with `Figure` (and, for the runner, `PlayerView`), has its origin at
+the feet and is moved to the simulator's position every frame. Its only child, with `Pose`, also has its origin at
 the feet and is rotated and scaled to show the runner's mode. The meshes are children of
 `Pose`, positioned in the figure's own frame (the head at 1.55 m, and so on).
 
-![The runner is a three-level hierarchy: place_player writes the root's position, pose_player writes the Pose child's rotation, scale and shift, and the meshes never move relative to Pose.](../images/ch08-runner.svg)
+![A figure is a three-level hierarchy: place_figures writes the root's position, pose_figures writes the Pose child's rotation, scale and shift, and the meshes never move relative to Pose.](../images/ch08-runner.svg)
 
-The split gives each system one transform to own. `place_player` writes the root's
-translation, `pose_player` writes the pose's rotation, scale and translation, and
+The split gives each system one transform to own. `place_figures` writes the root's
+translation, `pose_figures` writes the pose's rotation, scale and translation, and
 Bevy's transform propagation combines them. Because the pose pivots at the feet, a lean
 tips the figure about the point where it touches the ground, as a person's would, and a
 squash (scale in y below 1) makes the figure shorter from the top down, which reads as
@@ -538,16 +597,33 @@ The standard fix is to draw a state *between* the last two ticks, weighted by ho
 the clock has advanced past the last one:
 
 ```rust
-/// Draw the runner between the last two ticks, by the fixed clock's overstep: smooth
+/// The states before and after the last tick of a figure; `None` if there is no
+/// ghost.
+fn states<'a>(who: Who, run: &'a Run, ghost: &'a Ghost) -> Option<[&'a SimState; 2]> {
+    match who {
+        Who::Runner => Some([&run.prev, &run.current]),
+        Who::Ghost => ghost.0.as_ref().map(|g| [&g.prev, &g.current]),
+    }
+}
+
+/// Draw each figure between its last two ticks, by the fixed clock's overstep: smooth
 /// motion at any frame rate from a 120 Hz simulation.
-fn place_player(
+fn place_figures(
     run: Res<Run>,
+    ghost: Res<Ghost>,
     fixed: Res<Time<Fixed>>,
-    mut player: Single<&mut Transform, With<PlayerView>>,
+    mut figures: Query<(&Figure, &mut Transform, &mut Visibility)>,
 ) {
     let a = fixed.overstep_fraction();
-    let (p, c) = (&run.prev, &run.current);
-    player.translation = Vec3::new(p.x + (c.x - p.x) * a, p.y + (c.y - p.y) * a, 0.0);
+    for (&Figure(who), mut transform, mut visibility) in &mut figures {
+        let Some([p, c]) = states(who, &run, &ghost) else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        *visibility = Visibility::Inherited;
+        transform.translation =
+            Vec3::new(p.x + (c.x - p.x) * a, p.y + (c.y - p.y) * a, 0.0);
+    }
 }
 ```
 
@@ -572,10 +648,13 @@ Two details from Chapter 7 make the interpolation safe:
 
 - A new run sets `prev = current` (in `Run::new`), so the first frame doesn't
   interpolate from wherever the previous run ended.
-- When the run is over, `step_run` keeps copying `current` into `prev`, so the runner
-  doesn't keep sliding between its last two states.
+- When the run is over, `prev` is set to `current` (in Step 2 by `step_run` on every
+  later tick, since Step 4 once on entering the `Ended` phase), so the runner doesn't
+  keep sliding between its last two states.
 
-Only x and y are interpolated. Everything else the view reads, such as the mode and the
+Since Step 4, `states` returns the pair of states for either figure, the run's or the
+ghost's, and a figure with no states (no ghost) is hidden. Only x and y are
+interpolated. Everything else the view reads, such as the mode and the
 facing, comes from `current`, because it is discrete: there is no "half airborne". The
 pose smoothing below hides the moment a mode changes.
 
@@ -587,68 +666,79 @@ with three numbers: a lean angle, a vertical squash and, for slides, a forward s
 ```rust
 /// Lean, crouch, slide and hang: a stand-in for animation (Step 8), driven by the
 /// state.
-fn pose_player(
+fn pose_figures(
     run: Res<Run>,
+    ghost: Res<Ghost>,
     active: Res<ActiveCourse>,
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut pose: Single<&mut Transform, (With<Pose>, Without<PlayerView>)>,
-    mut arms: Single<&mut Visibility, With<Arms>>,
+    mut poses: Query<(&Pose, &mut Transform), Without<Figure>>,
+    mut arms: Query<(&Arms, &mut Visibility)>,
 ) {
-    let s = &run.current;
     let p = &active.track.params;
-    let facing = if s.facing < 0 {
-        std::f32::consts::PI
-    } else {
-        0.0
-    };
-    **arms = if matches!(
-        s.mode,
-        Mode::Hanging { .. } | Mode::Ledge { .. } | Mode::WallRun
-    ) {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    };
-    // Hanging: the figure lies on the line from the feet to the hands, at the
-    // simulator's angle, drawn exactly (no smoothing) so the hands stay on the hold.
-    if let Mode::Hanging { angle, .. } = s.mode {
-        let a = match run.prev.mode {
-            Mode::Hanging { angle: before, .. } => {
-                before + (angle - before) * fixed.overstep_fraction()
-            }
-            _ => angle,
+    for (&Arms(who), mut visibility) in &mut arms {
+        let Some([_, s]) = states(who, &run, &ghost) else {
+            continue;
         };
-        pose.rotation = Quat::from_rotation_z(a) * Quat::from_rotation_y(facing);
-        pose.scale = Vec3::ONE;
-        pose.translation = Vec3::ZERO;
-        return;
+        *visibility = if matches!(
+            s.mode,
+            Mode::Hanging { .. } | Mode::Ledge { .. } | Mode::WallRun
+        ) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
     }
-    // Angles about z; positive leans back (toward -x when facing +x).
-    let speed = (s.vx.abs() / p.run_speed).min(1.0);
-    // While sliding the figure lies feet first: shift it forward over the hitbox.
-    let shift = if matches!(s.mode, Mode::Sliding { .. }) {
-        0.55 * f32::from(s.facing)
-    } else {
-        0.0
-    };
-    let (lean, crouch) = match s.mode {
-        Mode::Running => (-0.18 * speed, 1.0),
-        Mode::Airborne if s.bracing => (-0.1, 0.78),
-        Mode::Airborne => (-0.12, 0.94),
-        // Lying back so the figure is about slide_height tall.
-        Mode::Sliding { .. } => (1.1, 1.0),
-        Mode::Stumbling { .. } => (-0.55, 0.85),
-        // Leaning into the wall, arms up.
-        Mode::WallRun => (-0.2, 1.0),
-        Mode::Ledge { .. } => (-0.08, 1.0),
-        Mode::Hanging { .. } | Mode::Fallen | Mode::Finished => (0.0, 1.0),
-    };
-    let target = Quat::from_rotation_y(facing) * Quat::from_rotation_z(lean);
-    let k = 1.0 - (-18.0 * time.delta_secs()).exp();
-    pose.rotation = pose.rotation.slerp(target, k);
-    pose.scale = pose.scale.lerp(Vec3::new(1.0, crouch, 1.0), k);
-    pose.translation = pose.translation.lerp(Vec3::new(shift, 0.0, 0.0), k);
+    for (&Pose(who), mut pose) in &mut poses {
+        let Some([before, s]) = states(who, &run, &ghost) else {
+            continue;
+        };
+        let facing = if s.facing < 0 {
+            std::f32::consts::PI
+        } else {
+            0.0
+        };
+        // Hanging: the figure lies on the line from the feet to the hands, at the
+        // simulator's angle, drawn exactly (no smoothing) so the hands stay on the
+        // hold.
+        if let Mode::Hanging { angle, .. } = s.mode {
+            let a = match before.mode {
+                Mode::Hanging { angle: was, .. } => {
+                    was + (angle - was) * fixed.overstep_fraction()
+                }
+                _ => angle,
+            };
+            pose.rotation = Quat::from_rotation_z(a) * Quat::from_rotation_y(facing);
+            pose.scale = Vec3::ONE;
+            pose.translation = Vec3::ZERO;
+            continue;
+        }
+        // Angles about z; positive leans back (toward -x when facing +x).
+        let speed = (s.vx.abs() / p.run_speed).min(1.0);
+        // While sliding the figure lies feet first: shift it forward over the hitbox.
+        let shift = if matches!(s.mode, Mode::Sliding { .. }) {
+            0.55 * f32::from(s.facing)
+        } else {
+            0.0
+        };
+        let (lean, crouch) = match s.mode {
+            Mode::Running => (-0.18 * speed, 1.0),
+            Mode::Airborne if s.bracing => (-0.1, 0.78),
+            Mode::Airborne => (-0.12, 0.94),
+            // Lying back so the figure is about slide_height tall.
+            Mode::Sliding { .. } => (1.1, 1.0),
+            Mode::Stumbling { .. } => (-0.55, 0.85),
+            // Leaning into the wall, arms up.
+            Mode::WallRun => (-0.2, 1.0),
+            Mode::Ledge { .. } => (-0.08, 1.0),
+            Mode::Hanging { .. } | Mode::Fallen | Mode::Finished => (0.0, 1.0),
+        };
+        let target = Quat::from_rotation_y(facing) * Quat::from_rotation_z(lean);
+        let k = 1.0 - (-18.0 * time.delta_secs()).exp();
+        pose.rotation = pose.rotation.slerp(target, k);
+        pose.scale = pose.scale.lerp(Vec3::new(1.0, crouch, 1.0), k);
+        pose.translation = pose.translation.lerp(Vec3::new(shift, 0.0, 0.0), k);
+    }
 }
 ```
 
@@ -759,7 +849,10 @@ mut camera: Single<
 The `Without` filters are needed because the same system reads the runner's transform,
 and Bevy refuses to run a system whose queries could alias a mutable component. Clippy
 called the type "very complex", and the `CameraTransform` alias in the markers block
-gives it a name. *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint queries.
+gives it a name. Step 4 added `Without<Figure>`, because the pose and placement systems
+now query every figure, and keeping `Without<PlayerView>` turned out to matter
+(Chapter 13 tells how). *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint
+queries.
 Volume 3, Chapter 4 builds full inspection cameras with orbit and zoom, which this
 game doesn't need yet.
 
@@ -831,7 +924,7 @@ window hashes stayed the same.
   heights are the simulator's, so on-screen edges are the referee's edges.
 - The runner is a hierarchy: the root carries the interpolated position, the `Pose`
   child the lean, squash and slide shift, and the meshes are fixed relative to it.
-- `place_player` interpolates x and y between `prev` and `current` by
+- `place_figures` interpolates x and y between `prev` and `current` by
   `Time<Fixed>::overstep_fraction()`, trading one tick of latency for smooth motion at
   any frame rate.
 - Pose and camera use exponential smoothing with $k = 1 - e^{-r \Delta t}$, which
@@ -843,7 +936,7 @@ window hashes stayed the same.
 
 ## Exercises
 
-1. Replace the interpolation in `place_player` with extrapolation
+1. Replace the interpolation in `place_figures` with extrapolation
    (`current + velocity * overstep`) and replay the training tape. Where does the
    runner visibly snap?
    *Hint:* look at the frames around the wall jump and the landing after the drop, when

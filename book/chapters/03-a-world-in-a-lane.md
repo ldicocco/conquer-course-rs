@@ -356,7 +356,9 @@ pub struct Course {
     /// Falling below this y ends the run.
     #[serde(default = "default_kill_y")]
     pub kill_y: f32,
-    #[serde(default)]
+    /// Left out when written if it is [`Params::EARTH`], as course files leave it out
+    /// (Step 4: it is most of a shared course's size).
+    #[serde(default, skip_serializing_if = "Params::is_earth")]
     pub params: Params,
     pub pieces: Vec<Piece>,
 }

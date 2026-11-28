@@ -4,12 +4,12 @@ digraph G {
          color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
   edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
 
-  runner [label="Runner\nPlayerView + Transform\n(feet, interpolated x, y)", fillcolor="#dbeafe", color="#1d4ed8"];
-  pose [label="Pose + Transform\n(lean, crouch, slide shift)", fillcolor="#dbeafe", color="#1d4ed8"];
+  runner [label="Figure(Who) + Transform\n(feet, interpolated x, y)", fillcolor="#dbeafe", color="#1d4ed8"];
+  pose [label="Pose(Who) + Transform\n(lean, crouch, slide shift)", fillcolor="#dbeafe", color="#1d4ed8"];
   body [label="capsule\nbody"]; belt [label="cylinder\nbelt"]; head [label="sphere\nhead"];
   band [label="cylinder\nheadband"]; eyes [label="cuboid\neyes"];
-  place [label="place_player", fillcolor="#ffedd5", color="#c2410c"];
-  posesys [label="pose_player", fillcolor="#ffedd5", color="#c2410c"];
+  place [label="place_figures", fillcolor="#ffedd5", color="#c2410c"];
+  posesys [label="pose_figures", fillcolor="#ffedd5", color="#c2410c"];
   runner -> pose; pose -> body; pose -> belt; pose -> head; pose -> band; pose -> eyes;
   place -> runner [style=dashed, label="writes"]; posesys -> pose [style=dashed, label="writes"];
 }

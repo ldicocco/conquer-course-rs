@@ -249,7 +249,7 @@ define its look:
 
 ```rust
 /// Bevy's built-in font covers ASCII only, so the HUD sticks to it.
-fn label(size: f32) -> (TextFont, TextColor) {
+pub(crate) fn label(size: f32) -> (TextFont, TextColor) {
     (
         TextFont {
             font_size: FontSize::Px(size),
@@ -259,7 +259,7 @@ fn label(size: f32) -> (TextFont, TextColor) {
     )
 }
 
-fn panel() -> BackgroundColor {
+pub(crate) fn panel() -> BackgroundColor {
     BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.6))
 }
 ```
@@ -274,7 +274,7 @@ instead, which keeps the game free of font assets for now.
 The panel is a translucent dark background, so white text stays readable over the light
 sky and the green ground alike.
 
-Three text nodes make up the HUD:
+Two text nodes make up the HUD:
 
 ```rust
 fn spawn_hud(mut commands: Commands) {
@@ -288,17 +288,6 @@ fn spawn_hud(mut commands: Commands) {
             left: px(12),
             top: px(12),
             padding: UiRect::axes(px(10), px(6)),
-            ..default()
-        },
-    ));
-    commands.spawn((
-        Banner,
-        Text::new(""),
-        label(32.0),
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(30),
-            top: percent(32),
             ..default()
         },
     ));
@@ -317,14 +306,14 @@ fn spawn_hud(mut commands: Commands) {
 }
 ```
 
-- **Stats**, top left in a panel: course, time, position, speed, mode and recent events.
-- **Banner**, in the middle of the screen, empty until the run ends.
+- **Stats**, top left in a panel: course, time, position, speed, mode, the ghost and
+  recent events.
 - **Help**, bottom left in a panel: the keys (two lines since Step 3 added Q and E).
 
-All three are absolutely positioned `Node`s with a `Text`. Positioning the banner by
-percentages (30% from the left, 32% from the top) keeps it in the middle of the screen
-at any window size and clear of the stats panel, whose height grows with the event
-list. *Bevy Beyond Games*, Volume 1, Chapter 21 explains `Node` layout and units.
+Both are absolutely positioned `Node`s with a `Text`. *Bevy Beyond Games*, Volume 1,
+Chapter 21 explains `Node` layout and units. Until Step 4 there was a third node, a
+banner in the middle of the screen that showed the result; it now belongs to the
+game's phases, with the menu and the countdown (Chapter 13).
 
 The update system rewrites the text every frame:
 
@@ -334,8 +323,8 @@ fn update_hud(
     active: Res<ActiveCourse>,
     log: Res<EventLog>,
     source: Res<InputSource>,
-    mut stats: Single<&mut Text, (With<Stats>, Without<Banner>)>,
-    mut banner: Single<&mut Text, (With<Banner>, Without<Stats>)>,
+    ghost: Res<Ghost>,
+    mut stats: Single<&mut Text, With<Stats>>,
 ) {
     let s = &run.current;
     let p = &active.track.params;
@@ -389,6 +378,19 @@ fn update_hud(
     } else {
         ""
     };
+    // Where the ghost is: ahead or behind, or its time once it has finished.
+    let ghost = match &ghost.0 {
+        Some(g) if g.current.mode == Mode::Finished => {
+            format!("\nghost finished in {:.2} s", seconds(g.current.tick))
+        }
+        Some(g) if g.current.mode == Mode::Fallen => "\nghost fell".to_string(),
+        Some(g) => {
+            let gap = g.current.x - s.x;
+            let side = if gap >= 0.0 { "ahead" } else { "behind" };
+            format!("\nghost {:.1} m {side}", gap.abs())
+        }
+        None => String::new(),
+    };
     let recent: Vec<String> = log
         .0
         .iter()
@@ -399,10 +401,10 @@ fn update_hud(
     stats.0 = format!(
         "{}{replay}\n\
          time {:>6.2} s    x {:>6.1} / {:.0} m\n\
-         speed {:>4.1} m/s [{bar}]{reach}{warped}\n\
+         speed {:>4.1} m/s [{bar}]{reach}{warped}{ghost}\n\
          {}\n\
          {}",
-        active.course.name,
+        crate::display_name(&active.course),
         seconds(s.tick),
         s.x,
         active.course.finish_x,
@@ -410,13 +412,6 @@ fn update_hud(
         mode_name(s.mode),
         recent.join("\n"),
     );
-    banner.0 = match run.summary.map(|r| r.outcome) {
-        Some(Outcome::Finished) => {
-            format!("Finished in {:.2} s - R to run again", seconds(s.tick))
-        }
-        Some(Outcome::Fell) => "Fell - R to try again".to_string(),
-        _ => String::new(),
-    };
 }
 ```
 
@@ -432,16 +427,15 @@ Line by line, the stats panel shows:
 - the mode in words (`running`, `in the air`, `sliding`, `crawling` for a slide that
   ended under a beam, `stumbling`, `fell`, `finished`, and Step 3's
   `running up the wall`, `hanging (Q)`, `hanging (E)` and `pulling up`);
+- since Step 4, where the ghost is: so many meters ahead or behind, or its time once
+  it has finished (Chapter 13);
 - the last four events from the `EventLog`, newest first, with their times.
-
-The banner reads the run's summary: `Finished in 11.72 s - R to run again`, or
-`Fell - R to try again`.
 
 Rewriting a `String` every frame is not free, but it is a few hundred bytes. The HUD
 does it unconditionally rather than tracking which values changed, because the time
 changes every frame anyway.
 
-![The end of the training course: the banner reads "Finished in 11.72 s - R to run again", the stats show 80.0 of 80 m, and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop.](../images/screens/ch09_finish.png)
+![The end of the training course: the stats show 80.0 of 80 m and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop; since Step 4 the result in the middle ("Finished in 11.72 s") and the keys under it come from the game's phases.](../images/screens/ch09_finish.png)
 
 ## Unattended runs
 
@@ -494,12 +488,27 @@ struct Args {
     /// Tick of the screenshot (default, and at the latest: when the run ends).
     #[arg(long)]
     shot_tick: Option<u32>,
+    /// Take the screenshot this many frames after it is due.
+    #[arg(long, default_value_t = 0)]
+    shot_wait: u32,
     /// Exit when the run ends.
     #[arg(long)]
     exit_on_end: bool,
     /// Start with the debug view hidden.
     #[arg(long)]
     no_debug: bool,
+    /// Race this tape as the ghost (a .tape.ron or a golden file).
+    #[arg(long)]
+    ghost: Option<PathBuf>,
+    /// Play a share link: a whole URL or its query string (quote it in the shell).
+    #[arg(long, conflicts_with = "course")]
+    link: Option<String>,
+    /// Keep no best runs: load none from ~/.conquer-course/, save none.
+    #[arg(long)]
+    fresh: bool,
+    /// Printed in front of share links, e.g. the address of the web build.
+    #[arg(long, default_value = "")]
+    share_base: String,
 }
 ```
 
@@ -526,21 +535,17 @@ meaningless, and the result would look like a bug. The input source is chosen wi
 check:
 
 ```rust
+// A tape recorded on another course would replay as nonsense: refuse it.
+let tape_for_course = |path: &PathBuf| -> Result<Tape, String> {
+    let tape = cc_game::load_tape(path)?;
+    if tape.course != course.fingerprint() {
+        return Err(format!("{} was recorded on another course", path.display()));
+    }
+    Ok(tape)
+};
 let source = match &args.tape {
     None => InputSource::Live,
-    Some(path) => match cc_game::load_tape(path) {
-        Ok(tape) if tape.course == course.fingerprint() => {
-            InputSource::Replay(tape)
-        }
-        Ok(_) => {
-            eprintln!("error: {} was recorded on another course", path.display());
-            return ExitCode::FAILURE;
-        }
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
-    },
+    Some(path) => InputSource::Replay(tape_for_course(path)?),
 };
 ```
 
@@ -551,41 +556,55 @@ with the loaded course's fingerprint before opening a window:
 error: crates/cc-sim/tests/golden/training.golden.ron was recorded on another course
 ```
 
-The rest of `main` assembles the app from the plugins of this part:
+Since Step 4, `main` first gathers everything into a `Launch` (from these options
+natively, from the page's address in a browser; Chapter 13), then assembles the app
+from the plugins of this part and the next:
 
 ```rust
-let mut app = App::new();
-app.add_plugins(DefaultPlugins.set(WindowPlugin {
-    primary_window: Some(Window {
-        title: format!("ConquerCourse · {}", course.name),
+fn run(launch: Launch) -> ExitCode {
+    // A replay starts at once (scripts, screenshots); play starts at the menu.
+    let start = match launch.source {
+        InputSource::Replay(_) => Phase::Running,
+        InputSource::Live => Phase::Menu,
+    };
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: format!("ConquerCourse · {}", cc_game::display_name(&launch.course)),
+            // In a browser: draw into the page's canvas and follow its size.
+            canvas: Some("#game".to_string()),
+            fit_canvas_to_parent: true,
+            ..default()
+        }),
         ..default()
-    }),
-    ..default()
-}))
-.add_plugins((
-    RunPlugin { course, source },
-    KeyboardPlugin,
-    ViewPlugin,
-    DebugPlugin,
-    HudPlugin,
-    CapturePlugin(CaptureSettings {
-        record: args.record,
-        screenshot: args.screenshot,
-        shot_tick: args.shot_tick,
-        exit_on_end: args.exit_on_end,
-    }),
-));
-if args.no_debug {
-    app.insert_resource(cc_game::debug::DebugView { enabled: false });
-}
-match app.run() {
-    AppExit::Success => ExitCode::SUCCESS,
-    AppExit::Error(_) => ExitCode::FAILURE,
+    }))
+    .add_plugins((
+        RunPlugin {
+            course: launch.course,
+            source: launch.source,
+            start,
+        },
+        KeyboardPlugin,
+        ViewPlugin,
+        DebugPlugin,
+        HudPlugin,
+        FlowPlugin(launch.flow),
+        CapturePlugin(launch.capture),
+    ))
+    .insert_resource(Ghost(launch.ghost))
+    .insert_resource(DebugView {
+        enabled: launch.debug,
+    });
+    match app.run() {
+        AppExit::Success => ExitCode::SUCCESS,
+        AppExit::Error(_) => ExitCode::FAILURE,
+    }
 }
 ```
 
 `--no-debug` works by inserting a `DebugView` resource after the plugins are added,
-which replaces the default the debug plugin initialized. The exit code follows the
+which replaces the default the debug plugin initialized; the ghost is put in place the
+same way. The exit code follows the
 app's: a scripted run that fails to start or ends with an error returns failure to the
 shell.
 
@@ -603,6 +622,9 @@ pub struct CaptureSettings {
     pub screenshot: Option<PathBuf>,
     /// ...at this tick, or when the run ends if that comes first; then exit.
     pub shot_tick: Option<u32>,
+    /// ...and this many frames later (Step 4: the menu never ticks, and the results
+    /// appear a frame after the run ends).
+    pub shot_wait: u32,
     /// Exit when the run ends (after the screenshot, if any).
     pub exit_on_end: bool,
 }
@@ -610,6 +632,8 @@ pub struct CaptureSettings {
 #[derive(Resource, Default)]
 struct CaptureState {
     shot_taken: bool,
+    /// Frames left before the screenshot, once it is due.
+    shot_in: Option<u32>,
     /// Frames left before exiting, so the screenshot has time to reach the disk.
     exit_in: Option<u32>,
 }
@@ -690,7 +714,16 @@ fn take_screenshot(
         || settings
             .shot_tick
             .is_some_and(|tick| run.current.tick >= tick);
-    if due {
+    if due && state.shot_in.is_none() {
+        state.shot_in = Some(settings.shot_wait);
+    }
+    if let Some(frames) = &mut state.shot_in
+        && *frames > 0
+    {
+        *frames -= 1;
+        return;
+    }
+    if state.shot_in == Some(0) {
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path.clone()));
@@ -714,7 +747,10 @@ it means spawning an entity with `Screenshot::primary_window()` and attaching Be
 is checked in `Update`, after the frame's fixed ticks have run, so a screenshot
 requested at tick 690 at 60 fps can be taken at tick 691: the fixed loop ran two ticks
 in that frame and passed 690 in between. The printed line reports the actual tick
-(`screenshot at tick 691` for the slide in Chapter 8).
+(`screenshot at tick 691` for the slide in Chapter 8). Step 4 added `--shot-wait N`,
+which takes the shot N frames after it is due: the menu never ticks, so a shot of it
+is due at tick 0, before anything is drawn, and the results appear a frame after the
+run ends.
 
 The third exits:
 
@@ -776,7 +812,8 @@ The banner moved too, as a precaution rather than a fix: it moved twice. It star
 fixed offset from the top, `top: px(190)`, then `px(200)`. With a full event list the
 stats panel is about 175 pixels tall, so a fixed offset that close to it would collide
 with the panel as soon as the panel grew. It moved to the middle of the screen,
-`left: percent(30), top: percent(32)`, which can't collide with the panel.
+`left: percent(30), top: percent(32)`, which can't collide with the panel. Step 4
+centered it across the whole width and gave it, alone, a text shadow (Chapter 13).
 
 The fourth problem, the third in the HUD, came from the next screenshot, mid-jump on
 the gaps course. The stats
@@ -810,8 +847,8 @@ again for the book with the same commands.
 - Two futures are predicted every frame by cloning `SimState` and stepping it with
   `cc_sim::step`: keep holding (green or red) and jump now (yellow or orange; since
   Step 3, let go now while hanging), with landing markers. The cost is microseconds.
-- The HUD is three `bevy_ui` text nodes: stats in a panel, a centered result banner, and
-  a help line. It uses ASCII only, because Bevy's built-in font has no other glyphs.
+- The HUD is two `bevy_ui` text nodes: stats in a panel and a help line (Step 2 had a
+  third, the result banner, which Step 4 moved to the game's phases). It uses ASCII only, because Bevy's built-in font has no other glyphs.
 - `--tape`, `--record`, `--screenshot`, `--shot-tick`, `--exit-on-end` and `--no-debug`
   make the game scriptable. Tapes are checked against the course's fingerprint.
 - The capture plugin prints the summary, writes the tape, takes the screenshot when due

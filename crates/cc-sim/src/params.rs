@@ -283,6 +283,13 @@ pub struct BadParam {
     pub rule: &'static str,
 }
 
+impl Params {
+    /// For serde's `skip_serializing_if`, which passes a reference.
+    pub fn is_earth(&self) -> bool {
+        *self == Params::EARTH
+    }
+}
+
 impl Default for Params {
     fn default() -> Self {
         Params::EARTH

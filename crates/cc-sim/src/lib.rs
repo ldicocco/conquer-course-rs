@@ -25,7 +25,9 @@ pub use course::{Course, CourseError, Piece, Track};
 pub use input::Input;
 pub use params::{BadParam, Params};
 pub use sim::{Events, Hand, Mode, SimState, hold_in_reach, ledge_in_reach, step};
-pub use tape::{Golden, Outcome, RunSummary, Tape, replay, summarize};
+pub use tape::{
+    BadTape, Golden, Outcome, RunSummary, Tape, WrongCourse, replay, summarize,
+};
 
 // ANCHOR: constants
 /// Ticks per simulated second.

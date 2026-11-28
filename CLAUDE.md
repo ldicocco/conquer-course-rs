@@ -11,9 +11,10 @@ side-scrolling ninja-course game around **one deterministic 120 Hz simulator** t
 judges everything: play, ghosts, solvability search, timing windows, lessons and
 server-side checks of submitted runs.
 
-Done: Steps 0–3 (`cc-sim`, `cc-cli`, `cc-game`; all obstacles of the primitives table,
-eight courses with golden tapes). Next: Step 4, runs, ghosts and sharing (states, ghost
-replay, share links, the WebAssembly build).
+Done: Steps 0–4 (`cc-sim`, `cc-share`, `cc-cli`, `cc-game`, `web/`; all obstacles of
+the primitives table, eight courses with golden tapes; phases, ghost, best runs, share
+links, the browser build). Next: Step 5, the solver (`cc-solve`: search over decision
+points, greedy and A*, timing windows, resumable search).
 
 ## Non-negotiable rules
 
@@ -23,7 +24,8 @@ replay, share links, the WebAssembly build).
    article did with an LLM (course suggestions, moderation) are done by search and
    by policy.
 2. **`cc-sim` never depends on Bevy** (or on any format crate; only `serde` and
-   `libm`). The game, the solver, the CLI and the server all link it. Keep `SimState`
+   `libm`). Formats live beside it: `cc-share` (base64, deflate) for links. The game,
+   the solver, the CLI and the server all link it. Keep `SimState`
    small and `Clone`, because search copies it at every branch; state that only one
    mode needs goes in that `Mode` variant.
 3. **Determinism.** In `cc-sim`:
@@ -46,8 +48,11 @@ replay, share links, the WebAssembly build).
    `every_implemented_cell_has_a_test` fails until you do.
 6. **The game never decides anything.** `cc-game` only reads `Run`, writes
    `HeldInput`, and draws. Gameplay rules go into `cc-sim`. `RunPlugin` (src/run.rs)
-   must stay headless-capable; `cc-game/tests/replay.rs` proves the fixed-step wiring
-   reproduces the golden hashes at several frame rates. Keep that test passing.
+   must stay headless-capable (`MinimalPlugins` + `StatesPlugin`, start in
+   `Phase::Running`); `cc-game/tests/replay.rs` proves the fixed-step wiring reproduces
+   the golden hashes at several frame rates and keeps the ghost in lockstep. Keep it
+   passing. Anything read from outside (links, stored runs) is checked and replayed
+   before it is believed.
 7. **Reach comes from `Params`**, never from meshes or animations. Animation (Step 8)
    follows the simulator's state and never feeds back into it.
 
@@ -63,6 +68,10 @@ cargo fmt --all
 cargo run -p cc-cli -- golden               # verify golden replays
 cargo run -p cc-cli -- run <course> <tape> --trace 12
 cargo run -p cc-cli --release -- bench training
+cargo run -p cc-cli -- link check '?course=training&tape=...'
+cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # node
+web/build.sh && python3 -m http.server --directory web/dist 8080          # browser
+# Scripts: --fresh (no saved best runs), --ghost <tape>, --shot-wait N (menu shots).
 ```
 
 Toolchain: Rust 1.100 (pinned in `rust-toolchain.toml`), edition 2024. Dev builds use
@@ -84,6 +93,9 @@ opt-level 1 for our code and 3 for dependencies (Bevy). `default-members` exclud
   the root `Cargo.toml` (`[workspace.dependencies]`).
 - Bevy's built-in font covers ASCII only: no arrows, bullets or block characters in
   HUD text.
+- wasm-bindgen is pinned (`=0.2.130`) to the installed CLI; bump both together.
+  Code for the browser only goes behind `cfg(target_arch = "wasm32")` (see
+  `store.rs`); the built-in courses are compiled in (`cc_game::BUILTIN`).
 - The `clippy.toml` determinism lint applies to the whole workspace. `cc-game` allows it
   at crate level (the view's smoothing is not part of the referee). Don't add that
   allow to `cc-sim`.

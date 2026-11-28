@@ -1,7 +1,7 @@
 # Appendix F · Glossary
 
 > [!NOTE]
-> This glossary grows with the project. It covers the terms of Steps 0–3. Terms marked
+> This glossary grows with the project. It covers the terms of Steps 0–4. Terms marked
 > *(planned)* belong to later steps and are listed so that early chapters can use them.
 
 **Attached body.** A body held by its hands, hanging from a bar, a rope or a ledge
@@ -12,6 +12,10 @@
 RIGHT, and press JUMP or DOWN (since Step 3, also grab or let go) at the last moment
 that still works. Not the solver. Chapters 6 and 11.
 
+**Base64url.** Base64 with the URL-safe alphabet (`A-Z a-z 0-9 - _`) and no padding:
+binary data as text that goes into a query string without escaping. Share links use it
+for tapes and inline courses. Chapter 13.
+
 **Base input.** What the autopilot holds when it has nothing to decide: RIGHT, and
 DOWN as well while falling, so every landing is braced. Since Step 3 it also keeps
 holding on to what it holds and takes a hold ahead when one is in reach. Chapters 6
@@ -19,6 +23,10 @@ and 11.
 
 **Brace.** Holding DOWN in the air before landing. A landing faster than
 `hard_landing_speed` is clean with a brace and a stumble without one. Chapter 4.
+
+**Built-in course.** One of the eight courses compiled into the game, so that a link
+can name it and the browser, which has no files, can play it. A course counts as
+built in only if its fingerprint is the built-in one's. Chapter 13.
 
 **Cannonball.** A hazard that a `Cannon` piece fires along the lane toward the start.
 Its position at any tick is a formula of the course's seed, so it is never stored in
@@ -71,8 +79,9 @@ long frames take. In Bevy, the `FixedUpdate` schedule. Chapters 1 and 7.
 wall. It goes through Step 1's five phases, which since Step 3 are in `fly`. Compare
 *attached body*. Chapter 10.
 
-**Ghost** *(planned)*. A second runner drawn translucent, driven by a recorded tape.
-Chapter 13.
+**Ghost.** A second runner drawn see-through, driven by a recorded tape through the
+same referee, in lockstep with the run and never touching it. It is the fastest
+finished run known for the course, yours or a shared one. Chapter 13.
 
 **Golden file.** A tape with the exact result (outcome, ticks, final hash) it must
 reproduce, committed to the repository and checked by tests. Chapter 5.
@@ -106,6 +115,9 @@ above it, which the hands can catch and pull up onto. Chapter 10.
 **Lip.** The top edge of a warped wall, caught as a ledge at the top of a wall run.
 Chapter 10.
 
+**Lockstep.** The ghost and the run at the same tick after every frame. The ghost's
+system steps it until its tick equals the run's, rather than once per call. Chapter 13.
+
 **Look-ahead.** In the autopilot, the distance a rollout must cover safely for an
 action to count as working. Chapter 6.
 
@@ -121,6 +133,9 @@ the free hand takes the next bar when the swing brings it within reach. Chapter 
 **Overstep.** The part of a fixed step that has accumulated but not yet run; as a
 fraction of the step, the weight for drawing between the last two states.
 Chapter 8.
+
+**Phase.** Where the game is: `Menu`, `Countdown`, `Running` or `Ended`, a Bevy state.
+Ticks happen only while `Running`; entering `Countdown` restarts the run. Chapter 13.
 
 **Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (Step 1), and
 `WarpedWall`, `Bars`, `Rope`, `Trampoline` or `Cannon` (Step 3). Chapters 3 and 10.
@@ -145,6 +160,10 @@ Chapters 6 and 9.
 **Semi-implicit Euler.** Updating velocity from acceleration first, then position from
 the new velocity. Stable and cheap; its error is explained in Chapter 5.
 
+**Share link.** A URL whose query string carries a course (`course=<name>` or
+`custom=<deflated RON>`) and optionally a run (`tape=<base64url>`). The receiver checks
+and replays the run before racing it. Chapter 13.
+
 **SOCD.** Simultaneous opposite cardinal directions: LEFT and RIGHT held together.
 Resolved to neutral. Chapter 4.
 
@@ -157,6 +176,10 @@ versions. Chapter 5.
 
 **Status.** In the primitives table: *Implemented*, *Planned* or *NotApplicable*.
 Chapter 2.
+
+**Store.** Where best runs are kept between sessions: a file per course in
+`~/.conquer-course/` natively, `localStorage` in a browser, keyed by the course's
+fingerprint. Chapter 13.
 
 **Stumble.** The state after a hard landing without a brace, or a cannonball hit on
 the ground: slowed, with no control, for `stumble_ticks`. Chapters 4 and 12.
@@ -182,6 +205,10 @@ unchanged. Chapter 10.
 
 **Track.** A course compiled for stepping: solid boxes sorted by x, the parameters and
 the fingerprint, and since Step 3 the ledges, holds and cannons. Chapters 3 and 10.
+
+**Varint.** A number written in as few bytes as it needs (LEB128: seven bits per
+byte, low bits first, the high bit set on every byte but the last). The binary tape
+format is pairs of varints. Chapter 13.
 
 **Wall run.** Running up the curved face of a warped wall: hitting it at
 `wall_run_min_speed` or faster turns horizontal speed into upward speed, and the feet

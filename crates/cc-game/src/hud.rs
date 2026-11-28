@@ -1,16 +1,14 @@
-//! Text on screen: time, speed and state; recent events; how to play; the result.
+//! Text on screen: time, speed and state; the ghost; recent events; how to play. The
+//! banner and the menu belong to the game's phases (`flow.rs`).
 
 use bevy::prelude::*;
-use cc_sim::{Events, Hand, Mode, Outcome, Piece, seconds};
+use cc_sim::{Events, Hand, Mode, Piece, seconds};
 
 use crate::keyboard::HELP;
-use crate::run::{ActiveCourse, EventLog, InputSource, Run};
+use crate::run::{ActiveCourse, EventLog, Ghost, InputSource, Run};
 
 #[derive(Component)]
 struct Stats;
-
-#[derive(Component)]
-struct Banner;
 
 pub struct HudPlugin;
 
@@ -23,7 +21,7 @@ impl Plugin for HudPlugin {
 
 // ANCHOR: label_panel
 /// Bevy's built-in font covers ASCII only, so the HUD sticks to it.
-fn label(size: f32) -> (TextFont, TextColor) {
+pub(crate) fn label(size: f32) -> (TextFont, TextColor) {
     (
         TextFont {
             font_size: FontSize::Px(size),
@@ -33,7 +31,7 @@ fn label(size: f32) -> (TextFont, TextColor) {
     )
 }
 
-fn panel() -> BackgroundColor {
+pub(crate) fn panel() -> BackgroundColor {
     BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.6))
 }
 // ANCHOR_END: label_panel
@@ -50,17 +48,6 @@ fn spawn_hud(mut commands: Commands) {
             left: px(12),
             top: px(12),
             padding: UiRect::axes(px(10), px(6)),
-            ..default()
-        },
-    ));
-    commands.spawn((
-        Banner,
-        Text::new(""),
-        label(32.0),
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(30),
-            top: percent(32),
             ..default()
         },
     ));
@@ -128,8 +115,8 @@ fn update_hud(
     active: Res<ActiveCourse>,
     log: Res<EventLog>,
     source: Res<InputSource>,
-    mut stats: Single<&mut Text, (With<Stats>, Without<Banner>)>,
-    mut banner: Single<&mut Text, (With<Banner>, Without<Stats>)>,
+    ghost: Res<Ghost>,
+    mut stats: Single<&mut Text, With<Stats>>,
 ) {
     let s = &run.current;
     let p = &active.track.params;
@@ -185,6 +172,21 @@ fn update_hud(
     } else {
         ""
     };
+    // ANCHOR: ghost_hud
+    // Where the ghost is: ahead or behind, or its time once it has finished.
+    let ghost = match &ghost.0 {
+        Some(g) if g.current.mode == Mode::Finished => {
+            format!("\nghost finished in {:.2} s", seconds(g.current.tick))
+        }
+        Some(g) if g.current.mode == Mode::Fallen => "\nghost fell".to_string(),
+        Some(g) => {
+            let gap = g.current.x - s.x;
+            let side = if gap >= 0.0 { "ahead" } else { "behind" };
+            format!("\nghost {:.1} m {side}", gap.abs())
+        }
+        None => String::new(),
+    };
+    // ANCHOR_END: ghost_hud
     let recent: Vec<String> = log
         .0
         .iter()
@@ -195,10 +197,10 @@ fn update_hud(
     stats.0 = format!(
         "{}{replay}\n\
          time {:>6.2} s    x {:>6.1} / {:.0} m\n\
-         speed {:>4.1} m/s [{bar}]{reach}{warped}\n\
+         speed {:>4.1} m/s [{bar}]{reach}{warped}{ghost}\n\
          {}\n\
          {}",
-        active.course.name,
+        crate::display_name(&active.course),
         seconds(s.tick),
         s.x,
         active.course.finish_x,
@@ -206,12 +208,5 @@ fn update_hud(
         mode_name(s.mode),
         recent.join("\n"),
     );
-    banner.0 = match run.summary.map(|r| r.outcome) {
-        Some(Outcome::Finished) => {
-            format!("Finished in {:.2} s - R to run again", seconds(s.tick))
-        }
-        Some(Outcome::Fell) => "Fell - R to try again".to_string(),
-        _ => String::new(),
-    };
 }
 // ANCHOR_END: update_hud

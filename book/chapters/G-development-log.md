@@ -4,7 +4,7 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–3, the start of this book and the review after Step 2.
+> Steps 0–4, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -288,3 +288,57 @@ planned, 28 not applicable. Chapters 10–12 tell the story; the record:
 - **Numbers:** 36 cell tests (35 cells and the completeness check), 20 unit tests in
   `cc-sim`, eight golden courses replayed through Bevy at three frame rates;
   `cc-cli bench training` 58.6 M steps/s, `bench bars` 58.0 M steps/s.
+
+## 2026-11-28 · Step 4: runs, ghosts and sharing
+
+Phases, the ghost, share links, best runs and the browser build. Chapter 13 tells the
+story; the record:
+
+- **The referee changed by one function.** `Tape::check` (and `Input::ALL`) for tapes
+  from outside; the golden test checks every golden tape with it. `Course::params` is
+  no longer written when it is `Params::EARTH` (`skip_serializing_if`): reading, the
+  fingerprint and every golden file are unchanged.
+- **Measured before choosing a format.** `cc-cli link make` on the eight golden runs:
+  RON 44–277 bytes, binary 11–65, deflated binary 13–70 (it saved 3–6 bytes on three
+  tapes and cost 2–5 on five). Tapes are not compressed; the plan's zstd was dropped.
+  A course in a link was 467 characters for the one-piece `flat`, almost all of it the
+  31 `Params` fields; after `skip_serializing_if`, 120, and 224 for `training`.
+- **New crate `cc-share`:** binary tape (format byte, fingerprint, varint pairs),
+  base64url, deflated RON courses without their names (no free text in shared
+  content), `Link::parse` with names that are never paths and a 64 KiB inflate limit.
+  Tests: varints at every width, damaged bytes (every prefix, every single-byte change)
+  never panic, links round-trip, and every golden run survives a link, named and
+  inline.
+- **`cc-cli link make` and `link check`;** a tampered link is rejected as "unknown
+  button", a tape under another course's name as a fingerprint mismatch.
+- **Golden replays on WebAssembly:** `tests/golden_wasm.rs`, the eight golden files
+  compiled in, run under node by `wasm-bindgen-test-runner`. Passed on the first run.
+- **Phases** on Bevy states (`Menu`, `Countdown`, `Running`, `Ended`). `RestartRun` and
+  `ApplyRestart` removed: a restart is entering `Countdown`, and `StateTransition`
+  (after `PreUpdate`, before the fixed loop) gives the guarantee the set gave.
+- **Ghost:** `GhostRun` replays its tape once when made (check and time), then steps
+  to the run's tick in `FixedUpdate`. Tests: lockstep with the run, bit for bit, at 60
+  and about 37 frames per second; a restart rewinds both. Rule: the ghost is the
+  fastest finished run known for the course.
+- **Store:** best runs as link text, keyed by course fingerprint, in
+  `~/.conquer-course/` or `localStorage`; replayed before they are believed.
+- **Bevy error B0001 at start-up,** not caught by the headless tests: the camera's
+  query had `Without<Figure>`, the runner's `With<PlayerView>`, and Bevy can't know
+  every `PlayerView` is a `Figure`. Found from the backtrace; the camera also excludes
+  `PlayerView` now.
+- **Screenshots found:** a blank first menu shot (the menu never ticks; `--shot-wait`
+  added), the ghost's solid shadow (`NotShadowCaster`), the banner on the edge of the
+  stats panel and an empty first line in the results panel.
+- **Browser build:** compiled for `wasm32-unknown-unknown` with no change to any
+  crate. Release `.wasm` 136 MB (65 MB of `name` section, 54 MB of code); with
+  `strip = true` 64 MB, but `wasm-bindgen` then lacked `target_features`; final: the
+  `web` profile (opt-level `s`, thin LTO), `wasm-bindgen --remove-name-section`,
+  `wasm-opt -Os`: 50 MB, 12.5 MB gzipped. About two minutes to build on an M4 Pro.
+- **Checked in headless Chrome** over the DevTools protocol from a node script: the
+  menu, a run on `flat` finished by holding → (4.49 s), the address bar becoming
+  `?course=flat&tape=AVZPhpBlfuUNAAI`, the best time back from `localStorage` after a
+  reload. The browser's run, checked natively, ended with hash `9006ce3c613b91f3`, the
+  golden one.
+- **Numbers:** 21 unit tests in `cc-sim`, 5 in `cc-share` and 1 golden-link test, 5
+  game tests (golden at three frame rates, the live path, ghost lockstep, restart,
+  built-in courses), the golden replays on wasm32.

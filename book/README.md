@@ -57,7 +57,7 @@ exist from the start and grow with every step.
 
 | | Chapter |
 |---|---|
-| 13 | Ghosts, Share Links and the Browser (planned) |
+| 13 | [Ghosts, Share Links and the Browser](chapters/13-ghosts-links-browser.md) |
 
 **Part VI — The Solver**
 

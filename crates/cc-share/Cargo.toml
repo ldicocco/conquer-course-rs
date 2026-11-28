@@ -1,0 +1,13 @@
+[package]
+name = "cc-share"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Share links: a course and a run in a URL, with no server"
+
+[dependencies]
+cc-sim.workspace = true
+ron.workspace = true
+base64.workspace = true
+miniz_oxide.workspace = true

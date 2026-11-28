@@ -161,20 +161,20 @@ instead, which keeps the game free of font assets for now.
 The panel is a translucent dark background, so white text stays readable over the light
 sky and the green ground alike.
 
-Three text nodes make up the HUD:
+Two text nodes make up the HUD:
 
 ```rust
 {{#include ../../crates/cc-game/src/hud.rs:spawn_hud}}
 ```
 
-- **Stats**, top left in a panel: course, time, position, speed, mode and recent events.
-- **Banner**, in the middle of the screen, empty until the run ends.
+- **Stats**, top left in a panel: course, time, position, speed, mode, the ghost and
+  recent events.
 - **Help**, bottom left in a panel: the keys (two lines since Step 3 added Q and E).
 
-All three are absolutely positioned `Node`s with a `Text`. Positioning the banner by
-percentages (30% from the left, 32% from the top) keeps it in the middle of the screen
-at any window size and clear of the stats panel, whose height grows with the event
-list. *Bevy Beyond Games*, Volume 1, Chapter 21 explains `Node` layout and units.
+Both are absolutely positioned `Node`s with a `Text`. *Bevy Beyond Games*, Volume 1,
+Chapter 21 explains `Node` layout and units. Until Step 4 there was a third node, a
+banner in the middle of the screen that showed the result; it now belongs to the
+game's phases, with the menu and the countdown (Chapter 13).
 
 The update system rewrites the text every frame:
 
@@ -194,16 +194,15 @@ Line by line, the stats panel shows:
 - the mode in words (`running`, `in the air`, `sliding`, `crawling` for a slide that
   ended under a beam, `stumbling`, `fell`, `finished`, and Step 3's
   `running up the wall`, `hanging (Q)`, `hanging (E)` and `pulling up`);
+- since Step 4, where the ghost is: so many meters ahead or behind, or its time once
+  it has finished (Chapter 13);
 - the last four events from the `EventLog`, newest first, with their times.
-
-The banner reads the run's summary: `Finished in 11.72 s - R to run again`, or
-`Fell - R to try again`.
 
 Rewriting a `String` every frame is not free, but it is a few hundred bytes. The HUD
 does it unconditionally rather than tracking which values changed, because the time
 changes every frame anyway.
 
-![The end of the training course: the banner reads "Finished in 11.72 s - R to run again", the stats show 80.0 of 80 m, and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop.](../images/screens/ch09_finish.png)
+![The end of the training course: the stats show 80.0 of 80 m and the event list shows the finish at 11.72 s and the braced landing at 9.67 s after the drop; since Step 4 the result in the middle ("Finished in 11.72 s") and the keys under it come from the game's phases.](../images/screens/ch09_finish.png)
 
 ## Unattended runs
 
@@ -267,14 +266,17 @@ with the loaded course's fingerprint before opening a window:
 error: crates/cc-sim/tests/golden/training.golden.ron was recorded on another course
 ```
 
-The rest of `main` assembles the app from the plugins of this part:
+Since Step 4, `main` first gathers everything into a `Launch` (from these options
+natively, from the page's address in a browser; Chapter 13), then assembles the app
+from the plugins of this part and the next:
 
 ```rust
 {{#include ../../crates/cc-game/src/main.rs:app}}
 ```
 
 `--no-debug` works by inserting a `DebugView` resource after the plugins are added,
-which replaces the default the debug plugin initialized. The exit code follows the
+which replaces the default the debug plugin initialized; the ghost is put in place the
+same way. The exit code follows the
 app's: a scripted run that fails to start or ends with an error returns failure to the
 shell.
 
@@ -319,7 +321,10 @@ it means spawning an entity with `Screenshot::primary_window()` and attaching Be
 is checked in `Update`, after the frame's fixed ticks have run, so a screenshot
 requested at tick 690 at 60 fps can be taken at tick 691: the fixed loop ran two ticks
 in that frame and passed 690 in between. The printed line reports the actual tick
-(`screenshot at tick 691` for the slide in Chapter 8).
+(`screenshot at tick 691` for the slide in Chapter 8). Step 4 added `--shot-wait N`,
+which takes the shot N frames after it is due: the menu never ticks, so a shot of it
+is due at tick 0, before anything is drawn, and the results appear a frame after the
+run ends.
 
 The third exits:
 
@@ -373,7 +378,8 @@ The banner moved too, as a precaution rather than a fix: it moved twice. It star
 fixed offset from the top, `top: px(190)`, then `px(200)`. With a full event list the
 stats panel is about 175 pixels tall, so a fixed offset that close to it would collide
 with the panel as soon as the panel grew. It moved to the middle of the screen,
-`left: percent(30), top: percent(32)`, which can't collide with the panel.
+`left: percent(30), top: percent(32)`, which can't collide with the panel. Step 4
+centered it across the whole width and gave it, alone, a text shadow (Chapter 13).
 
 The fourth problem, the third in the HUD, came from the next screenshot, mid-jump on
 the gaps course. The stats
@@ -407,8 +413,8 @@ again for the book with the same commands.
 - Two futures are predicted every frame by cloning `SimState` and stepping it with
   `cc_sim::step`: keep holding (green or red) and jump now (yellow or orange; since
   Step 3, let go now while hanging), with landing markers. The cost is microseconds.
-- The HUD is three `bevy_ui` text nodes: stats in a panel, a centered result banner, and
-  a help line. It uses ASCII only, because Bevy's built-in font has no other glyphs.
+- The HUD is two `bevy_ui` text nodes: stats in a panel and a help line (Step 2 had a
+  third, the result banner, which Step 4 moved to the game's phases). It uses ASCII only, because Bevy's built-in font has no other glyphs.
 - `--tape`, `--record`, `--screenshot`, `--shot-tick`, `--exit-on-end` and `--no-debug`
   make the game scriptable. Tapes are checked against the course's fingerprint.
 - The capture plugin prints the summary, writes the tape, takes the screenshot when due

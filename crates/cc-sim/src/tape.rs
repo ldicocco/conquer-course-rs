@@ -52,6 +52,35 @@ impl Tape {
         }
     }
 
+    // ANCHOR: check
+    /// Check what [`Tape::record`] guarantees, for a tape that came from outside (a
+    /// file, a share link, a submitted run): the first change is at tick 0, ticks
+    /// strictly increase, no change repeats the input before it, and only known
+    /// buttons are held.
+    pub fn check(&self) -> Result<(), BadTape> {
+        if self.changes.first().is_none_or(|&(tick, _)| tick != 0) {
+            return Err(BadTape::NoStart);
+        }
+        for (index, pair) in self.changes.windows(2).enumerate() {
+            let [(t0, a), (t1, b)] = [pair[0], pair[1]];
+            if t1 <= t0 {
+                return Err(BadTape::TicksOutOfOrder { index: index + 1 });
+            }
+            if a == b {
+                return Err(BadTape::Repeated { index: index + 1 });
+            }
+        }
+        match self
+            .changes
+            .iter()
+            .position(|&(_, input)| input.0 & !Input::ALL.0 != 0)
+        {
+            Some(index) => Err(BadTape::UnknownButton { index }),
+            None => Ok(()),
+        }
+    }
+    // ANCHOR_END: check
+
     /// Number of presses of any button (rising edges): a rough measure of how busy a
     /// run is.
     pub fn presses(&self) -> usize {
@@ -93,6 +122,44 @@ pub struct Golden {
     pub tape: Tape,
 }
 // ANCHOR_END: golden
+
+// ANCHOR: bad_tape
+/// Why [`Tape::check`] rejected a tape. `index` is the position in `changes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadTape {
+    /// The tape is empty or does not start at tick 0.
+    NoStart,
+    TicksOutOfOrder {
+        index: usize,
+    },
+    /// A change that holds the same buttons as the change before it.
+    Repeated {
+        index: usize,
+    },
+    UnknownButton {
+        index: usize,
+    },
+}
+// ANCHOR_END: bad_tape
+
+impl fmt::Display for BadTape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BadTape::NoStart => write!(f, "a tape must start at tick 0"),
+            BadTape::TicksOutOfOrder { index } => {
+                write!(f, "change {index}: ticks must increase")
+            }
+            BadTape::Repeated { index } => {
+                write!(f, "change {index}: same input as the change before")
+            }
+            BadTape::UnknownButton { index } => {
+                write!(f, "change {index}: unknown button")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BadTape {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WrongCourse {
@@ -181,5 +248,31 @@ mod tests {
         assert_eq!(t.input_at(5), Input::RIGHT);
         assert_eq!(t.input_at(100), Input::NONE);
         assert_eq!(t.presses(), 1);
+        assert_eq!(t.check(), Ok(()));
     }
+
+    #[test]
+    // ANCHOR: check_test
+    fn check_rejects_tapes_record_cannot_make() {
+        let tape = |changes: &[(u32, Input)]| Tape {
+            course: 7,
+            changes: changes.to_vec(),
+        };
+        let (none, right) = (Input::NONE, Input::RIGHT);
+        assert_eq!(tape(&[]).check(), Err(BadTape::NoStart));
+        assert_eq!(tape(&[(5, right)]).check(), Err(BadTape::NoStart));
+        assert_eq!(
+            tape(&[(0, none), (9, right), (9, none)]).check(),
+            Err(BadTape::TicksOutOfOrder { index: 2 })
+        );
+        assert_eq!(
+            tape(&[(0, right), (4, right)]).check(),
+            Err(BadTape::Repeated { index: 1 })
+        );
+        assert_eq!(
+            tape(&[(0, none), (3, Input(1 << 9))]).check(),
+            Err(BadTape::UnknownButton { index: 1 })
+        );
+    }
+    // ANCHOR_END: check_test
 }

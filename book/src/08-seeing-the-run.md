@@ -48,7 +48,9 @@ center, so a runner pressed against a 4 m face is not hidden behind it.
 The same block declares the marker components. `PlayerView` marks the runner's root
 entity, `Pose` the child that leans and crouches, and `FollowCamera` the camera.
 (`Arms`, `RopeView` and `BallView` are Step 3's, for the figure's arms, ropes and
-cannonballs.) Bevy queries select entities by components, so markers are how systems
+cannonballs. `Who`, `Figure` and `CourseView` are Step 4's: there are two figures since
+then, the runner and the ghost, and the course can be replaced from the menu;
+Chapter 13.) Bevy queries select entities by components, so markers are how systems
 find "the runner" and "the camera". The `CameraTransform` alias is there for clippy; the
 camera section explains it.
 
@@ -58,9 +60,11 @@ The plugin installs a sky color, ambient light and the systems:
 {{#include ../../crates/cc-game/src/view.rs:plugin}}
 ```
 
-Three startup systems build the scene once, and three update systems run every frame,
-chained so that they run in order: place the runner, pose it, then move the camera to
-where the runner now is. Without the chain, the camera could follow last frame's
+Two startup systems build the camera, the light and the figures once. The course is
+built in `Update` whenever `ActiveCourse` changes, which includes the first frame (a
+resource that was just added counts as changed) and, since Step 4, every change of
+course in the menu. Three update systems run every frame, chained so that they run in
+order: place the figures, pose them, then move the camera to where the runner now is. Without the chain, the camera could follow last frame's
 position, one frame of lag that shows up as jitter. The two systems outside the chain,
 `swing_ropes` and `place_balls`, came with Step 3 (Chapters 11 and 12).
 
@@ -70,8 +74,9 @@ The camera and the sun:
 {{#include ../../crates/cc-game/src/view.rs:spawn_scene}}
 ```
 
-The camera starts 11 m in front of the lane (positive z), 2.6 m above the spawn and 3 m
-ahead of it, looking slightly down at the lane. The directional light has shadows on,
+The camera is placed by `spawn_course`, so that it jumps to a new course's spawn: 11 m
+in front of the lane (positive z), 2.6 m above the spawn and 3 m ahead of it, looking
+slightly down at the lane. The directional light has shadows on,
 coming from the upper left and slightly toward the camera so that shadows fall on the
 ground in front of walls and beams, where the player can see them. A cascade shadow
 configuration with a 60 m maximum distance keeps shadow resolution where the action is.
@@ -79,7 +84,9 @@ configuration with a 60 m maximum distance keeps shadow resolution where the act
 
 ### The pieces
 
-`spawn_course` turns the course's pieces into boxes. It looks the course up in
+`spawn_course` turns the course's pieces into boxes, under one root entity that a
+change of course despawns with everything below it (Chapter 13). It looks the course up
+in
 `ActiveCourse` (Chapter 7) and reads `Course`, not `Track`, because it needs to know
 what each piece *is* (ground, wall or beam) to color it, while `Track` has only solid
 boxes, which since Step 3 carry what touching them does but not what they are
@@ -139,22 +146,23 @@ and a dark band for the eyes. Two details make it more than a capsule:
 - The eye band is on the +x side of the head, so you can tell which way the runner
   faces.
 
-Step 3 added a pair of raised arms, hidden unless the hands hold or reach. The
-structure matters more than the shapes:
+Step 3 added a pair of raised arms, hidden unless the hands hold or reach. Step 4 made
+the function build any figure from a palette, so the ghost is the same figure in one
+see-through material (Chapter 13). The structure matters more than the shapes:
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:spawn_player}}
 ```
 
-The root entity, with `PlayerView`, has its origin at the feet and is moved to the
-simulator's position every frame. Its only child, with `Pose`, also has its origin at
+The root entity, with `Figure` (and, for the runner, `PlayerView`), has its origin at
+the feet and is moved to the simulator's position every frame. Its only child, with `Pose`, also has its origin at
 the feet and is rotated and scaled to show the runner's mode. The meshes are children of
 `Pose`, positioned in the figure's own frame (the head at 1.55 m, and so on).
 
-![The runner is a three-level hierarchy: place_player writes the root's position, pose_player writes the Pose child's rotation, scale and shift, and the meshes never move relative to Pose.](../images/ch08-runner.svg)
+![A figure is a three-level hierarchy: place_figures writes the root's position, pose_figures writes the Pose child's rotation, scale and shift, and the meshes never move relative to Pose.](../images/ch08-runner.svg)
 
-The split gives each system one transform to own. `place_player` writes the root's
-translation, `pose_player` writes the pose's rotation, scale and translation, and
+The split gives each system one transform to own. `place_figures` writes the root's
+translation, `pose_figures` writes the pose's rotation, scale and translation, and
 Bevy's transform propagation combines them. Because the pose pivots at the feet, a lean
 tips the figure about the point where it touches the ground, as a person's would, and a
 squash (scale in y below 1) makes the figure shorter from the top down, which reads as
@@ -200,10 +208,13 @@ Two details from Chapter 7 make the interpolation safe:
 
 - A new run sets `prev = current` (in `Run::new`), so the first frame doesn't
   interpolate from wherever the previous run ended.
-- When the run is over, `step_run` keeps copying `current` into `prev`, so the runner
-  doesn't keep sliding between its last two states.
+- When the run is over, `prev` is set to `current` (in Step 2 by `step_run` on every
+  later tick, since Step 4 once on entering the `Ended` phase), so the runner doesn't
+  keep sliding between its last two states.
 
-Only x and y are interpolated. Everything else the view reads, such as the mode and the
+Since Step 4, `states` returns the pair of states for either figure, the run's or the
+ghost's, and a figure with no states (no ghost) is hidden. Only x and y are
+interpolated. Everything else the view reads, such as the mode and the
 facing, comes from `current`, because it is discrete: there is no "half airborne". The
 pose smoothing below hides the moment a mode changes.
 
@@ -310,7 +321,10 @@ mut camera: Single<
 The `Without` filters are needed because the same system reads the runner's transform,
 and Bevy refuses to run a system whose queries could alias a mutable component. Clippy
 called the type "very complex", and the `CameraTransform` alias in the markers block
-gives it a name. *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint queries.
+gives it a name. Step 4 added `Without<Figure>`, because the pose and placement systems
+now query every figure, and keeping `Without<PlayerView>` turned out to matter
+(Chapter 13 tells how). *Bevy Beyond Games*, Volume 1, Chapter 3 explains disjoint
+queries.
 Volume 3, Chapter 4 builds full inspection cameras with orbit and zoom, which this
 game doesn't need yet.
 
@@ -382,7 +396,7 @@ window hashes stayed the same.
   heights are the simulator's, so on-screen edges are the referee's edges.
 - The runner is a hierarchy: the root carries the interpolated position, the `Pose`
   child the lean, squash and slide shift, and the meshes are fixed relative to it.
-- `place_player` interpolates x and y between `prev` and `current` by
+- `place_figures` interpolates x and y between `prev` and `current` by
   `Time<Fixed>::overstep_fraction()`, trading one tick of latency for smooth motion at
   any frame rate.
 - Pose and camera use exponential smoothing with $k = 1 - e^{-r \Delta t}$, which
@@ -394,7 +408,7 @@ window hashes stayed the same.
 
 ## Exercises
 
-1. Replace the interpolation in `place_player` with extrapolation
+1. Replace the interpolation in `place_figures` with extrapolation
    (`current + velocity * overstep`) and replay the training tape. Where does the
    runner visibly snap?
    *Hint:* look at the frames around the wall jump and the landing after the drop, when

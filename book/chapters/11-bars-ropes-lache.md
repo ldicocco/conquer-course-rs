@@ -1122,11 +1122,12 @@ back to vertical smoothly, for looks only, since the referee considers a free ro
 straight:
 
 ```rust
-/// A rope follows the simulator's angle while someone hangs from it. A free rope is not
-/// simulated (the referee treats it as hanging straight); the view lets it settle back
-/// smoothly, for looks only.
+/// A rope follows the simulator's angle while someone hangs from it: the runner, or
+/// else the ghost. A free rope is not simulated (the referee treats it as hanging
+/// straight); the view lets it settle back smoothly, for looks only.
 fn swing_ropes(
     run: Res<Run>,
+    ghost: Res<Ghost>,
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     mut ropes: Query<(&mut RopeView, &mut Transform)>,
@@ -1135,15 +1136,16 @@ fn swing_ropes(
         Mode::Hanging { hold, angle, .. } if hold == rope => Some(angle),
         _ => None,
     };
+    let ghost = ghost.0.as_ref().map(|g| [&g.prev, &g.current]);
+    let pairs = [Some([&run.prev, &run.current]), ghost];
     for (mut rope, mut transform) in &mut ropes {
-        let (before, now) = (
-            held(run.prev.mode, rope.hold),
-            held(run.current.mode, rope.hold),
-        );
-        rope.drawn = match (before, now) {
-            (Some(a), Some(b)) => a + (b - a) * fixed.overstep_fraction(),
-            (None, Some(b)) => b,
-            _ => rope.drawn * (-3.0 * time.delta_secs()).exp(),
+        let swing = pairs.iter().flatten().find_map(|[p, c]| {
+            held(c.mode, rope.hold).map(|now| (held(p.mode, rope.hold), now))
+        });
+        rope.drawn = match swing {
+            Some((Some(a), b)) => a + (b - a) * fixed.overstep_fraction(),
+            Some((None, b)) => b,
+            None => rope.drawn * (-3.0 * time.delta_secs()).exp(),
         };
         transform.rotation = Quat::from_rotation_z(rope.drawn);
     }

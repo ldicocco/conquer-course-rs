@@ -7,6 +7,8 @@
 //! cargo run -p cc-cli -- golden                      # verify golden files
 //! cargo run -p cc-cli -- golden --write              # regenerate them (after a deliberate change)
 //! cargo run -p cc-cli --release -- bench training
+//! cargo run -p cc-cli -- link make training training.tape.ron   # a share link
+//! cargo run -p cc-cli -- link check '?course=training&tape=...'   # replay one
 //! ```
 
 mod autopilot;
@@ -15,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use cc_share::{CourseRef, Link};
 use cc_sim::primitives::{Move, ObstacleKind, Status, TABLE, cell};
 use cc_sim::{Course, Golden, Outcome, SimState, Tape, Track, replay, seconds, step};
 use clap::{Parser, Subcommand};
@@ -74,6 +77,33 @@ enum Command {
         course: String,
         #[arg(long, default_value_t = 2000)]
         runs: u32,
+    },
+    /// Make a share link, or check one with the referee (Step 4).
+    Link {
+        #[command(subcommand)]
+        action: LinkAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum LinkAction {
+    /// Encode a course, and optionally a run on it, as a link.
+    Make {
+        /// Course name in assets/courses/ or a path (a path is always inlined).
+        course: String,
+        /// A tape (`.tape.ron`) or a golden file.
+        tape: Option<PathBuf>,
+        /// Put the course itself in the link, even for a built-in course.
+        #[arg(long)]
+        inline: bool,
+        /// Put this in front of the query string (e.g. the web build's address).
+        #[arg(long, default_value = "")]
+        base: String,
+    },
+    /// Decode a link, replay its run and print the result.
+    Check {
+        /// A whole URL or its query string; quote it in the shell.
+        url: String,
     },
 }
 // ANCHOR_END: commands
@@ -186,6 +216,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Golden { write } => return golden(write),
+        Command::Link {
+            action:
+                LinkAction::Make {
+                    course,
+                    tape,
+                    inline,
+                    base,
+                },
+        } => make_link(&course, tape.as_deref(), inline, &base)?,
+        Command::Link {
+            action: LinkAction::Check { url },
+        } => return check_link(&url),
         Command::Bench { course, runs } => {
             // ANCHOR: bench
             let track = Track::new(&load_course(&course)?);
@@ -209,6 +251,104 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     Ok(ExitCode::SUCCESS)
 }
+
+// ANCHOR: make_link
+fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Result<()> {
+    let course = load_course(name)?;
+    let builtin = cc_share::valid_name(name) && !Path::new(name).exists();
+    let course_ref = if builtin && !inline {
+        CourseRef::Named(name.to_string())
+    } else {
+        CourseRef::Inline(course.clone())
+    };
+    let tape = tape.map(load_tape).transpose()?;
+    if let Some(tape) = &tape {
+        let track = Track::new(&course);
+        let (_, summary) = replay(&track, tape, MAX_TICKS)?;
+        let ron = ron::to_string(tape)?;
+        let bytes = cc_share::tape_to_bytes(tape);
+        let deflated = miniz_oxide::deflate::compress_to_vec(&bytes, 9);
+        println!(
+            "run     {:?} in {:.3} s; {} changes of input, {} presses",
+            summary.outcome,
+            seconds(summary.ticks),
+            tape.changes.len(),
+            tape.presses()
+        );
+        println!(
+            "tape    RON {} bytes, binary {} bytes (deflated it would be {}), \
+             base64url {} characters",
+            ron.len(),
+            bytes.len(),
+            deflated.len(),
+            cc_share::encode_tape(tape).len()
+        );
+    }
+    if let CourseRef::Inline(course) = &course_ref {
+        let pretty = ron::ser::to_string_pretty(course, pretty())?;
+        let compact = ron::to_string(course)?;
+        println!(
+            "course  RON {} bytes pretty, {} compact; deflated and base64url {} \
+             characters",
+            pretty.len(),
+            compact.len(),
+            cc_share::encode_course(course).len()
+        );
+    }
+    let link = Link {
+        course: course_ref,
+        tape,
+    };
+    let url = format!("{base}{}", link.to_query());
+    println!("link    {} characters\n{url}", url.len());
+    Ok(())
+}
+// ANCHOR_END: make_link
+
+// ANCHOR: check_link
+/// What a server would do with a submitted run: decode, load, replay, and believe
+/// only the referee.
+fn check_link(url: &str) -> Result<ExitCode> {
+    let link = Link::parse(url)?;
+    let course = match &link.course {
+        CourseRef::Named(name) => {
+            let path = courses_dir().join(format!("{name}.course.ron"));
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("no course {name}: {e}"))?;
+            Course::parse_with(&text, ron::from_str)?
+        }
+        CourseRef::Inline(course) => course.clone(),
+    };
+    link.check_course(&course)?;
+    println!(
+        "course  {} (fingerprint {:016x}), finish at x = {} m",
+        match &link.course {
+            CourseRef::Named(name) => name.as_str(),
+            CourseRef::Inline(_) => "carried in the link",
+        },
+        course.fingerprint(),
+        course.finish_x
+    );
+    let Some(tape) = &link.tape else {
+        println!("no run in the link");
+        return Ok(ExitCode::SUCCESS);
+    };
+    let (_, summary) = replay(&Track::new(&course), tape, MAX_TICKS)?;
+    println!(
+        "run     {:?} in {:.3} s ({} ticks, {} presses), final hash {:016x}",
+        summary.outcome,
+        seconds(summary.ticks),
+        summary.ticks,
+        tape.presses(),
+        summary.final_hash
+    );
+    Ok(if summary.outcome == Outcome::Finished {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+// ANCHOR_END: check_link
 
 // ANCHOR: trace_run
 fn trace_run(track: &Track, tape: &Tape, every: u32) {

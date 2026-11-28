@@ -295,9 +295,9 @@ can be checked against it.
 
 > [!NOTE]
 > The golden tests run on one machine at a time. Agreement *across* platforms (the
-> third level above) follows from the rules in this chapter, but it is only *checked*
-> once the golden files are replayed in a WebAssembly build too, which is planned for
-> Step 4 (Chapter 13).
+> third level above) follows from the rules in this chapter, and since Step 4 it is
+> *checked*: the golden files are replayed on WebAssembly too, and a run recorded in a
+> browser replays natively to the golden hash (Chapter 13).
 
 ## Checking against the textbook
 
@@ -421,8 +421,9 @@ that the game builds its summary with the same code. And when the game was added
 determinism lint correctly flagged its first use of `f32::exp` in camera smoothing,
 which led to the crate-level allow in `cc-game` and its comment.
 
-One property is not checked yet: agreement between native and WebAssembly builds. The
-plan replays the golden files in a browser build with `wasm-bindgen-test` in Step 4.
+Agreement between native and WebAssembly builds was the one property left unchecked
+here. Step 4 checks it: `tests/golden_wasm.rs` replays the golden files on `wasm32`
+with `wasm-bindgen-test` (Chapter 13).
 
 ## Common pitfalls
 

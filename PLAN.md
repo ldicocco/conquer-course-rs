@@ -5,8 +5,9 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-23):** Steps 0–3 are done (`crates/cc-sim`, `crates/cc-cli`,
-`crates/cc-game`; Rust 1.100, Bevy 0.20.1); see README.md. Step 4 is next. Sections 2 and 3 describe what was built where it differs
+**Status (2026-11-28):** Steps 0–4 are done (`crates/cc-sim`, `crates/cc-share`,
+`crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1); see README.md.
+Step 5 is next. Sections 2 and 3 describe what was built where it differs
 from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
@@ -55,6 +56,7 @@ conquer-course-rs/                 Cargo workspace, bevy = "0.20.1" defined once
                  state hash. Depends on serde only (libm when it needs sin/cos).
     cc-solve/    Search (greedy, A*), timing windows, "make easier", "fix course".
                  Depends on cc-sim only.
+    cc-share/    Share links: tapes and courses in a URL (Step 4).
     cc-cli/      Headless: solve, verify, bench, write golden hashes.      (Vol 1 Ch 11)
     cc-game/     The Bevy app: render, input, camera, animation, UI, editor, Dojo, Labs.
     cc-server/   (later) axum + SQLite: verify tapes, leaderboard, rate limits.
@@ -229,6 +231,17 @@ formats).
 - WebAssembly build: `wasm32-unknown-unknown`, `wasm-bindgen` and WebGL2 (Vol 1 Ch 28).
   Read the query string with `web-sys`. Do this early, as the article stresses: being
   playable in a browser made playtesting quick.
+
+As built: phases are a Bevy state (`Menu`, `Countdown`, `Running`, `Ended`; a fall
+ends a run too), and a restart is entering `Countdown`. The ghost is the fastest
+finished run known for the course (yours or a shared one), stepped to the run's tick.
+Best runs are kept by course fingerprint (`~/.conquer-course/` or `localStorage`).
+Links are `?course=<name>` or `?custom=<deflated RON>` plus `&tape=<base64url>`; the
+tape is a binary format of varints, 11–65 bytes for the golden runs, so it is not
+compressed (zstd was not needed). The link code is a new crate, `cc-share`, because
+`cc-sim` takes no format crates. `cc-cli link make/check`. The golden replays pass on
+wasm32 (node), and a run recorded in Chrome replays natively to the golden hash
+(book, Chapter 13).
 
 Book: Vol 1 Ch 10, 15, 28; Vol 2 Ch 3 (saving) and Ch 17 (recording and replay).
 

@@ -1,7 +1,7 @@
 # Command Reference
 
 > [!NOTE]
-> This appendix grows with the project. It covers the commands of Steps 0–3 and the
+> This appendix grows with the project. It covers the commands of Steps 0–4 and the
 > book's tools.
 
 ## cc-cli
@@ -24,6 +24,7 @@ Commands:
   autopilot  Make a tape with the greedy rollout policy
   golden     Check the golden files against the current simulator, or rewrite them
   bench      Measure simulator steps per second
+  link       Make a share link, or check one with the referee (Step 4)
   help       Print this message or the help of the given subcommand(s)
 ```
 
@@ -35,6 +36,8 @@ Commands:
 | `autopilot COURSE` | `--out FILE` | make a tape with the greedy rollout policy and print its input changes |
 | `golden` | `--write` | replay every golden file and compare; with `--write`, regenerate them with the autopilot |
 | `bench COURSE` | `--runs N` (2000) | replay the autopilot's tape N times and report steps per second |
+| `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape and course in each format (Chapter 13) |
+| `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails unless the run finishes |
 
 `golden` exits with a failure status if any golden file doesn't match, so it can run in
 CI. Use `golden --write` only after a deliberate change to the simulator's behavior,
@@ -42,7 +45,8 @@ and commit the new files with the change (Chapter 5).
 
 ## cc-game
 
-The game (Chapters 7–9): `cargo run -p cc-game -- [options]`.
+The game (Chapters 7–9 and 13): `cargo run -p cc-game -- [options]`. Play starts at
+the menu; `--tape` starts the replay at once.
 
 ```text
 Usage: cc-game [OPTIONS]
@@ -53,9 +57,17 @@ Options:
       --record <RECORD>          Write the run's tape here when it ends
       --screenshot <SCREENSHOT>  Save a screenshot here, then exit
       --shot-tick <SHOT_TICK>    Tick of the screenshot (default, and at the latest: when the run ends)
+      --shot-wait <SHOT_WAIT>    Take the screenshot this many frames after it is due [default: 0]
       --exit-on-end              Exit when the run ends
       --no-debug                 Start with the debug view hidden
+      --ghost <GHOST>            Race this tape as the ghost (a .tape.ron or a golden file)
+      --link <LINK>              Play a share link: a whole URL or its query string (quote it in the shell)
+      --fresh                    Keep no best runs: load none from ~/.conquer-course/, save none
+      --share-base <SHARE_BASE>  Printed in front of share links, e.g. the address of the web build [default: ""]
 ```
+
+A screenshot of the menu needs `--shot-tick 0 --shot-wait 40` (the menu never ticks),
+and one of the results screen `--shot-wait 20`.
 
 When a run ends, the game prints its summary, the same fields `cc-cli run` prints:
 
@@ -71,8 +83,28 @@ run ended: Finished after 1406 ticks (11.717 s), hash 049e14e27c3256b3, 9 presse
 | W, ↑, Space | jump |
 | S, ↓ | slide while running; hold in the air to brace |
 | Q, E | grab with the left, right hand; hold to hang, let go to fly (Step 3) |
-| R | restart the run |
+| R | restart the run (through the countdown) |
 | Tab | toggle the debug view |
+| Enter | start (menu); run again (results) (Step 4) |
+| Esc | back to the menu |
+| W, S, ↑, ↓ | in the menu: choose a course |
+| L | on the results screen: print a link to the ghost's run (natively) |
+
+## The browser build
+
+```sh
+rustup target add wasm32-unknown-unknown          # once
+cargo install wasm-bindgen-cli --version 0.2.130  # once; the version in Cargo.lock
+web/build.sh                                      # build into web/dist/
+python3 -m http.server --directory web/dist 8080  # then open http://localhost:8080/
+cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm
+```
+
+`web/build.sh` builds `cc-game` with the `web` profile, runs `wasm-bindgen` and, if it
+is installed, `wasm-opt`. The page takes a share link's query string:
+`http://localhost:8080/?course=training&tape=...`. The last command runs the golden
+replays on WebAssembly in node, with `wasm-bindgen-test-runner` (set as the target's
+runner in `.cargo/config.toml`).
 
 ## Book tools
 

@@ -30,6 +30,9 @@ impl Input {
     /// Right hand (E): monkey bars, ledges, rope (Step 3).
     pub const GRAB_R: Input = Input(1 << 5);
     // ANCHOR_END: buttons
+    /// Every button there is. A mask with other bits set did not come from a keyboard
+    /// (Step 4: tapes from links are checked against it).
+    pub const ALL: Input = Input((1 << 6) - 1);
 
     const NAMES: [(Input, &'static str); 6] = [
         (Input::LEFT, "LEFT"),

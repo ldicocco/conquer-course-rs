@@ -26,6 +26,8 @@ fn golden_tapes_replay_exactly() {
         }
         let golden: Golden =
             ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        // Recorded tapes obey what a tape from a link is checked for (Step 4).
+        golden.tape.check().unwrap();
         let course_path = root.join("../../assets/courses").join(&golden.course_file);
         let text = std::fs::read_to_string(&course_path).unwrap();
         let course = Course::parse_with(&text, ron::from_str).unwrap();

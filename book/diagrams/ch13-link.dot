@@ -1,0 +1,18 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.3, ranksep=0.4, rankdir=LR];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  run [label="a finished run\n(Run.tape)", fillcolor="#f3e8ff", color="#7e22ce"];
+  bytes [label="tape_to_bytes\nformat, fingerprint,\nvarint pairs", fillcolor="#dcfce7", color="#15803d"];
+  url [label="?course=training\n&tape=ATU_1vBY...", fillcolor="#f1f5f9", color="#475569"];
+  parse [label="Link::parse\nbase64url, Tape::check,\nname is not a path", fillcolor="#dcfce7", color="#15803d"];
+  fp [label="fingerprint\nmatches the course?", fillcolor="#dcfce7", color="#15803d"];
+  replay [label="cc_sim::replay\n(the referee)", fillcolor="#dbeafe", color="#1d4ed8"];
+  ghost [label="GhostRun\nwith its time", fillcolor="#f3e8ff", color="#7e22ce"];
+  check [label="cc-cli link check\n(a server, later)", fillcolor="#dcfce7", color="#15803d"];
+
+  run -> bytes -> url -> parse -> fp -> replay -> ghost;
+  replay -> check [style=dashed];
+}

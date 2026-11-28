@@ -7,19 +7,22 @@ digraph G {
   subgraph cluster_pre { label="PreUpdate"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
     leaf [label="leafwing\nupdates ActionState", fillcolor="#ffedd5", color="#c2410c"];
     keys [label="read_keys", fillcolor="#ffedd5", color="#c2410c"];
-    restart [label="restart_run", fillcolor="#ffedd5", color="#c2410c"];
+    phasekeys [label="phase_keys\n(Step 4)", fillcolor="#ffedd5", color="#c2410c"];
+  }
+  subgraph cluster_state { label="StateTransition"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
+    restart [label="OnEnter(Countdown):\nrestart_run", fillcolor="#ffedd5", color="#c2410c"];
   }
   held [label="HeldInput\n(held mask)", fillcolor="#f3e8ff", color="#7e22ce"];
   subgraph cluster_fixed { label="RunFixedMainLoop: FixedUpdate 0..N times"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
-    steprun [label="step_run\n(one tick)", fillcolor="#ffedd5", color="#c2410c"];
+    steprun [label="step_run, step_ghost\n(while Running)", fillcolor="#ffedd5", color="#c2410c"];
     sim [label="cc_sim::step", fillcolor="#dbeafe", color="#1d4ed8"];
   }
-  run [label="Run\nprev, current, tape", fillcolor="#f3e8ff", color="#7e22ce"];
+  run [label="Run, Ghost\nprev, current, tape", fillcolor="#f3e8ff", color="#7e22ce"];
   subgraph cluster_update { label="Update"; style="rounded,dashed"; color="#94a3b8"; fontname="Helvetica";
-    view [label="place_player\npose, camera", fillcolor="#ffedd5", color="#c2410c"];
-    dbg [label="draw_debug, update_hud,\ncapture", fillcolor="#ffedd5", color="#c2410c"];
+    view [label="place_figures\npose, camera", fillcolor="#ffedd5", color="#c2410c"];
+    dbg [label="draw_debug, update_hud,\nscreens, capture", fillcolor="#ffedd5", color="#c2410c"];
   }
   leaf -> keys -> held -> steprun -> sim;
-  keys -> restart [label="RestartRun", style=dashed];
+  leaf -> phasekeys -> restart [label="NextState", style=dashed];
   steprun -> run; run -> view; run -> dbg;
 }

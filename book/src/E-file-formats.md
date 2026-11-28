@@ -1,11 +1,11 @@
 # File Formats
 
 > [!NOTE]
-> This appendix grows with the project. It covers the formats of Steps 0–3: courses,
-> tapes and golden files. Share links (Step 4) and the server's records (Step 9) will
-> be added here.
+> This appendix grows with the project. It covers the formats of Steps 0–4: courses,
+> tapes, golden files, share links and stored best runs. The server's records (Step 9)
+> will be added here.
 
-All three formats are RON (Rusty Object Notation), read and written with the `ron`
+Courses, tapes and golden files are RON (Rusty Object Notation), read and written with the `ron`
 crate through `serde`. RON looks like Rust literals: structs in parentheses with named
 fields, tuples in parentheses, lists in brackets, enum variants by name, and `//`
 comments.
@@ -142,3 +142,51 @@ A golden file pairs a tape with the exact result it must reproduce. They live in
 `cargo test` (the `golden` test of `cc-sim`) and `cc-cli golden` replay every file and
 require all three expected fields to match. The game's tests replay them through Bevy's
 fixed-step schedule (Chapter 7). `cc-game --tape` accepts a golden file directly.
+
+## Share links
+
+A share link (Step 4, Chapter 13) is a query string, alone or after any address:
+
+```text
+?course=training&tape=ATU_1vBYMbXIAALxAgYBAjMKMgIjBgECMwoyAkAKAQK_AQYBAjMKHAJ6Cl4C
+?custom=<course>&tape=<tape>
+```
+
+| Key | Value |
+|---|---|
+| `course` | a built-in course's name: 1 to 32 of `a-z 0-9 _ -`, never a path |
+| `custom` | a whole course: compact RON without the name and without `params` if they are `Params::EARTH`, deflated (at most 64 KiB inflated), base64url |
+| `tape` | optional: a binary tape, base64url |
+
+A link has exactly one of `course` and `custom`. Other keys and a `#fragment` are
+ignored. Base64url is the URL-safe alphabet `A-Z a-z 0-9 - _` with no `=` padding.
+
+The binary tape, version 1:
+
+| Bytes | Field |
+|---|---|
+| 1 | format: `1` |
+| 8 | the course's fingerprint, little-endian `u64` |
+| rest | for each change: ticks since the previous change (the first: its tick, 0), then the buttons; both LEB128 varints |
+
+A varint holds seven bits per byte, low bits first, with the high bit set on every byte
+except the last; a `u32` takes at most five bytes. The training run above is 45 bytes:
+`01`, the fingerprint `35 3f d6 f0 58 31 b5 c8`, then `00 02` (tick 0: RIGHT),
+`f1 02 06` (369 ticks later: RIGHT and JUMP), `01 02` (one tick later: RIGHT), and so
+on.
+
+A decoded tape must pass `Tape::check`: the first change at tick 0, ticks strictly
+increasing, no change repeating the previous buttons, only the six known buttons. A
+tape that passes is still replayed before its time is believed.
+
+## Stored best runs
+
+The game keeps your best run on each course (Chapter 13). The value is a tape in the
+link's text form (base64url of the binary tape), under a key made from the course's
+fingerprint, `cc-best-<16 hex digits>`:
+
+- natively, one file with that name in `~/.conquer-course/`;
+- in a browser, a `localStorage` entry with that key.
+
+A stored run is decoded, checked against the course and replayed like a link's; one
+that fails or doesn't finish is ignored.

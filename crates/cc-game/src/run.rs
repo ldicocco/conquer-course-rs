@@ -1,14 +1,16 @@
-//! The run: `cc-sim` stepped by Bevy's fixed clock at 120 Hz.
+//! The run: `cc-sim` stepped by Bevy's fixed clock at 120 Hz, and the ghost beside it.
 //!
 //! This plugin needs no window, renderer or keyboard, so tests can drive it with
-//! `MinimalPlugins` (see `tests/replay.rs`). Rendering and input are separate plugins
-//! that only read [`Run`] or write [`HeldInput`].
+//! `MinimalPlugins` and `StatesPlugin` (see `tests/replay.rs`). Rendering and input
+//! are separate plugins that only read [`Run`] and [`Ghost`], write [`HeldInput`] and
+//! move between [`Phase`]s.
 
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
 use cc_sim::{
-    Course, Events, Input, RunSummary, SimState, TICK_HZ, Tape, Track, step, summarize,
+    Course, Events, Input, RunSummary, SimState, TICK_HZ, Tape, Track, WrongCourse,
+    replay, step, summarize,
 };
 
 // ANCHOR: active_course
@@ -17,8 +19,36 @@ use cc_sim::{
 pub struct ActiveCourse {
     pub course: Course,
     pub track: Track,
+    /// The name of the built-in course this is, if it is one, unchanged: share links
+    /// then name it instead of carrying it.
+    pub builtin: Option<&'static str>,
+}
+
+impl ActiveCourse {
+    pub fn new(course: Course) -> ActiveCourse {
+        ActiveCourse {
+            track: Track::new(&course),
+            builtin: crate::builtin_name(&course),
+            course,
+        }
+    }
 }
 // ANCHOR_END: active_course
+
+// ANCHOR: phase
+/// Where the game is. Ticks happen only while `Running`.
+#[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Phase {
+    /// Choose a course; the runner waits at the spawn.
+    #[default]
+    Menu,
+    /// Entering it resets the run and rewinds the ghost; then 3, 2, 1.
+    Countdown,
+    Running,
+    /// The run finished or fell. Entering it freezes the view.
+    Ended,
+}
+// ANCHOR_END: phase
 
 // ANCHOR: run_resource
 /// The run in progress. `prev` and `current` are the states before and after the last
@@ -47,6 +77,62 @@ impl Run {
     }
 }
 // ANCHOR_END: run_new
+
+// ANCHOR: ghost
+/// A recorded run raced beside the live one. The same referee steps it, tick for
+/// tick; it never touches the run (there is no collision between the two).
+#[derive(Resource, Default)]
+pub struct Ghost(pub Option<GhostRun>);
+
+/// Where a ghost's tape came from, for the HUD.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GhostOrigin {
+    /// The fastest run finished on this machine (or in this browser).
+    Best,
+    /// A run from a share link.
+    Shared,
+    /// A tape file given with `--ghost`.
+    File,
+}
+
+#[derive(Clone, Debug)]
+pub struct GhostRun {
+    pub tape: Tape,
+    pub origin: GhostOrigin,
+    /// The tape's result, by replaying it once when the ghost is made: the HUD can
+    /// show the time to beat before the ghost gets there.
+    pub summary: RunSummary,
+    pub prev: SimState,
+    pub current: SimState,
+}
+
+/// A ghost never runs longer than this: 10 minutes.
+const GHOST_MAX_TICKS: u32 = 10 * 60 * TICK_HZ;
+
+impl GhostRun {
+    /// Replay `tape` on `track` once, to check it and learn its result.
+    pub fn new(
+        track: &Track,
+        tape: Tape,
+        origin: GhostOrigin,
+    ) -> Result<Self, WrongCourse> {
+        let (_, summary) = replay(track, &tape, GHOST_MAX_TICKS)?;
+        let spawn = SimState::spawn(track);
+        Ok(GhostRun {
+            tape,
+            origin,
+            summary,
+            prev: spawn.clone(),
+            current: spawn,
+        })
+    }
+
+    pub fn rewind(&mut self, track: &Track) {
+        self.current = SimState::spawn(track);
+        self.prev = self.current.clone();
+    }
+}
+// ANCHOR_END: ghost
 
 // ANCHOR: input_source
 /// Where the inputs of the run come from.
@@ -83,42 +169,41 @@ pub struct EventLog(pub VecDeque<(u32, Events)>);
 #[derive(Message, Clone, Copy, Debug)]
 pub struct RunEnded(pub RunSummary);
 
-/// Ask for a fresh run from the spawn.
-#[derive(Message, Clone, Copy, Debug, Default)]
-pub struct RestartRun;
-
-/// Runs before and after the simulator step inside `FixedUpdate`.
+/// The simulator steps inside `FixedUpdate`: the run, then the ghost.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SimStep;
-
-/// Applies [`RestartRun`] in `PreUpdate`. Systems that send it in `PreUpdate` run
-/// before this set, so a restart never waits a frame.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ApplyRestart;
 // ANCHOR_END: messages
 
 // ANCHOR: plugin
 pub struct RunPlugin {
     pub course: Course,
     pub source: InputSource,
+    /// The first phase: `Menu` for play, `Running` for replays and tests.
+    pub start: Phase,
 }
 
 impl Plugin for RunPlugin {
     fn build(&self, app: &mut App) {
-        let track = Track::new(&self.course);
+        let active = ActiveCourse::new(self.course.clone());
         app.insert_resource(Time::<Fixed>::from_hz(f64::from(TICK_HZ)))
-            .insert_resource(Run::new(&track))
-            .insert_resource(ActiveCourse {
-                course: self.course.clone(),
-                track,
-            })
+            .insert_resource(Run::new(&active.track))
+            .insert_resource(active)
             .insert_resource(self.source.clone())
+            .insert_state(self.start)
+            .init_resource::<Ghost>()
             .init_resource::<HeldInput>()
             .init_resource::<EventLog>()
             .add_message::<RunEnded>()
-            .add_message::<RestartRun>()
-            .add_systems(FixedUpdate, step_run.in_set(SimStep))
-            .add_systems(PreUpdate, restart_run.in_set(ApplyRestart));
+            .add_systems(
+                FixedUpdate,
+                (step_run, step_ghost)
+                    .chain()
+                    .in_set(SimStep)
+                    .run_if(in_state(Phase::Running)),
+            )
+            .add_systems(OnEnter(Phase::Menu), restart_run)
+            .add_systems(OnEnter(Phase::Countdown), restart_run)
+            .add_systems(OnEnter(Phase::Ended), freeze);
     }
 }
 // ANCHOR_END: plugin
@@ -134,11 +219,11 @@ fn step_run(
     mut run: ResMut<Run>,
     mut log: ResMut<EventLog>,
     mut ended: MessageWriter<RunEnded>,
+    mut phase: ResMut<NextState<Phase>>,
 ) {
     let run = &mut *run;
     if run.current.mode.is_final() {
-        // Keep the view still: no interpolation once the run is over.
-        run.prev = run.current.clone();
+        // Ticks left in this frame after the end: `Ended` starts next frame.
         return;
     }
     let input = source.input_at(run.current.tick, held.0);
@@ -156,21 +241,49 @@ fn step_run(
         let summary = summarize(&run.current);
         run.summary = Some(summary);
         ended.write(RunEnded(summary));
+        phase.set(Phase::Ended);
     }
 }
 // ANCHOR_END: step_run
 
+// ANCHOR: step_ghost
+/// The ghost catches up with the run's tick, so the two stay in lockstep however
+/// many ticks a frame runs, and the ghost waits once it has ended.
+fn step_ghost(active: Res<ActiveCourse>, run: Res<Run>, mut ghost: ResMut<Ghost>) {
+    let Some(ghost) = &mut ghost.0 else {
+        return;
+    };
+    ghost.prev = ghost.current.clone();
+    while ghost.current.tick < run.current.tick && !ghost.current.mode.is_final() {
+        let input = ghost.tape.input_at(ghost.current.tick);
+        step(&active.track, &mut ghost.current, input);
+    }
+}
+// ANCHOR_END: step_ghost
+
 // ANCHOR: restart
+/// Entering `Menu` or `Countdown`: a fresh run from the spawn, and the ghost back at
+/// the start.
+/// State transitions run after `PreUpdate` (where keys are read) and before the fixed
+/// loop, so a restart never waits a frame and never lands between two ticks.
 fn restart_run(
-    mut requests: MessageReader<RestartRun>,
     active: Res<ActiveCourse>,
     mut run: ResMut<Run>,
+    mut ghost: ResMut<Ghost>,
     mut log: ResMut<EventLog>,
 ) {
-    if !requests.is_empty() {
-        requests.clear();
-        *run = Run::new(&active.track);
-        log.0.clear();
+    *run = Run::new(&active.track);
+    if let Some(ghost) = &mut ghost.0 {
+        ghost.rewind(&active.track);
+    }
+    log.0.clear();
+}
+
+/// Entering `Ended`: nothing moves, so the view stops interpolating.
+fn freeze(mut run: ResMut<Run>, mut ghost: ResMut<Ghost>) {
+    run.prev = run.current.clone();
+    if let Some(ghost) = &mut ghost.0 {
+        ghost.prev = ghost.current.clone();
     }
 }
 // ANCHOR_END: restart

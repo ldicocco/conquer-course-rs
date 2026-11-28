@@ -12,7 +12,7 @@ use leafwing_input_manager::prelude::{
 };
 
 use crate::debug::DebugView;
-use crate::run::{ApplyRestart, HeldInput, RestartRun};
+use crate::run::HeldInput;
 
 // ANCHOR: action
 #[derive(Actionlike, Clone, Copy, PartialEq, Eq, Hash, Debug, Reflect)]
@@ -25,6 +25,12 @@ pub enum Action {
     GrabRight,
     Restart,
     ToggleDebug,
+    // Step 4: the menu and the results screen (see `flow.rs`).
+    Start,
+    Back,
+    MenuUp,
+    MenuDown,
+    Share,
 }
 
 impl Action {
@@ -56,6 +62,15 @@ pub fn default_map() -> InputMap<Action> {
         (Action::GrabRight, KeyCode::KeyE),
         (Action::Restart, KeyCode::KeyR),
         (Action::ToggleDebug, KeyCode::Tab),
+        (Action::Start, KeyCode::Enter),
+        (Action::Start, KeyCode::NumpadEnter),
+        (Action::Back, KeyCode::Escape),
+        // A key may serve two actions: W and S move the run and the menu's cursor.
+        (Action::MenuUp, KeyCode::ArrowUp),
+        (Action::MenuUp, KeyCode::KeyW),
+        (Action::MenuDown, KeyCode::ArrowDown),
+        (Action::MenuDown, KeyCode::KeyS),
+        (Action::Share, KeyCode::KeyL),
     ])
 }
 // ANCHOR_END: map
@@ -64,9 +79,13 @@ pub fn default_map() -> InputMap<Action> {
 pub const HELP: &str = "A/D or arrows: run (and pump a swing)   W/Up/Space: jump   \
     S/Down: slide (hold in the air to brace)\n\
     Q/E: grab with the left/right hand (hold to hang, let go to fly)   \
-    R: restart   Tab: debug view";
+    R: restart   Esc: menu   Tab: debug view";
 
 // ANCHOR: plugin
+/// After this set in `PreUpdate`, `ActionState<Action>` holds this frame's keys.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ReadKeys;
+
 pub struct KeyboardPlugin;
 
 impl Plugin for KeyboardPlugin {
@@ -78,28 +97,25 @@ impl Plugin for KeyboardPlugin {
             .add_systems(
                 PreUpdate,
                 read_keys
-                    .after(InputManagerSystem::ManualControl)
-                    .before(ApplyRestart),
+                    .in_set(ReadKeys)
+                    .after(InputManagerSystem::ManualControl),
             );
     }
 }
 // ANCHOR_END: plugin
 
 // ANCHOR: read_keys
-/// Once per frame: write the held mask, and handle the menu-like actions.
+/// Once per frame: write the held mask, and toggle the debug view. Restarting and the
+/// menu are phases of the game, handled in `flow.rs`.
 fn read_keys(
     actions: Single<&ActionState<Action>>,
     mut held: ResMut<HeldInput>,
-    mut restart: MessageWriter<RestartRun>,
     mut debug: ResMut<DebugView>,
 ) {
     held.0 = Action::BUTTONS
         .iter()
         .filter(|(action, _)| actions.pressed(action))
         .fold(Input::NONE, |mask, &(_, button)| mask | button);
-    if actions.just_pressed(&Action::Restart) {
-        restart.write(RestartRun);
-    }
     if actions.just_pressed(&Action::ToggleDebug) {
         debug.enabled = !debug.enabled;
     }

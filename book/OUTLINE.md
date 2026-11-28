@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–3) or **planned**.
+Status: **written** (Steps 0–4) or **planned**.
 
 ### Front matter
 
@@ -109,10 +109,15 @@ Status: **written** (Steps 0–3) or **planned**.
     once; the autopilot's one-decision limit and the last-moment bug. Step 3 in
     numbers. Sources: `sim.rs`, `cannon.rs`, `tests/cells.rs`, `autopilot.rs`.
 
-### Part V · Runs Worth Sharing (planned, Step 4)
+### Part V · Runs Worth Sharing (Step 4)
 
-13. **Ghosts, Share Links and the Browser**. Ghost replay, tapes in URLs, states,
-    the WebAssembly build and determinism across targets.
+13. **Ghosts, Share Links and the Browser** (written). Phases on Bevy states and the
+    restart as a transition; the ghost in lockstep and the rule for which run it is;
+    best runs kept by fingerprint; the binary tape (varints, base64url), measured
+    before choosing; links as hostile input (`Tape::check`, names never paths); the
+    browser build, the address bar and `localStorage`; golden replays on wasm32 and a
+    browser run replayed natively. Sources: `cc-share`, `flow.rs`, `store.rs`,
+    `run.rs`, `main.rs`, `web/`, `tests/golden_wasm.rs`.
 
 ### Part VI · The Solver (planned, Step 5)
 

@@ -1,8 +1,9 @@
 # Appendix A · Setting Up and Building
 
 > [!NOTE]
-> This appendix grows with the project. It covers Steps 0–3: the simulator, its tools,
-> the game, and this book. Step 3 needed no new setup.
+> This appendix grows with the project. It covers Steps 0–4: the simulator, its tools,
+> the game, its browser build, and this book. Step 3 needed no new setup; Step 4's
+> browser build needs the WebAssembly target and `wasm-bindgen-cli`.
 
 ## The toolchain
 
@@ -63,6 +64,35 @@ opt-level = 3
 ```
 
 For benchmarks, use `--release`: `cargo run -p cc-cli --release -- bench training`.
+
+## The browser build
+
+Step 4's browser build (Chapter 13) needs the `wasm32-unknown-unknown` target for the
+pinned toolchain and `wasm-bindgen-cli` at exactly the version of the `wasm-bindgen`
+crate in `Cargo.lock` (0.2.130); the workspace pins the crate with `=0.2.130` so the
+two can't drift apart unnoticed. `wasm-opt` (from Binaryen) is optional and makes the
+module smaller. The wasm tests run in node, so node must be installed.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130
+web/build.sh
+python3 -m http.server --directory web/dist 8080
+```
+
+The first `web/build.sh` compiles Bevy for WebAssembly with the `web` profile (opt-level
+`s`, thin LTO), about two minutes on an M4 Pro:
+
+```toml
+# The browser build (web/build.sh): optimized for size, one LTO pass across all
+# crates. Download size matters more on the web than build time. Symbols are removed
+# by wasm-bindgen (--remove-name-section), not by `strip`, which would also remove
+# the section that tells wasm-bindgen which wasm features the module uses.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+```
 
 ## Building the book
 

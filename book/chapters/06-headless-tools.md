@@ -77,6 +77,33 @@ enum Command {
         #[arg(long, default_value_t = 2000)]
         runs: u32,
     },
+    /// Make a share link, or check one with the referee (Step 4).
+    Link {
+        #[command(subcommand)]
+        action: LinkAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum LinkAction {
+    /// Encode a course, and optionally a run on it, as a link.
+    Make {
+        /// Course name in assets/courses/ or a path (a path is always inlined).
+        course: String,
+        /// A tape (`.tape.ron`) or a golden file.
+        tape: Option<PathBuf>,
+        /// Put the course itself in the link, even for a built-in course.
+        #[arg(long)]
+        inline: bool,
+        /// Put this in front of the query string (e.g. the web build's address).
+        #[arg(long, default_value = "")]
+        base: String,
+    },
+    /// Decode a link, replay its run and print the result.
+    Check {
+        /// A whole URL or its query string; quote it in the shell.
+        url: String,
+    },
 }
 ```
 
@@ -90,13 +117,14 @@ Commands:
   autopilot  Make a tape with the greedy rollout policy
   golden     Check the golden files against the current simulator, or rewrite them
   bench      Measure simulator steps per second
+  link       Make a share link, or check one with the referee (Step 4)
   help       Print this message or the help of the given subcommand(s)
 ```
 
 `table` and `params` were introduced in Chapters 2 and 3; with `--markdown` they produce
 the tables of Appendices C and D, so those appendices are generated from the code and
-can't fall out of date. `golden` was the subject of Chapter 5. Appendix B lists every
-option.
+can't fall out of date. `golden` was the subject of Chapter 5, and `link`, added in Step 4, belongs to
+Chapter 13. Appendix B lists every option.
 
 Every command that takes a course accepts either a name from `assets/courses/` or a
 path:

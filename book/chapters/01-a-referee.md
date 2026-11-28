@@ -132,17 +132,21 @@ it: the referee, the search around it, and the application that shows it.
 
 The code is a Cargo workspace. The diagram shows its crates, two of them planned.
 
-![The workspace: every crate depends on cc-sim, the referee; cc-solve and cc-server are planned.](../images/ch01-architecture.svg)
+![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links; cc-solve and cc-server are planned.](../images/ch01-architecture.svg)
 
 - **`cc-sim`** is the referee: the course model, the body's numbers, the step function,
   tapes and hashes. It depends on `serde`, and since Step 3 on `libm`, a pure-Rust math
   library for the rope's pendulum (Chapter 5 explains why).
+- **`cc-share`** (Step 4) turns a course and a run into a share link and back. It
+  sits beside `cc-sim` because a link needs base64 and deflate, and the referee depends
+  on no format crate.
 - **`cc-cli`** is a set of headless tools: print the table of moves and obstacles,
   replay a tape with a trace, produce tapes with a simple autopilot, check the golden
-  files, benchmark the simulator, print the body's numbers. Two appendices of this book
-  are generated with it.
-- **`cc-game`** is the Bevy application. It reads the keyboard, steps the simulator at
-  120 Hz, and draws. It never decides anything about the game.
+  files, benchmark the simulator, print the body's numbers, make and check share
+  links. Two appendices of this book are generated with it.
+- **`cc-game`** is the Bevy application, natively and in a browser. It reads the
+  keyboard, steps the simulator at 120 Hz, and draws. It never decides anything about
+  the game.
 - **`cc-solve`** (Step 5) will search for runs, measure timing windows and propose
   course fixes. It will depend only on `cc-sim`.
 - **`cc-server`** (Step 9) will replay submitted tapes with the same `cc-sim` and keep
@@ -153,10 +157,10 @@ The workspace manifest says this in a few lines:
 ```toml
 [workspace]
 resolver = "3"
-members = ["crates/cc-sim", "crates/cc-cli", "crates/cc-game"]
+members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli", "crates/cc-game"]
 # Plain `cargo build`/`cargo test` skip the game, so the simulator's loop stays fast
 # without compiling Bevy. Use `-p cc-game` or `--workspace` for the game.
-default-members = ["crates/cc-sim", "crates/cc-cli"]
+default-members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli"]
 ```
 
 The `default-members` line matters more than it looks. Plain `cargo build` and
@@ -169,6 +173,7 @@ The shared dependencies are defined once:
 ```toml
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
+cc-share = { path = "crates/cc-share" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"
@@ -178,6 +183,13 @@ clap = { version = "4.6", features = ["derive"] }
 bevy = "0.20.1"
 # Only the keyboard: no gamepads, mouse or picking yet.
 leafwing-input-manager = { version = "0.22.0", default-features = false, features = ["keyboard"] }
+# Share links (Step 4): pure Rust, so they build for wasm32 as well.
+base64 = "0.23.1"
+miniz_oxide = "0.9.1"
+# The browser build: the address bar and localStorage (Step 4). wasm-bindgen must be
+# the version of the installed wasm-bindgen CLI.
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
 ```
 
 ### Why the referee knows nothing about Bevy
@@ -316,7 +328,7 @@ wrong.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
   it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
   it too.
-- The project follows eleven steps. Steps 0–3 are built and covered by this edition.
+- The project follows eleven steps. Steps 0–4 are built and covered by this edition.
 
 ## Exercises
 

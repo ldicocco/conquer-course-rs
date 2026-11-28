@@ -1,0 +1,6 @@
+# `cargo test --target wasm32-unknown-unknown` runs the tests under node with
+# wasm-bindgen's runner (Step 4: the golden replays must match on wasm32 too).
+# Install the runner with `cargo install wasm-bindgen-cli --version <the
+# wasm-bindgen version in Cargo.lock>`.
+[target.wasm32-unknown-unknown]
+runner = "wasm-bindgen-test-runner"

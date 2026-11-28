@@ -7,6 +7,8 @@
 //! - [`debug`]: hitbox, velocity and predicted paths (Tab).
 //! - [`hud`]: text on screen.
 //! - [`capture`]: record tapes, screenshots, exit: for scripts.
+//! - [`flow`]: menu, countdown, results, best runs and share links (Step 4).
+//! - [`store`]: where best runs are kept, and the browser's address bar (Step 4).
 
 // ANCHOR: allow
 // The determinism lint in clippy.toml protects the referee (cc-sim). The game only
@@ -17,15 +19,70 @@
 
 pub mod capture;
 pub mod debug;
+pub mod flow;
 pub mod hud;
 pub mod keyboard;
 pub mod run;
+pub mod store;
 pub mod view;
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use cc_sim::{Course, Golden, Tape};
+
+// ANCHOR: builtin
+/// The built-in courses, compiled in: the browser has no file system, and a share
+/// link names a course only if every copy of the game has the same one.
+macro_rules! builtin {
+    ($($name:literal),+ $(,)?) => {
+        [$((
+            $name,
+            include_str!(concat!("../../../assets/courses/", $name, ".course.ron")),
+        )),+]
+    };
+}
+
+/// `(name, RON)`, in the order of the menu.
+pub const BUILTIN: [(&str, &str); 8] = builtin![
+    "training", "flat", "gaps", "warped", "bars", "rope", "bounce", "cannons",
+];
+
+/// The built-in courses, parsed once.
+pub fn builtin_courses() -> &'static [(&'static str, Course)] {
+    static COURSES: OnceLock<Vec<(&'static str, Course)>> = OnceLock::new();
+    COURSES.get_or_init(|| {
+        BUILTIN
+            .iter()
+            .map(|&(name, text)| {
+                let course = Course::parse_with(text, ron::from_str)
+                    .unwrap_or_else(|e| panic!("built-in course {name}: {e}"));
+                (name, course)
+            })
+            .collect()
+    })
+}
+
+/// The name of the built-in course with this fingerprint, if any.
+pub fn builtin_name(course: &Course) -> Option<&'static str> {
+    let fingerprint = course.fingerprint();
+    builtin_courses()
+        .iter()
+        .find(|(_, c)| c.fingerprint() == fingerprint)
+        .map(|&(name, _)| name)
+}
+
+/// A course's name for the screen. Shared courses carry no name (shared content has
+/// no free text), so they are called by their fingerprint.
+pub fn display_name(course: &Course) -> String {
+    if course.name.is_empty() {
+        format!("Shared course {:08x}", course.fingerprint() >> 32)
+    } else {
+        course.name.clone()
+    }
+}
+// ANCHOR_END: builtin
 
 /// `assets/courses/` of the workspace.
 pub fn courses_dir() -> PathBuf {
@@ -38,7 +95,9 @@ fn at(path: &Path, e: impl Display) -> String {
 }
 
 // ANCHOR: loaders
-/// Load a course by name (`training`) or path, and validate it.
+/// Load a course by name (`training`) or path, and validate it. Natively, a name is
+/// read from `assets/courses/` when the file is there, so an edited course plays
+/// without a rebuild; otherwise (and always in the browser) it is the built-in copy.
 pub fn load_course(name: &str) -> Result<Course, String> {
     let direct = PathBuf::from(name);
     let path = if direct.is_file() {
@@ -46,6 +105,13 @@ pub fn load_course(name: &str) -> Result<Course, String> {
     } else {
         courses_dir().join(format!("{name}.course.ron"))
     };
+    if cfg!(target_arch = "wasm32") || !path.is_file() {
+        return builtin_courses()
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, course)| course.clone())
+            .ok_or_else(|| format!("no course named {name}"));
+    }
     let text = std::fs::read_to_string(&path).map_err(|e| at(&path, e))?;
     Course::parse_with(&text, ron::from_str).map_err(|e| at(&path, e))
 }

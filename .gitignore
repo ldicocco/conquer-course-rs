@@ -3,3 +3,4 @@
 book/.build/
 # The original article is copyrighted (a paid Medium article): keep a local copy only.
 /references/
+web/dist/

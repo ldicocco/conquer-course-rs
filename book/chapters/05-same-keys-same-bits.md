@@ -302,6 +302,33 @@ impl Tape {
         }
     }
 
+    /// Check what [`Tape::record`] guarantees, for a tape that came from outside (a
+    /// file, a share link, a submitted run): the first change is at tick 0, ticks
+    /// strictly increase, no change repeats the input before it, and only known
+    /// buttons are held.
+    pub fn check(&self) -> Result<(), BadTape> {
+        if self.changes.first().is_none_or(|&(tick, _)| tick != 0) {
+            return Err(BadTape::NoStart);
+        }
+        for (index, pair) in self.changes.windows(2).enumerate() {
+            let [(t0, a), (t1, b)] = [pair[0], pair[1]];
+            if t1 <= t0 {
+                return Err(BadTape::TicksOutOfOrder { index: index + 1 });
+            }
+            if a == b {
+                return Err(BadTape::Repeated { index: index + 1 });
+            }
+        }
+        match self
+            .changes
+            .iter()
+            .position(|&(_, input)| input.0 & !Input::ALL.0 != 0)
+        {
+            Some(index) => Err(BadTape::UnknownButton { index }),
+            None => Ok(()),
+        }
+    }
+
     /// Number of presses of any button (rising edges): a rough measure of how busy a
     /// run is.
     pub fn presses(&self) -> usize {
@@ -465,6 +492,8 @@ fn golden_tapes_replay_exactly() {
         }
         let golden: Golden =
             ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        // Recorded tapes obey what a tape from a link is checked for (Step 4).
+        golden.tape.check().unwrap();
         let course_path = root.join("../../assets/courses").join(&golden.course_file);
         let text = std::fs::read_to_string(&course_path).unwrap();
         let course = Course::parse_with(&text, ron::from_str).unwrap();
@@ -609,9 +638,9 @@ can be checked against it.
 
 > [!NOTE]
 > The golden tests run on one machine at a time. Agreement *across* platforms (the
-> third level above) follows from the rules in this chapter, but it is only *checked*
-> once the golden files are replayed in a WebAssembly build too, which is planned for
-> Step 4 (Chapter 13).
+> third level above) follows from the rules in this chapter, and since Step 4 it is
+> *checked*: the golden files are replayed on WebAssembly too, and a run recorded in a
+> browser replays natively to the golden hash (Chapter 13).
 
 ## Checking against the textbook
 
@@ -810,8 +839,9 @@ that the game builds its summary with the same code. And when the game was added
 determinism lint correctly flagged its first use of `f32::exp` in camera smoothing,
 which led to the crate-level allow in `cc-game` and its comment.
 
-One property is not checked yet: agreement between native and WebAssembly builds. The
-plan replays the golden files in a browser build with `wasm-bindgen-test` in Step 4.
+Agreement between native and WebAssembly builds was the one property left unchecked
+here. Step 4 checks it: `tests/golden_wasm.rs` replays the golden files on `wasm32`
+with `wasm-bindgen-test` (Chapter 13).
 
 ## Common pitfalls
 

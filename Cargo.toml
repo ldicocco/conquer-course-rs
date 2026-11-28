@@ -1,10 +1,10 @@
 # ANCHOR: workspace
 [workspace]
 resolver = "3"
-members = ["crates/cc-sim", "crates/cc-cli", "crates/cc-game"]
+members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli", "crates/cc-game"]
 # Plain `cargo build`/`cargo test` skip the game, so the simulator's loop stays fast
 # without compiling Bevy. Use `-p cc-game` or `--workspace` for the game.
-default-members = ["crates/cc-sim", "crates/cc-cli"]
+default-members = ["crates/cc-sim", "crates/cc-share", "crates/cc-cli"]
 # ANCHOR_END: workspace
 
 [workspace.package]
@@ -15,6 +15,7 @@ license = "MIT OR Apache-2.0"
 # ANCHOR: dependencies
 [workspace.dependencies]
 cc-sim = { path = "crates/cc-sim" }
+cc-share = { path = "crates/cc-share" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"
@@ -24,6 +25,13 @@ clap = { version = "4.6", features = ["derive"] }
 bevy = "0.20.1"
 # Only the keyboard: no gamepads, mouse or picking yet.
 leafwing-input-manager = { version = "0.22.0", default-features = false, features = ["keyboard"] }
+# Share links (Step 4): pure Rust, so they build for wasm32 as well.
+base64 = "0.23.1"
+miniz_oxide = "0.9.1"
+# The browser build: the address bar and localStorage (Step 4). wasm-bindgen must be
+# the version of the installed wasm-bindgen CLI.
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
 # ANCHOR_END: dependencies
 
 # ANCHOR: profiles
@@ -35,3 +43,14 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 # ANCHOR_END: profiles
+
+# ANCHOR: web_profile
+# The browser build (web/build.sh): optimized for size, one LTO pass across all
+# crates. Download size matters more on the web than build time. Symbols are removed
+# by wasm-bindgen (--remove-name-section), not by `strip`, which would also remove
+# the section that tells wasm-bindgen which wasm features the module uses.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+# ANCHOR_END: web_profile

@@ -28,7 +28,7 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 | 2 | rendering, gizmos, UI, screenshots | Vol 1 Ch 18, 19, 21, 24 |
 | 2 | build profiles | Vol 1 Ch 28, App A |
 | 2 | input actions, cameras | Vol 3 Ch 4, 5 |
-| 4 | WebAssembly; recording and replay | Vol 1 Ch 28; Vol 2 Ch 17 |
+| 4 | states; WebAssembly; saving; recording and replay | Vol 1 Ch 10, 28; Vol 2 Ch 3, 17 |
 | 5 | performance, async tasks; routing with A* | Vol 1 Ch 12, 13; Vol 2 Ch 12 |
 | 6 | picking, egui, inspectors, workbench, selection | Vol 1 Ch 22, 23; Vol 3 Ch 1, 2, 8, 10 |
 | 9 | async ecosystems, HTTP | Vol 2 Ch 5 |
@@ -52,3 +52,10 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - libm 0.2, a pure-Rust port of musl's math library, for the simulator's `sinf`,
   `cosf` and `atan2f` (Chapters 5 and 11): <https://docs.rs/libm>.
 - clap: <https://docs.rs/clap>.
+- base64 0.23 (share links, Chapter 13): <https://docs.rs/base64>.
+- miniz_oxide 0.9, pure-Rust deflate, which builds for WebAssembly unchanged:
+  <https://docs.rs/miniz_oxide>.
+- wasm-bindgen and web-sys (the browser build): <https://rustwasm.github.io/docs/wasm-bindgen/>,
+  <https://docs.rs/web-sys>.
+- RFC 4648, section 5, for the base64url alphabet:
+  <https://www.rfc-editor.org/rfc/rfc4648#section-5>.

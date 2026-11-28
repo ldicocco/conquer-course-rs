@@ -20,6 +20,9 @@ pub struct CaptureSettings {
     pub screenshot: Option<PathBuf>,
     /// ...at this tick, or when the run ends if that comes first; then exit.
     pub shot_tick: Option<u32>,
+    /// ...and this many frames later (Step 4: the menu never ticks, and the results
+    /// appear a frame after the run ends).
+    pub shot_wait: u32,
     /// Exit when the run ends (after the screenshot, if any).
     pub exit_on_end: bool,
 }
@@ -27,6 +30,8 @@ pub struct CaptureSettings {
 #[derive(Resource, Default)]
 struct CaptureState {
     shot_taken: bool,
+    /// Frames left before the screenshot, once it is due.
+    shot_in: Option<u32>,
     /// Frames left before exiting, so the screenshot has time to reach the disk.
     exit_in: Option<u32>,
 }
@@ -102,7 +107,16 @@ fn take_screenshot(
         || settings
             .shot_tick
             .is_some_and(|tick| run.current.tick >= tick);
-    if due {
+    if due && state.shot_in.is_none() {
+        state.shot_in = Some(settings.shot_wait);
+    }
+    if let Some(frames) = &mut state.shot_in
+        && *frames > 0
+    {
+        *frames -= 1;
+        return;
+    }
+    if state.shot_in == Some(0) {
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path.clone()));
