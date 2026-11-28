@@ -238,6 +238,7 @@ impl Plugin for RunPlugin {
                     .run_if(in_state(Phase::Running)),
             )
             .add_systems(OnEnter(Phase::Menu), restart_run)
+            .add_systems(OnEnter(Phase::Edit), restart_run)
             .add_systems(OnEnter(Phase::Countdown), restart_run)
             .add_systems(OnEnter(Phase::Ended), freeze);
     }
@@ -478,6 +479,8 @@ pub enum Action {
     MenuUp,
     MenuDown,
     Share,
+    /// Step 6: open the World Editor.
+    Edit,
 }
 
 impl Action {
@@ -528,6 +531,7 @@ pub fn default_map() -> InputMap<Action> {
         (Action::MenuDown, KeyCode::ArrowDown),
         (Action::MenuDown, KeyCode::KeyS),
         (Action::Share, KeyCode::KeyL),
+        (Action::Edit, KeyCode::F2),
     ])
 }
 ```
@@ -846,6 +850,9 @@ leafwing-input-manager = { version = "0.22.0", default-features = false, feature
 # Share links (Step 4): pure Rust, so they build for wasm32 as well.
 base64 = "0.23.1"
 miniz_oxide = "0.9.1"
+# The World Editor's panel (Step 6). bevy_egui 0.43 is the line for Bevy 0.20 (Bevy
+# Beyond Games, Vol 1 Ch 23). No clipboard or URL opening: the editor needs neither.
+bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts", "picking", "bevy_ui"] }
 # The browser build: the address bar and localStorage (Step 4). wasm-bindgen must be
 # the version of the installed wasm-bindgen CLI.
 wasm-bindgen = "=0.2.130"

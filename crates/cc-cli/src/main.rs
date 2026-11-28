@@ -98,6 +98,23 @@ enum Command {
         #[arg(long, default_value_t = 2_000_000)]
         max_nodes: usize,
     },
+    /// Widen a course's narrowest timing window by small moves of pieces (Step 6).
+    Easier {
+        course: String,
+        /// Write the easier course here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Propose small moves of pieces that make an uncleared course clearable (Step 6).
+    Fix {
+        course: String,
+        /// Seed of the simulated annealing.
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Write the smallest proposal here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
         #[command(subcommand)]
@@ -253,6 +270,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             return solve(&course, strategy, windows, out.as_deref(), max_nodes);
         }
+        Command::Easier { course, out } => make_easier(&course, out.as_deref())?,
+        Command::Fix { course, seed, out } => {
+            return fix(&course, seed, out.as_deref());
+        }
         Command::Link {
             action:
                 LinkAction::Make {
@@ -368,6 +389,105 @@ fn solve(
     Ok(ExitCode::SUCCESS)
 }
 // ANCHOR_END: solve
+
+// ANCHOR: tune
+fn describe(score: &cc_solve::Score) -> String {
+    match (score.ticks, score.narrowest) {
+        (Some(t), Some((w, x))) => format!(
+            "clearable in {:.3} s; narrowest window {w} ticks ({} ms) at x = {x:.1} m",
+            seconds(t),
+            w * 1000 / cc_sim::TICK_HZ
+        ),
+        (Some(t), None) => format!("clearable in {:.3} s", seconds(t)),
+        (None, _) => format!("no route; stuck at x = {:.2} m", score.farthest),
+    }
+}
+
+fn print_changes(changes: &[cc_solve::Change]) {
+    for c in changes {
+        let (a, b) = (
+            cc_solve::tune::anchor(&c.before),
+            cc_solve::tune::anchor(&c.after),
+        );
+        println!(
+            "  piece {:>2} {:<10} ({:.2}, {:.2}) -> ({:.2}, {:.2})  moved {:.2} m",
+            c.index,
+            format!("{:?}", c.before)
+                .split([' ', '{'])
+                .next()
+                .unwrap_or(""),
+            a.0,
+            a.1,
+            b.0,
+            b.1,
+            c.size()
+        );
+    }
+}
+
+fn write_course(out: &Path, course: &Course) -> Result<()> {
+    std::fs::write(out, ron::ser::to_string_pretty(course, pretty())? + "\n")?;
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
+fn make_easier(name: &str, out: Option<&Path>) -> Result<()> {
+    let course = load_course(name)?;
+    let start = Instant::now();
+    let mut search = cc_solve::MakeEasier::new(&course);
+    let result = loop {
+        if let Some(found) = search.run(100_000) {
+            break found.clone();
+        }
+    };
+    println!("before: {}", describe(&result.before));
+    println!("after:  {}", describe(&result.after));
+    println!(
+        "{} pieces moved, {:.1} s of search",
+        result.changes.len(),
+        start.elapsed().as_secs_f64()
+    );
+    print_changes(&result.changes);
+    if let Some(out) = out {
+        write_course(out, &result.course)?;
+    }
+    Ok(())
+}
+
+fn fix(name: &str, seed: u64, out: Option<&Path>) -> Result<ExitCode> {
+    let course = load_course(name)?;
+    let start = Instant::now();
+    let settings = cc_solve::FixSettings {
+        seed,
+        ..cc_solve::FixSettings::default()
+    };
+    let mut search = cc_solve::SuggestFixes::new(&course, settings);
+    while !search.run(100_000) {}
+    if let Some(stuck) = search.stuck() {
+        println!("course: {}", describe(&stuck));
+    }
+    println!(
+        "{} proposals in {:.1} s",
+        search.proposals().len(),
+        start.elapsed().as_secs_f64()
+    );
+    for (i, p) in search.proposals().iter().enumerate() {
+        println!(
+            "proposal {}: clearable in {:.3} s, {:.2} m of change",
+            i + 1,
+            seconds(p.route.ticks),
+            p.size()
+        );
+        print_changes(&p.changes);
+    }
+    match (out, search.proposals().first()) {
+        (Some(out), Some(p)) => write_course(out, &p.course)?,
+        (_, None) => return Ok(ExitCode::FAILURE),
+        _ => {}
+    }
+    Ok(ExitCode::SUCCESS)
+}
+// ANCHOR_END: tune
 
 // ANCHOR: make_link
 fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Result<()> {

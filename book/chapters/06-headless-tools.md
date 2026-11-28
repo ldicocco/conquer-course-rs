@@ -96,6 +96,23 @@ enum Command {
         #[arg(long, default_value_t = 2_000_000)]
         max_nodes: usize,
     },
+    /// Widen a course's narrowest timing window by small moves of pieces (Step 6).
+    Easier {
+        course: String,
+        /// Write the easier course here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Propose small moves of pieces that make an uncleared course clearable (Step 6).
+    Fix {
+        course: String,
+        /// Seed of the simulated annealing.
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Write the smallest proposal here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Make a share link, or check one with the referee (Step 4).
     Link {
         #[command(subcommand)]

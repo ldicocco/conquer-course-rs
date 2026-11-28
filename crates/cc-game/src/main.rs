@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use cc_game::capture::{CapturePlugin, CaptureSettings};
 use cc_game::debug::{DebugPlugin, DebugView};
 use cc_game::drum::DrumPlugin;
+use cc_game::editor::{EditorPlugin, EditorStart};
 use cc_game::flow::{FlowPlugin, FlowSettings};
 use cc_game::hud::HudPlugin;
 use cc_game::keyboard::KeyboardPlugin;
@@ -69,6 +70,15 @@ struct Args {
     /// Printed in front of share links, e.g. the address of the web build.
     #[arg(long, default_value = "")]
     share_base: String,
+    /// Open the World Editor at once (Step 6).
+    #[arg(long)]
+    edit: bool,
+    /// With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`).
+    #[arg(long, requires = "edit")]
+    edit_run: Option<String>,
+    /// Take the screenshot this many seconds after the start, instead of at a tick.
+    #[arg(long)]
+    shot_after: Option<f32>,
 }
 // ANCHOR_END: args
 
@@ -81,6 +91,8 @@ struct Launch {
     flow: FlowSettings,
     capture: CaptureSettings,
     debug: bool,
+    edit: EditorStart,
+    start_editing: bool,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the
@@ -150,9 +162,19 @@ fn native_launch(args: Args) -> Result<Launch, String> {
             screenshot: args.screenshot,
             shot_tick: args.shot_tick,
             shot_wait: args.shot_wait,
+            shot_after: args.shot_after,
             exit_on_end: args.exit_on_end,
         },
         debug: !args.no_debug,
+        edit: match args.edit_run.as_deref() {
+            Some("easier") => EditorStart::Easier,
+            Some("fix") => EditorStart::Fix,
+            Some(other) => {
+                return Err(format!("--edit-run: easier or fix, not {other}"));
+            }
+            None => EditorStart::Nothing,
+        },
+        start_editing: args.edit,
     })
 }
 // ANCHOR_END: native_launch
@@ -168,6 +190,12 @@ fn web_launch() -> Launch {
         Some(Err(e)) => (default_course(), None, Some(e)),
         None => (default_course(), None, None),
     };
+    // `&edit` opens the World Editor; `&edit=easier` or `&edit=fix` also starts a
+    // helper (Step 6). A link ignores keys it doesn't know, so this one is ours.
+    let edit = query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("edit"));
     Launch {
         course,
         source: InputSource::Live,
@@ -179,6 +207,12 @@ fn web_launch() -> Launch {
         },
         capture: CaptureSettings::default(),
         debug: true,
+        edit: match edit {
+            Some("=easier") => EditorStart::Easier,
+            Some("=fix") => EditorStart::Fix,
+            _ => EditorStart::Nothing,
+        },
+        start_editing: edit.is_some(),
     }
 }
 
@@ -207,6 +241,7 @@ fn run(launch: Launch) -> ExitCode {
     // A replay starts at once (scripts, screenshots); play starts at the menu.
     let start = match launch.source {
         InputSource::Replay(_) => Phase::Running,
+        InputSource::Live if launch.start_editing => Phase::Edit,
         InputSource::Live => Phase::Menu,
     };
     let mut app = App::new();
@@ -234,6 +269,7 @@ fn run(launch: Launch) -> ExitCode {
         CapturePlugin(launch.capture),
         SolverPlugin(SolveMode::for_platform()),
         DrumPlugin,
+        EditorPlugin(launch.edit),
     ))
     .insert_resource(Ghost(launch.ghost))
     .insert_resource(DebugView {

@@ -69,6 +69,8 @@ pub enum Phase {
     Running,
     /// The run finished or fell. Entering it freezes the view.
     Ended,
+    /// The World Editor (Step 6): the course is edited, the runner waits at the spawn.
+    Edit,
 }
 ```
 
@@ -105,6 +107,7 @@ impl Plugin for RunPlugin {
                     .run_if(in_state(Phase::Running)),
             )
             .add_systems(OnEnter(Phase::Menu), restart_run)
+            .add_systems(OnEnter(Phase::Edit), restart_run)
             .add_systems(OnEnter(Phase::Countdown), restart_run)
             .add_systems(OnEnter(Phase::Ended), freeze);
     }
@@ -196,6 +199,8 @@ fn phase_keys(
             }
             if pressed(Action::Start) {
                 next.set(Phase::Countdown);
+            } else if pressed(Action::Edit) && live {
+                next.set(Phase::Edit);
             }
         }
         Phase::Countdown | Phase::Running => {
@@ -212,8 +217,12 @@ fn phase_keys(
                 next.set(Phase::Countdown);
             } else if pressed(Action::Share) {
                 print_link(&switch.settings, &switch.active, &switch.ghost);
+            } else if pressed(Action::Edit) && matches!(*source, InputSource::Live) {
+                next.set(Phase::Edit);
             }
         }
+        // The editor reads its own keys, so that typing in its panel is not a command.
+        Phase::Edit => {}
     }
 }
 ```
@@ -227,9 +236,9 @@ course you are about to play. A replay can't change course: its tape belongs to 
 The change itself replaces everything that depends on the course:
 
 ```rust
-/// Everything a change of course replaces.
+/// Everything a change of course replaces. The World Editor uses it too (Step 6).
 #[derive(SystemParam)]
-struct Switch<'w> {
+pub(crate) struct Switch<'w> {
     settings: Res<'w, FlowSettings>,
     active: ResMut<'w, ActiveCourse>,
     run: ResMut<'w, Run>,
@@ -238,8 +247,16 @@ struct Switch<'w> {
 }
 
 impl Switch<'_> {
+    pub(crate) fn active(&self) -> &ActiveCourse {
+        &self.active
+    }
+
+    pub(crate) fn store(&self) -> &Store {
+        &self.settings.store
+    }
+
     /// Play `course` from now on: a fresh run, your best on it, and that as the ghost.
-    fn to(&mut self, course: Course) {
+    pub(crate) fn to(&mut self, course: Course) {
         *self.active = ActiveCourse::new(course);
         *self.run = Run::new(&self.active.track);
         let best = load_best(&self.settings.store, &self.active.course);
@@ -352,7 +369,7 @@ fn draw_screens(
         Phase::Running if data.run.current.tick < 60 => {
             ("GO!".to_string(), String::new())
         }
-        Phase::Running => (String::new(), String::new()),
+        Phase::Running | Phase::Edit => (String::new(), String::new()),
         Phase::Ended => ended_text(&data.run, &data.ghost, &data.records),
     };
     banner.0 = big;
@@ -1382,6 +1399,12 @@ fn web_launch() -> Launch {
         Some(Err(e)) => (default_course(), None, Some(e)),
         None => (default_course(), None, None),
     };
+    // `&edit` opens the World Editor; `&edit=easier` or `&edit=fix` also starts a
+    // helper (Step 6). A link ignores keys it doesn't know, so this one is ours.
+    let edit = query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("edit"));
     Launch {
         course,
         source: InputSource::Live,
@@ -1393,6 +1416,12 @@ fn web_launch() -> Launch {
         },
         capture: CaptureSettings::default(),
         debug: true,
+        edit: match edit {
+            Some("=easier") => EditorStart::Easier,
+            Some("=fix") => EditorStart::Fix,
+            _ => EditorStart::Nothing,
+        },
+        start_editing: edit.is_some(),
     }
 }
 
@@ -1414,6 +1443,8 @@ struct Launch {
     flow: FlowSettings,
     capture: CaptureSettings,
     debug: bool,
+    edit: EditorStart,
+    start_editing: bool,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the

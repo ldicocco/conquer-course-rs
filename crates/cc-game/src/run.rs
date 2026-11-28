@@ -47,6 +47,8 @@ pub enum Phase {
     Running,
     /// The run finished or fell. Entering it freezes the view.
     Ended,
+    /// The World Editor (Step 6): the course is edited, the runner waits at the spawn.
+    Edit,
 }
 // ANCHOR_END: phase
 
@@ -204,6 +206,7 @@ impl Plugin for RunPlugin {
                     .run_if(in_state(Phase::Running)),
             )
             .add_systems(OnEnter(Phase::Menu), restart_run)
+            .add_systems(OnEnter(Phase::Edit), restart_run)
             .add_systems(OnEnter(Phase::Countdown), restart_run)
             .add_systems(OnEnter(Phase::Ended), freeze);
     }

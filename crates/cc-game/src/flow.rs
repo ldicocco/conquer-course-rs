@@ -201,9 +201,9 @@ fn refresh_menu(settings: Res<FlowSettings>, mut menu: ResMut<Menu>) {
 }
 
 // ANCHOR: switch
-/// Everything a change of course replaces.
+/// Everything a change of course replaces. The World Editor uses it too (Step 6).
 #[derive(SystemParam)]
-struct Switch<'w> {
+pub(crate) struct Switch<'w> {
     settings: Res<'w, FlowSettings>,
     active: ResMut<'w, ActiveCourse>,
     run: ResMut<'w, Run>,
@@ -212,8 +212,16 @@ struct Switch<'w> {
 }
 
 impl Switch<'_> {
+    pub(crate) fn active(&self) -> &ActiveCourse {
+        &self.active
+    }
+
+    pub(crate) fn store(&self) -> &Store {
+        &self.settings.store
+    }
+
     /// Play `course` from now on: a fresh run, your best on it, and that as the ghost.
-    fn to(&mut self, course: Course) {
+    pub(crate) fn to(&mut self, course: Course) {
         *self.active = ActiveCourse::new(course);
         *self.run = Run::new(&self.active.track);
         let best = load_best(&self.settings.store, &self.active.course);
@@ -255,6 +263,8 @@ fn phase_keys(
             }
             if pressed(Action::Start) {
                 next.set(Phase::Countdown);
+            } else if pressed(Action::Edit) && live {
+                next.set(Phase::Edit);
             }
         }
         Phase::Countdown | Phase::Running => {
@@ -271,8 +281,12 @@ fn phase_keys(
                 next.set(Phase::Countdown);
             } else if pressed(Action::Share) {
                 print_link(&switch.settings, &switch.active, &switch.ghost);
+            } else if pressed(Action::Edit) && matches!(*source, InputSource::Live) {
+                next.set(Phase::Edit);
             }
         }
+        // The editor reads its own keys, so that typing in its panel is not a command.
+        Phase::Edit => {}
     }
 }
 // ANCHOR_END: phase_keys
@@ -408,7 +422,7 @@ fn draw_screens(
         Phase::Running if data.run.current.tick < 60 => {
             ("GO!".to_string(), String::new())
         }
-        Phase::Running => (String::new(), String::new()),
+        Phase::Running | Phase::Edit => (String::new(), String::new()),
         Phase::Ended => ended_text(&data.run, &data.ghost, &data.records),
     };
     banner.0 = big;
@@ -448,7 +462,7 @@ fn menu_text(
     if let Some(notice) = &settings.notice {
         lines.push(notice.clone());
     }
-    lines.push("Up/Down: choose a course   Enter: start".to_string());
+    lines.push("Up/Down: choose a course   Enter: start   F2: edit it".to_string());
     lines.join("\n")
 }
 
@@ -512,6 +526,8 @@ fn ended_text(run: &Run, ghost: &Ghost, records: &Records) -> (String, String) {
     } else {
         "L: print a link to the ghost's run"
     };
-    lines.push(format!("Enter or R: run again   Esc: menu\n{share}"));
+    lines.push(format!(
+        "Enter or R: run again   Esc: menu   F2: edit\n{share}"
+    ));
     (big, lines.join("\n"))
 }

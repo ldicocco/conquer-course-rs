@@ -1,8 +1,8 @@
 # File Formats
 
 > [!NOTE]
-> This appendix grows with the project. It covers the formats of Steps 0–4: courses,
-> tapes, golden files, share links and stored best runs. The server's records (Step 9)
+> This appendix grows with the project. It covers the formats of Steps 0–6: courses,
+> tapes, golden files, share links, stored best runs and saved courses. The server's records (Step 9)
 > will be added here.
 
 Courses, tapes and golden files are RON (Rusty Object Notation), read and written with the `ron`
@@ -190,3 +190,11 @@ fingerprint, `cc-best-<16 hex digits>`:
 
 A stored run is decoded, checked against the course and replayed like a link's; one
 that fails or doesn't finish is ignored.
+
+## Saved courses
+
+The World Editor's "Save" (Step 6, Chapter 16) writes the course as RON, the course
+format above (with `params` left out when they are `Params::EARTH`), to
+`~/.conquer-course/courses/<fingerprint>.course.ron`. `cc-game --course` and `cc-cli`
+accept the path. In a browser the course is kept in the address bar instead, as a
+`custom=` share link.

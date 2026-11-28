@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–5) or **planned**.
+Status: **written** (Steps 0–6) or **planned**.
 
 ### Front matter
 
@@ -132,12 +132,17 @@ Status: **written** (Steps 0–5) or **planned**.
     eight courses' windows say (and the warped wall's shortcut); the drum lane. Sources:
     `cc-solve/src/windows.rs`, `cc-game/src/drum.rs`.
 
-### Part VII · Making Courses (planned, Step 6)
+### Part VII · Making Courses (Step 6)
 
-16. **The World Editor**. Picking, gizmos, egui, undo, the live verdict.
-17. **Fixing Courses without AI**. "Make it easier" by hill climbing; "suggest
-    fixes" by seeded simulated annealing; the simulator as the judge of every
-    proposal.
+16. **The World Editor** (written). The Edit phase and a root per piece; picking and
+    dragging with a ray-plane intersection and a snap; edits as diffs, undo and redo;
+    the panel with bevy_egui 0.43 / egui 0.36 and collected commands; the live verdict
+    with the solver's edit settings; `Work<T>`; black screenshots of an idle session.
+    Sources: `cc-game/src/editor.rs`, `edit.rs`, `work.rs`, `view.rs`, `solver.rs`.
+17. **Fixing Courses without AI** (written). Scoring a course resumably; "make it
+    easier" by hill climbing around the hardest press; "suggest fixes" by seeded
+    simulated annealing around the stuck point, and the polish; the broken course and
+    the rule its fixes reveal. Sources: `cc-solve/src/tune.rs`, `tests/tune.rs`.
 
 ### Part VIII · Learning (planned, Step 7)
 

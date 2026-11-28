@@ -1,7 +1,7 @@
 # Glossary
 
 > [!NOTE]
-> This glossary grows with the project. It covers the terms of Steps 0–5. Terms marked
+> This glossary grows with the project. It covers the terms of Steps 0–6. Terms marked
 > *(planned)* belong to later steps and are listed so that early chapters can use them.
 
 **A\*.** Best-first search ordered by ticks so far plus a lower bound on the ticks
@@ -83,6 +83,14 @@ on a surface is on it, not inside it. Chapter 3.
 $k = 1 - e^{-r \Delta t}$ each frame, which behaves the same at any frame rate. Used
 by the camera and the runner's pose. Chapter 8.
 
+**Edit.** A diff of a course in the World Editor: pieces changed, a piece added or
+removed, or the spawn and finish, each with before and after. `History` undoes and
+redoes edits. Chapter 16.
+
+**Energy.** In simulated annealing, the value the search climbs: farthest progress for a
+course with no route; for a clearable one, more than any course is long, less the size
+of the change. Chapter 17.
+
 **Fingerprint.** A stable hash of everything in a course that affects a run (not its
 name). Tapes store it. Chapter 3.
 
@@ -116,6 +124,9 @@ speed of a drop of about 2.15 m). Without a brace it is a stumble. Chapter 4.
 
 **Held mask.** The bitmask of buttons held during a tick (`Input`). The simulator's
 only input; presses are derived from consecutive masks. Chapters 4 and 7.
+
+**Hill climbing.** Local search that keeps the best single move of each round while it
+improves; "make it easier" climbs the narrowest window. Chapter 17.
 
 **Hold.** Something to hang from: a bar or a rope (`Track::holds`). Compare *ledge*.
 Chapters 10 and 11.
@@ -167,8 +178,17 @@ window of base policy. Chapter 14.
 **Plan.** A run as the ticks of its decisions; `run_plan` plays it with the base policy
 in between. Chapter 14.
 
+**PieceView.** The root entity of one piece of the course in the view, which the
+editor picks and drags. Chapter 16.
+
 **Piece.** One element of a course: `Ground`, `Wall` or `LowBeam` (Step 1), and
 `WarpedWall`, `Bars`, `Rope`, `Trampoline` or `Cannon` (Step 3). Chapters 3 and 10.
+
+**Polish.** Undoing a fix's unneeded changes and shrinking the rest, 5 cm at a time,
+while the course stays clearable. Chapter 17.
+
+**Proposal.** A clearable variant of a course with no route, with its changes and the
+route that proves it. Chapter 17.
 
 **Primitives table.** The table of every move against every obstacle kind, decided
 before the code and checked by tests. Chapter 2.
@@ -196,6 +216,10 @@ and replays the run before racing it. Chapter 13.
 
 **Script.** A fixed sequence of choices a search must press, in order, all of them;
 timing windows use it. Chapter 15.
+
+**Simulated annealing.** Random local search that also accepts worse moves, with a
+probability that shrinks as a temperature cools; "suggest fixes" uses it, seeded.
+Chapter 17.
 
 **SOCD.** Simultaneous opposite cardinal directions: LEFT and RIGHT held together.
 Resolved to neutral. Chapter 4.

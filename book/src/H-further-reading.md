@@ -56,6 +56,9 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - Amit Patel's notes on A* for games: <https://theory.stanford.edu/~amitp/GameProgramming/>,
   including ties, heuristics and their slack (Chapter 14).
 
+- S. Kirkpatrick, C. D. Gelatt and M. P. Vecchi, "Optimization by Simulated
+  Annealing", *Science* 220(4598), 1983 (Chapter 17).
+
 ## Crates
 
 - Bevy 0.20.1: <https://bevy.org>, <https://docs.rs/bevy/0.20.1>.
@@ -69,5 +72,7 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
   <https://docs.rs/miniz_oxide>.
 - wasm-bindgen and web-sys (the browser build): <https://rustwasm.github.io/docs/wasm-bindgen/>,
   <https://docs.rs/web-sys>.
+- bevy_egui 0.43 and egui 0.36 (the World Editor's panel, Chapter 16):
+  <https://docs.rs/bevy_egui/0.43.1>, <https://docs.rs/egui>.
 - RFC 4648, section 5, for the base64url alphabet:
   <https://www.rfc-editor.org/rfc/rfc4648#section-5>.

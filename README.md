@@ -26,8 +26,9 @@ the project works and how it was developed; it grows with every step.
 | 3 | Obstacles | done: warped wall, ledges (walls, gap edges), monkey bars, rope, lache, trampoline, cannonballs; all 35 meaningful cells of the table implemented and tested; 8 courses with golden tapes |
 | 4 | Runs, ghosts and sharing | done: menu, countdown, results; a ghost of the fastest known run; best runs kept; share links (`cc-share`, `cc-cli link`); the browser build (`web/`), with the golden replays checked on wasm32 |
 | 5 | Solver | done: `cc-solve`, A* (and greedy, weighted A*) over decision points, solving all eight courses; timing windows and difficulty; `cc-cli solve`; the game solves in the background, races the ideal ghost and draws the drum lane |
-| 6 | World Editor | next |
-| 7–10 | Labs, animation, server | planned |
+| 6 | World Editor | done: F2 opens it; drag and snap pieces, edit numbers, undo/redo, live verdict; "make it easier" (hill climbing) and "suggest fixes" (seeded simulated annealing), judged by the solver; `cc-cli easier`, `cc-cli fix` |
+| 7 | Dojo and Labs | next |
+| 8–10 | Animation, server, extras | planned |
 
 ## Layout
 
@@ -52,7 +53,8 @@ crates/
     tests/golden/       committed tapes with the exact result they must reproduce
     tests/golden_wasm.rs  the golden replays again, on wasm32 (Step 4)
   cc-share/           share links: binary tapes, base64url, deflated courses (Step 4)
-  cc-solve/           the solver: base policy, plans, A*/greedy search, timing windows (Step 5)
+  cc-solve/           the solver: base policy, plans, A*/greedy search, timing windows (Step 5),
+                      and tuning: make it easier, suggest fixes (Step 6)
   cc-cli/             headless tools: table, params, run, autopilot, golden, bench, solve, link
   cc-game/            the Bevy 0.20 app
     src/run.rs          RunPlugin: cc-sim stepped in FixedUpdate (headless-capable)
@@ -65,6 +67,8 @@ crates/
     src/store.rs        best runs (file or localStorage), the address bar (Step 4)
     src/solver.rs       the course solved in the background; the ideal ghost (Step 5)
     src/drum.rs         the drum lane: the route's presses as notes (Step 5)
+    src/editor.rs       the World Editor: picking, dragging, panel, helpers (Step 6)
+    src/edit.rs         course edits as diffs, undo and redo (Step 6)
     tests/replay.rs     the game's wiring reproduces the golden hashes; the ghost
 web/                  the browser build: index.html, build.sh (Step 4)
 ```
@@ -83,7 +87,9 @@ Keys: A/D or ←/→ run, W/↑/Space jump, S/↓ slide (hold it in the air to b
 hard landing), Q/E grab, R restart, Esc menu, Tab toggles the debug view. In the menu,
 ↑/↓ choose a course and Enter starts. Your best run on each course is kept in
 `~/.conquer-course/` and races you as a ghost; `--fresh` keeps nothing. On the results
-screen, L prints a share link to the ghost's run.
+screen, L prints a share link to the ghost's run. F2 opens the World Editor (drag
+pieces, edit their numbers, undo/redo, "make it easier", "suggest fixes");
+`--edit --course broken` opens it on a course that can't be finished.
 
 ### In a browser
 
@@ -124,6 +130,8 @@ cargo run -p cc-cli -- golden --write           # regenerate after a deliberate 
 cargo run -p cc-cli --release -- bench training # 50 to 60 M steps/s on one core (M-series Mac)
 cargo run -p cc-cli --release -- solve training --windows   # fastest route, timing windows
 cargo run -p cc-cli --release -- solve gaps --greedy        # or --weight 1.5
+cargo run -p cc-cli --release -- easier warped              # widen the hardest press
+cargo run -p cc-cli --release -- fix broken                 # fixes for a course with no route
 cargo run -p cc-cli -- link make training crates/cc-sim/tests/golden/training.golden.ron
 cargo run -p cc-cli -- link check '?course=training&tape=...'   # replay a link's run
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # in node

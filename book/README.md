@@ -70,8 +70,8 @@ exist from the start and grow with every step.
 
 | | Chapter |
 |---|---|
-| 16 | The World Editor (planned) |
-| 17 | Fixing Courses without AI (planned) |
+| 16 | [The World Editor](chapters/16-world-editor.md) |
+| 17 | [Fixing Courses without AI](chapters/17-fixing-courses.md) |
 
 **Part VIII — Learning**
 

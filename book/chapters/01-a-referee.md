@@ -144,12 +144,12 @@ The code is a Cargo workspace. The diagram shows its crates, one of them planned
   replay a tape with a trace, produce tapes with a simple autopilot, check the golden
   files, benchmark the simulator, print the body's numbers, make and check share
   links. Two appendices of this book are generated with it.
-- **`cc-game`** is the Bevy application, natively and in a browser. It reads the
-  keyboard, steps the simulator at 120 Hz, and draws. It never decides anything about
-  the game.
+- **`cc-game`** is the Bevy application, natively and in a browser, with a World
+  Editor since Step 6. It reads the keyboard, steps the simulator at 120 Hz, and draws.
+  It never decides anything about the game.
 - **`cc-solve`** (Step 5) searches for the fastest route and measures the timing
-  window of every press; Step 6 will use it to propose course fixes. It depends on
-  `cc-sim` only (and `libm`).
+  window of every press; since Step 6 it also makes courses easier and proposes fixes.
+  It depends on `cc-sim` only (and `libm`).
 - **`cc-server`** (Step 9) will replay submitted tapes with the same `cc-sim` and keep
   a leaderboard.
 
@@ -199,6 +199,9 @@ leafwing-input-manager = { version = "0.22.0", default-features = false, feature
 # Share links (Step 4): pure Rust, so they build for wasm32 as well.
 base64 = "0.23.1"
 miniz_oxide = "0.9.1"
+# The World Editor's panel (Step 6). bevy_egui 0.43 is the line for Bevy 0.20 (Bevy
+# Beyond Games, Vol 1 Ch 23). No clipboard or URL opening: the editor needs neither.
+bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts", "picking", "bevy_ui"] }
 # The browser build: the address bar and localStorage (Step 4). wasm-bindgen must be
 # the version of the installed wasm-bindgen CLI.
 wasm-bindgen = "=0.2.130"
@@ -341,7 +344,7 @@ wrong.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
   it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
   it too.
-- The project follows eleven steps. Steps 0–5 are built and covered by this edition.
+- The project follows eleven steps. Steps 0–6 are built and covered by this edition.
 
 ## Exercises
 

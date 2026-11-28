@@ -5,9 +5,9 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-28):** Steps 0–5 are done (`crates/cc-sim`, `crates/cc-share`,
+**Status (2026-11-28):** Steps 0–6 are done (`crates/cc-sim`, `crates/cc-share`,
 `crates/cc-solve`, `crates/cc-cli`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1);
-see README.md. Step 6 is next. Sections 2 and 3 describe what was built where it differs
+see README.md. Step 7 is next. Sections 2 and 3 describe what was built where it differs
 from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
@@ -300,6 +300,16 @@ Book: Vol 1 Ch 12 (performance, parallelism), Ch 13 (async tasks); Vol 2 Ch 12
   outline with a ghost run, and apply on click. This is the article's own "let a referee
   judge the suggestions" idea, minus the language model. The suggestions come from
   search, so they are reproducible and explainable, which a Lab can use.
+
+As built: `Phase::Edit` (F2), a `PieceView` root per piece, mesh picking with observers,
+drags snapped to 10 cm and committed at the end, `Edit` diffs with undo/redo, an
+anchored egui window (egui 0.36 has no `SidePanel`), the live verdict with weighted A*
+(300,000 nodes) while editing. `cc_solve::tune`: "make it easier" hill-climbs around the
+hardest press (warped: 16 ms to 216 ms); "suggest fixes" anneals around the stuck point
+with a seeded SplitMix64, then polishes the best results by undoing and shrinking
+changes (`broken`: the wall may be at most 3.25 m above the ground before it). Both run
+on the async pool natively and sliced in a browser; `cc-cli easier`, `cc-cli fix`
+(book, Chapters 16–17).
 
 ### Step 7: Dojo and Labs (3–5 days, more as you add lessons)
 

@@ -162,7 +162,7 @@ fn scroll_notes(
     mut notes: Query<(&Note, &mut Node, &mut BackgroundColor)>,
 ) {
     **lane = match phase.get() {
-        Phase::Menu => Visibility::Hidden,
+        Phase::Menu | Phase::Edit => Visibility::Hidden,
         _ => Visibility::Inherited,
     };
     let now = (run.current.tick as f32 + fixed.overstep_fraction()) / TICK_HZ as f32;

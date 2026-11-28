@@ -1,0 +1,17 @@
+// Step 6: a course that cannot be cleared, for "suggest fixes". The wall at 45 m is
+// 3.6 m tall; a jump and a grab of its top edge reach a wall of 3.2 m but not 3.4 m.
+// Not in the game's menu; open it with `--course broken`.
+(
+    name: "Broken",
+    spawn: (1.0, 0.0),
+    finish_x: 60.0,
+    pieces: [
+        Ground(x0: 0.0, x1: 20.0, top: 0.0),
+        // gap 20.0 .. 22.5
+        Ground(x0: 22.5, x1: 35.0, top: 0.0),
+        // gap 35.0 .. 37.5
+        Ground(x0: 37.5, x1: 50.0, top: 0.0),
+        Wall(x0: 45.0, x1: 45.6, top: 3.6),
+        Ground(x0: 50.0, x1: 65.0, top: 0.0),
+    ],
+)

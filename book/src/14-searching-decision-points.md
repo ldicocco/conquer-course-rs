@@ -422,7 +422,8 @@ there too.
 
 In the game, `crates/cc-game/src/solver.rs` solves the active course whenever it
 changes. The work is a `Job`: the A* search, then the timing windows of its route, a
-slice at a time:
+slice at a time. (Since Step 6 the search's settings are a resource, `SolverSettings`:
+A* in play, weighted A* while editing; Chapter 16.)
 
 ```rust
 {{#include ../../crates/cc-game/src/solver.rs:job}}

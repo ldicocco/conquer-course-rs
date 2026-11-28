@@ -1222,7 +1222,8 @@ there too.
 
 In the game, `crates/cc-game/src/solver.rs` solves the active course whenever it
 changes. The work is a `Job`: the A* search, then the timing windows of its route, a
-slice at a time:
+slice at a time. (Since Step 6 the search's settings are a resource, `SolverSettings`:
+A* in play, weighted A* while editing; Chapter 16.)
 
 ```rust
 /// The whole work for one course: search, then windows. `advance` does a slice of it.
@@ -1232,14 +1233,39 @@ pub struct Job {
     track: Track,
 }
 
+/// Which search the job runs. Play: A*, the fastest route. The editor: weighted A*
+/// with a smaller limit, so that a verdict comes back while you edit (Step 6).
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct SolverSettings {
+    pub strategy: Strategy,
+    pub max_nodes: usize,
+}
+
+impl SolverSettings {
+    pub const PLAY: SolverSettings = SolverSettings {
+        strategy: Strategy::AStar,
+        max_nodes: 2_000_000,
+    };
+    pub const EDIT: SolverSettings = SolverSettings {
+        strategy: Strategy::QUICK,
+        max_nodes: 300_000,
+    };
+}
+
+impl Default for SolverSettings {
+    fn default() -> Self {
+        SolverSettings::PLAY
+    }
+}
+
 impl Job {
-    pub fn new(track: &Track) -> Job {
+    pub fn new(track: &Track, settings: SolverSettings) -> Job {
         let limits = Limits {
             max_ticks: MAX_TICKS,
-            ..Limits::default()
+            max_nodes: settings.max_nodes,
         };
         Job {
-            search: Search::new(track, Strategy::AStar, limits),
+            search: Search::new(track, settings.strategy, limits),
             windows: None,
             track: track.clone(),
         }
@@ -1333,6 +1359,7 @@ pub struct SolverPlugin(pub SolveMode);
 impl Plugin for SolverPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.0)
+            .init_resource::<SolverSettings>()
             .init_resource::<Verdict>()
             .init_resource::<Running>()
             .add_systems(
@@ -1358,10 +1385,11 @@ however stale. So the task yields after every slice of 10,000 nodes:
 fn start_job(
     active: Res<ActiveCourse>,
     mode: Res<SolveMode>,
+    settings: Res<SolverSettings>,
     mut running: ResMut<Running>,
     mut verdict: ResMut<Verdict>,
 ) {
-    let mut job = Job::new(&active.track);
+    let mut job = Job::new(&active.track, *settings);
     *verdict = Verdict::Searching { expanded: 0 };
     *running = match *mode {
         SolveMode::Sliced { .. } => Running::Sliced(Box::new(job)),

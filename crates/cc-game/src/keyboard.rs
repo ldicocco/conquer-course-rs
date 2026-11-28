@@ -31,6 +31,8 @@ pub enum Action {
     MenuUp,
     MenuDown,
     Share,
+    /// Step 6: open the World Editor.
+    Edit,
 }
 
 impl Action {
@@ -71,6 +73,7 @@ pub fn default_map() -> InputMap<Action> {
         (Action::MenuDown, KeyCode::ArrowDown),
         (Action::MenuDown, KeyCode::KeyS),
         (Action::Share, KeyCode::KeyL),
+        (Action::Edit, KeyCode::F2),
     ])
 }
 // ANCHOR_END: map

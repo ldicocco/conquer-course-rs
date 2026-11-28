@@ -11,11 +11,11 @@ side-scrolling ninja-course game around **one deterministic 120 Hz simulator** t
 judges everything: play, ghosts, solvability search, timing windows, lessons and
 server-side checks of submitted runs.
 
-Done: Steps 0–5 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
+Done: Steps 0–6 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
 obstacles of the primitives table, eight courses with golden tapes; phases, ghost, best
 runs, share links, the browser build; A* over decision points, timing windows, the
-drum lane). Next: Step 6, the World Editor (picking, egui, undo, live verdict, "make it
-easier", "suggest fixes").
+drum lane; the World Editor with "make it easier" and "suggest fixes"). Next: Step 7,
+the Dojo and Labs (egui pages driven by the simulator).
 
 ## Non-negotiable rules
 
@@ -76,6 +76,8 @@ cargo run -p cc-cli -- run <course> <tape> --trace 12
 cargo run -p cc-cli --release -- bench training
 cargo run -p cc-cli -- link check '?course=training&tape=...'
 cargo run -p cc-cli --release -- solve <course> --windows   # A*; --greedy, --weight 1.5
+cargo run -p cc-cli --release -- easier <course>   # / fix <course> (Step 6)
+cargo run -p cc-game -- --edit --course broken     # the World Editor (F2 in the menu)
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # node
 web/build.sh && python3 -m http.server --directory web/dist 8080          # browser
 # Scripts: --fresh (no saved best runs), --ghost <tape>, --shot-wait N (menu shots).
@@ -100,6 +102,11 @@ opt-level 1 for our code and 3 for dependencies (Bevy). `default-members` exclud
   the root `Cargo.toml` (`[workspace.dependencies]`).
 - Bevy's built-in font covers ASCII only: no arrows, bullets or block characters in
   HUD text.
+- The editor changes courses only through `Edit` + `Switch::to` (validated, undoable);
+  it never touches a run. egui is 0.36 (bevy_egui 0.43): `egui::Panel`, not
+  `SidePanel`; UI systems go in `EguiPrimaryContextPass`.
+- Native screenshots come out black (15,057 bytes) when the session has been idle; the
+  browser build in headless Chrome (DevTools protocol from node) renders regardless.
 - wasm-bindgen is pinned (`=0.2.130`) to the installed CLI; bump both together.
   Code for the browser only goes behind `cfg(target_arch = "wasm32")` (see
   `store.rs`); the built-in courses are compiled in (`cc_game::BUILTIN`).

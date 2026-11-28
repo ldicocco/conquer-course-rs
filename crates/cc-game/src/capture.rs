@@ -23,6 +23,9 @@ pub struct CaptureSettings {
     /// ...and this many frames later (Step 4: the menu never ticks, and the results
     /// appear a frame after the run ends).
     pub shot_wait: u32,
+    /// Or: this many seconds after the start (Step 6: the editor's searches take
+    /// seconds, not ticks).
+    pub shot_after: Option<f32>,
     /// Exit when the run ends (after the screenshot, if any).
     pub exit_on_end: bool,
 }
@@ -90,6 +93,7 @@ fn write_tape(path: &Path, tape: &Tape) -> Result<(), Box<dyn Error>> {
 // ANCHOR: take_screenshot
 fn take_screenshot(
     mut commands: Commands,
+    time: Res<Time<Real>>,
     run: Res<Run>,
     settings: Res<CaptureSettings>,
     mut state: ResMut<CaptureState>,
@@ -103,10 +107,15 @@ fn take_screenshot(
     // At the shot tick, or at the end of the run: a run that ends before the shot
     // tick never reaches it, and the app would wait forever.
     let ended = run.summary.is_some();
-    let due = ended
-        || settings
-            .shot_tick
-            .is_some_and(|tick| run.current.tick >= tick);
+    let due = match settings.shot_after {
+        Some(seconds) => time.elapsed_secs() >= seconds,
+        None => {
+            ended
+                || settings
+                    .shot_tick
+                    .is_some_and(|tick| run.current.tick >= tick)
+        }
+    };
     if due && state.shot_in.is_none() {
         state.shot_in = Some(settings.shot_wait);
     }

@@ -22,6 +22,8 @@
 pub mod capture;
 pub mod debug;
 pub mod drum;
+pub mod edit;
+pub mod editor;
 pub mod flow;
 pub mod hud;
 pub mod keyboard;
@@ -29,6 +31,7 @@ pub mod run;
 pub mod solver;
 pub mod store;
 pub mod view;
+pub mod work;
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};

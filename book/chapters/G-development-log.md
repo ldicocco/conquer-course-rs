@@ -4,7 +4,7 @@
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
 > appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–5, the start of this book and the review after Step 2.
+> Steps 0–6, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -395,3 +395,40 @@ and 15 tell the story; the record:
   as native.
 - **Numbers:** 6 solver tests (routes and the bound on all eight courses, A* against
   the others, slicing, windows, no route), 1 game test of the sliced solver.
+
+## 2026-11-28 · Step 6: the World Editor
+
+The editor, "make it easier" and "suggest fixes". Chapters 16 and 17 tell the story;
+the record:
+
+- **`cc_solve::tune`:** `nudge`, `anchor`, `extent`, `Change`; a resumable `Evaluation`
+  (weighted A*, then windows measured 30 ticks each way); `MakeEasier` (hill climbing
+  over 10 cm / 5 cm moves of the pieces within 6 m of the hardest press); `SuggestFixes`
+  (seeded simulated annealing over the pieces 4 m behind to 8 m ahead of the stuck
+  point, then a polish). `cc-cli easier` and `cc-cli fix`.
+- **A broken course that wasn't:** gaps of 6.6 to 8.5 m were crossed by catching the far
+  edge. A wall is cleared at 3.2 m and not at 3.4 m; `broken.course.ron` has one of
+  3.6 m.
+- **Annealing's raw fixes** (8.8 s) carried noise (0.80 m of change for a 0.35 m fix).
+  A polish on every clearable candidate made the fixer take 143 to 192 s; polishing the
+  six smallest at the end, resumably, 11 to 14 s. Duplicate fixes differed in a float's
+  last bit; fixes are compared rounded to millimeters. Three seeds give fixes that close
+  the same 0.35 m between the ground and the wall.
+- **Make it easier:** warped's hardest press 16 ms to 216 ms (the second wall 20 cm
+  earlier and 10 cm higher), 29 s; a 3.2 m wall 166 to 208 ms; bounce: no single move
+  helps. The test's first wall (2.6 m) was already as easy as lowering makes it.
+- **The editor:** `Phase::Edit` (F2, `--edit`, `&edit`); a `PieceView` root per piece;
+  `MeshPickingPlugin` and four observers per piece; drags converted by a ray-plane
+  intersection, snapped to 10 cm, committed at the end; `Edit` diffs and `History`
+  (field edits merged); every edit validated and applied through `Switch::to`; the live
+  verdict with `SolverSettings::EDIT` (weighted A*, 300,000 nodes); `Work<T>` for the
+  helpers; previews as teal outlines and routes.
+- **bevy_egui 0.43** (egui 0.36) without clipboard and URL features. `SidePanel` no
+  longer exists; the panel is an anchored `egui::Window`, which also blocks picking
+  beneath it.
+- **Black screenshots again:** after the machine's input had been idle for 23 minutes,
+  every native screenshot was the 15,057-byte black PNG, the plain menu included, while
+  the display reported itself awake. Probably an idle session's windows not being
+  presented; not confirmed. The editor's screenshots were taken in headless Chrome.
+- **Numbers:** 4 tuning tests (nudge, make it easier, fixes local and clearable, same
+  seed same fixes), 2 history tests.

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use cc_sim::course::Aabb;
 use cc_sim::{Ball, DT, Mode, Piece, SimState, balls};
 
-use crate::run::{ActiveCourse, Ghost, Run};
+use crate::run::{ActiveCourse, Ghost, Phase, Run};
 
 // ANCHOR: markers
 /// Lane depth (z) of ground and walls, m. Only for looks: the simulator has no z.
@@ -41,7 +41,12 @@ pub struct PlayerView;
 struct Pose(Who);
 
 #[derive(Component)]
-struct FollowCamera;
+pub struct FollowCamera;
+
+/// The root of one piece of the course, by its index in `Course::pieces` (Step 6: the
+/// editor picks and drags it).
+#[derive(Component)]
+pub struct PieceView(pub usize);
 
 /// The arms, shown only while the hands hold or reach (Step 3).
 #[derive(Component)]
@@ -95,7 +100,16 @@ impl Plugin for ViewPlugin {
                 Update,
                 spawn_course.run_if(resource_changed::<ActiveCourse>),
             )
-            .add_systems(Update, (place_figures, pose_figures, follow_camera).chain())
+            .add_systems(
+                Update,
+                (
+                    place_figures,
+                    pose_figures,
+                    // The editor moves the camera itself (Step 6).
+                    follow_camera.run_if(not(in_state(Phase::Edit))),
+                )
+                    .chain(),
+            )
             .add_systems(Update, (swing_ropes, place_balls));
     }
 }
@@ -203,8 +217,14 @@ fn build_course(
     let mut holds = 0u16;
     // Walls are drawn down to the pit's floor (they are solid all the way down).
     let pit = active.course.kill_y + 0.5;
-    for piece in &active.course.pieces {
-        match *piece {
+    for (index, piece) in active.course.pieces.iter().enumerate() {
+        // Each piece under a root of its own: the editor picks and drags it (Step 6).
+        let root = (
+            PieceView(index),
+            Transform::default(),
+            Visibility::default(),
+        );
+        commands.spawn(root).with_children(|commands| match *piece {
             Piece::Ground { x0, x1, top } => {
                 let y0 = top - GROUND_DEPTH;
                 let solid = Aabb {
@@ -345,7 +365,7 @@ fn build_course(
                     Transform::from_xyz(x + 0.5, y * 0.5 - 0.1, z),
                 ));
             } // ANCHOR_END: pieces_step3
-        }
+        });
     }
     // ANCHOR_END: pieces
 
