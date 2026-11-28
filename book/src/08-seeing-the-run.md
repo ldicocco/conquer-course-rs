@@ -484,7 +484,8 @@ Rotation uses `slerp` (spherical interpolation of quaternions), and scale and sh
 
 ## A camera that follows
 
-The camera is the last system in the chain:
+The camera is the next system in the chain (since Step 10, a first-person camera can
+take its place; Chapter 22):
 
 ```rust
 {{#include ../../crates/cc-game/src/view.rs:follow_camera}}

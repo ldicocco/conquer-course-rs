@@ -3,8 +3,8 @@
 > [!NOTE]
 > The dated record of the project: decisions, measurements, bugs, and how the bugs were
 > found. The "How it was built" sections of the chapters tell these stories; this
-> appendix keeps them in order. It is extended with every step. Entries so far cover
-> Steps 0–8, the start of this book and the review after Step 2.
+> appendix keeps them in order. It was extended with every step, and covers the whole
+> project: Steps 0–10, the start of this book and the review after Step 2.
 
 ## 2026-11-22 · The plan
 
@@ -520,3 +520,112 @@ A rigged runner posed from the referee's state. Chapter 20 tells the story; the 
   `SystemParam` (`Referee`).
 - **Numbers:** 16 tests in `cc-rig` (3 IK, 13 integration).
 
+## 2026-11-28 · Step 9: the server
+
+A server that replays every ranked run, and the game as its client. Chapter 21 tells
+the story; the record:
+
+- **The built-in courses moved** from `cc-game` to `cc-share` (`builtin.rs`): the
+  server must compile in the same files and cannot link the game. `cc-game` re-exports
+  them; its tests passed unchanged.
+- **Messages in `cc_share::api`**, shared by both sides: runs and courses in their link
+  encodings, 64-bit numbers as 16 hex digits (a browser would read the training
+  course's fingerprint 14,462,520,036,437,671,733 as ...671,936).
+- **New crate `cc-server`** (on `cc-sim`, `cc-share`; axum 0.8.9, tokio 1.54, rusqlite
+  0.43 with bundled SQLite, tower_governor 0.8, tower-http 0.7, sha2, getrandom):
+  `names` (64 adjectives × 64 animals × 90 numbers = 368,640 names), `policy`,
+  `referee` (`judge_run` with the claim; `judge_course` with a proof), `db` (four tables,
+  no address, no free text), `Service`, `http`; the binary has `serve`, `sweep` and
+  `audit`.
+- **Three changes from the plan.** rusqlite instead of sqlx: every write already runs on
+  a blocking thread after a replay, SQLite takes one writer, and a plain `Db` opens in
+  memory for tests. A course comes with a run that finishes it, replayed by the server,
+  instead of a server-side search: a replay of the training run takes 21 µs (2,000 in
+  0.042 s), A* on it 0.089 s and up to 2.55 s on the eight courses, and a search on
+  request is a lever on the server's CPU. The game calls ehttp 0.7 directly instead of
+  `bevy_http_client`, because its requests chain (a name, then the run).
+- **Policy:** 30 ranked runs and 3 shared courses per player per day; 3 new players
+  per address per day, counted in memory; 20 requests at once per address, then one
+  every 250 ms; runs of at most 2 minutes; courses of at most 200 pieces; unlisted
+  courses expire after 30 days, listed ones after 14, keepers (10 players) never; idle
+  players after 30 days. Weekly (from Monday 00:00 UTC) and all-time boards from one
+  table that keeps each player's best of each week.
+- **Test failures, all in the tests:** a hash written from memory (`049e0f2e01b8a2b3`;
+  the golden `332726385450833587` is `049e14e27c3256b3`); a limits test that forgot its
+  clock had crossed midnight; a helper that replayed a tape for an unknown course to
+  make its claim.
+- **The real server** with curl, `sqlite3` and `cc-server audit` (`audited 1 runs and 0
+  courses: 0 failed`).
+- **The game's client** (`board.rs`): requests through ehttp into an inbox emptied once
+  per frame; P publishes (asking for a name first, kept in the store as `cc-player`);
+  B switches the board between all time and this week; the board's best is replayed
+  before it races (`GhostOrigin::Board`); the editor's Share button sends the live
+  verdict's route as the proof; the menu lists up to five community courses, each
+  decoded, validated and checked against its id.
+- **Two bugs found by the game's end-to-end test.** The run finished at 1,492 ticks
+  instead of 1,406: the test waited for the first board by updating the app, and with
+  one tick per update the runner stood still for 86 ticks. Then `415 Unsupported Media
+  Type`: ehttp's `Request::post` sets `text/plain` and `with_header` appends a second
+  content type; `Request::post_json` fixed it. Clippy then boxed the course in
+  `BoardRequest::Share` (216 bytes against an empty variant).
+- **The browser build** (module 55.5 to 55.7 MB) against `cc-server --web web/dist` in
+  headless Chrome: a run published from the browser is stored with hash
+  `9006ce3c613b91f3`, the golden flat hash; a course shared from the browser's editor was
+  accepted with its 1,147-tick proof. The same session showed that nothing in the game
+  could find a listed course; the community list in the menu was added after it.
+- **Numbers:** `cc-server` 3 unit and 7 integration tests; `cc-share` one more unit test;
+  `cc-game` 2 unit tests (the board's ghost, the community list) and 1 end-to-end test.
+
+## 2026-11-28 · Step 10: the extras
+
+The World Slicer, time of day, first person and films. Chapter 22 tells the story; the
+record:
+
+- **Time of day** (`sky.rs`): four presets of sun, sky and ambient light; noon is the
+  old look (the sun at `(-4, 10, 6)`, 54.2° above the horizon, 56.3° from the lane);
+  the light got a `Sun` marker. T, `--time-of-day`, `&time=`.
+- **First person** (`view.rs`): the eyes from `SimState::shoulder` and the center of mass,
+  interpolated between ticks; the camera 15 cm in front of the face; an 80° lens. C,
+  `--camera first`, `&camera=first`. Bevy 0.20's `.and()` on run conditions was not in
+  scope; two `run_if` calls.
+- **Films** (`film.rs`, and a second app in `main.rs`): no window and no winit, a
+  scheduler running frames back to back, `TimeUpdateStrategy::ManualDuration(1/fps)`,
+  the camera drawing into an image, `Screenshot::image` every frame; the run starts
+  after 30 warm-up frames and once the runner is rigged, and the film holds a second
+  after the finish. It worked on the first run; the only change was to log warnings
+  only. Rope: 288 frames at 30 fps in 4.4 s (debug build). Bars: 415 frames, 133 MB of
+  PNG, a 772 KB MP4 of 13.83 s with ffmpeg. Two films of the training run: 379 of 381
+  frames identical; two differ by one pixel each (channel differences 23 and 6). Of
+  3,754 frames filmed, none black.
+- **World Slicer** (`cc-slice`, `cc-cli slice`): Overpass JSON; meters from a flat
+  projection with one `libm::cos`; edge crossings by sign change with `> 0`; a merged
+  skyline; a course starting on the first roof; six scales judged by weighted A*
+  (300,000 nodes). On the made-up block (test data in Overpass's format):
+  `[(1, None), (2, Some(1147)), (3, Some(868)), (4, None), (6, Some(305)), (8,
+  Some(242))]`, 0.19 s; 1:2 chosen.
+- **A dead band in the rules,** found by 1:4's failure between two cleared scales: a
+  probe of single steps cleared 0.85 m and 1.45 m and nothing from 0.90 m to 1.40 m.
+  Above the jump's apex (0.899 m) and below the shoulder (1.4 m), neither a jump nor a
+  ledge grab works. Not changed: a step-up move is a new cell of the primitives table,
+  to be decided first.
+- **No real map in the book:** the public Overpass server answered 502, "at capacity",
+  and asked automated clients to run their own instance; a mirror gave no answer.
+  The outputs use the made-up block; the repository keeps no map data.
+- **Not built:** high and low paths, a roller coaster on a spline (both start in the
+  primitives table and the course model), offline asset tools (nothing left to prepare
+  after Step 8).
+- **Clippy:** `rfind` instead of `filter(...).last()`; `as_chunks::<2>()` instead of
+  `chunks_exact(2)`.
+- **Numbers:** `cc-slice` 2 unit and 4 integration tests; `cc-game` 1 unit test (the shot
+  list).
+
+## 2026-11-28 · Checks at the end
+
+- **`cc-cli golden` had failed since Step 6.** It lists the course files and expected a
+  golden file for each; `broken.course.ron`, which no run can finish, has none, so the
+  command stopped with "No such file or directory" after `bounce`. The golden test in
+  `cc-sim`, which lists golden files instead, was unaffected, so nothing caught it.
+  The command now reports `broken: no golden file` and goes on.
+- **The whole workspace:** 128 tests pass (`cargo test --workspace`), the eight golden
+  replays match their files (unchanged since Step 3), `cc-cli rig` confirms the
+  committed character, and Clippy reports nothing.

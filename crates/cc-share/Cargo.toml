@@ -4,10 +4,11 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Share links: a course and a run in a URL, with no server"
+description = "Share links, the built-in courses, and the messages of the server"
 
 [dependencies]
 cc-sim.workspace = true
+serde.workspace = true
 ron.workspace = true
 base64.workspace = true
 miniz_oxide.workspace = true

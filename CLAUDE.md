@@ -11,13 +11,16 @@ side-scrolling ninja-course game around **one deterministic 120 Hz simulator** t
 judges everything: play, ghosts, solvability search, timing windows, lessons and
 server-side checks of submitted runs.
 
-Done: Steps 0–8 (`cc-sim`, `cc-share`, `cc-solve`, `cc-cli`, `cc-game`, `web/`; all
-obstacles of the primitives table, eight courses with golden tapes; phases, ghost, best
-runs, share links, the browser build; A* over decision points, timing windows, the
-drum lane; the World Editor with "make it easier" and "suggest fixes"; the Dojo and
-Labs, `cc-lab`; the rigged runner, `cc-rig`: a skeleton built from `Params`, clips from
-state, two-bone IK). Next: Step 9, the server (axum, SQLite, replaying every
-submitted run).
+Done: all of Steps 0–10 (`cc-sim`, `cc-share`, `cc-solve`, `cc-lab`, `cc-rig`,
+`cc-slice`, `cc-cli`, `cc-server`, `cc-game`, `web/`; all obstacles of the primitives
+table, eight courses with golden tapes; phases, ghost, best runs, share links, the
+browser build; A* over decision points, timing windows, the drum lane; the World Editor
+with "make it easier" and "suggest fixes"; the Dojo and Labs; the rigged runner; the
+server that replays every ranked run and every shared course's proof, with boards,
+limits and expiry; the World Slicer, times of day, first person and films). The book
+covers every step (Chapters 1–22). Open item: the dead band in the rules (steps between
+the jump's 0.9 m apex and the 1.4 m shoulder can't be climbed; Chapter 22), a decision
+for the primitives table.
 
 ## Non-negotiable rules
 
@@ -54,8 +57,8 @@ submitted run).
    must stay headless-capable (`MinimalPlugins` + `StatesPlugin`, start in
    `Phase::Running`); `cc-game/tests/replay.rs` proves the fixed-step wiring reproduces
    the golden hashes at several frame rates and keeps the ghost in lockstep. Keep it
-   passing. Anything read from outside (links, stored runs) is checked and replayed
-   before it is believed.
+   passing. Anything read from outside (links, stored runs, the server's boards and
+   community courses) is checked and replayed before it is believed.
 7. **The solver shares the policy.** `cc_solve::policy` (base input, choices) is used
    by the autopilot, the search and the timing windows; `run_plan` is the only way a
    plan becomes ticks. `cc-solve/tests/solver.rs` checks that A*'s speed bound holds on
@@ -88,6 +91,12 @@ cargo run -p cc-game -- --edit --course broken     # the World Editor (F2 in the
 cargo run -p cc-cli --release -- lab <lesson>      # jump swing energy search timing determinism
 cargo run -p cc-game -- --lab search --course gaps # the Dojo and Labs (F3)
 cargo run -p cc-cli -- rig                         # check the runner's glTF (--write: rewrite)
+cargo run -p cc-server --release -- serve --db /tmp/cc.sqlite [--web web/dist]  # Step 9
+cargo run -p cc-game -- --server http://127.0.0.1:3000   # with a leaderboard (P, B)
+cargo run -p cc-server -- audit --db /tmp/cc.sqlite      # replay everything stored
+cargo run -p cc-cli --release -- slice street.json --from LAT,LON --to LAT,LON  # Step 10
+cargo run -p cc-game -- --tape … --film /tmp/f --fps 30 [--shots assets/films/bars.shots.ron]
+cargo run -p cc-game -- --time-of-day dusk --camera first   # T and C in play
 cargo run -p cc-game -- --tape … --zoom 3 --no-ui --no-debug --screenshot /tmp/c.png  # close-up
 cargo test -p cc-sim --target wasm32-unknown-unknown --test golden_wasm   # node
 web/build.sh && python3 -m http.server --directory web/dist 8080          # browser
@@ -136,6 +145,25 @@ opt-level 1 for our code and 3 for dependencies (Bevy). `default-members` exclud
 - leafwing 0.22: actions are polled from `ActionState<Action>` in `PreUpdate` after
   `InputManagerSystem::ManualControl`. `Actionlike` has no `variants()`; list actions
   explicitly.
+- The built-in courses and the server's JSON messages live in `cc-share` (`builtin`,
+  `api`), so the game and the server compile in the same courses and types;
+  `cc_game::BUILTIN` re-exports them. 64-bit numbers travel as 16 hex digits.
+- `cc-server` (Step 9): `Service` holds the logic without HTTP; handlers run it on the
+  blocking pool; replays happen outside the database lock, and counts are re-checked
+  where they are written. A course is accepted with a run that finishes it (a proof),
+  never by searching on the server. No address and no free text is stored. Its tests
+  use `tower::ServiceExt::oneshot` with a `ConnectInfo` extension and a test clock.
+- The game's HTTP client is ehttp 0.7 (`board.rs`): answers go into an inbox drained
+  once per frame; POST with `Request::post_json` (`post` + `with_header` sends two
+  content types). In a test with a manual clock, every `app.update()` is a tick: never
+  wait for the network by updating while a run is going.
+- Films (`--film`) build a second app with no window or winit, `ManualDuration(1/fps)`
+  and the camera rendering into an image; they are immune to the black screenshots.
+  Frames are reproducible to within a pixel or two, not byte for byte.
+- `cc-slice` (Step 10) reads Overpass JSON; the repository keeps no map data (ODbL),
+  only a made-up block in `crates/cc-slice/tests/data/`. The public Overpass server
+  refuses automated load; fetch by hand.
+- `cc-cli golden` reports `broken` as having no golden file (it can't be finished).
 
 ## Reference book
 

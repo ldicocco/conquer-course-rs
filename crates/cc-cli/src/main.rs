@@ -10,6 +10,7 @@
 //! cargo run -p cc-cli -- link make training training.tape.ron   # a share link
 //! cargo run -p cc-cli -- link check '?course=training&tape=...'   # replay one
 //! cargo run -p cc-cli -- rig --write                 # rewrite the runner's glTF (Step 8)
+//! cargo run -p cc-cli --release -- slice street.json --from 48.85,2.29 --to 48.86,2.30
 //! ```
 
 mod autopilot;
@@ -133,6 +134,27 @@ enum Command {
     Link {
         #[command(subcommand)]
         action: LinkAction,
+    },
+    /// Slice OpenStreetMap buildings along a line into a rooftop course, at the
+    /// largest scale the solver clears (Step 10).
+    Slice {
+        /// An Overpass API answer (`[out:json]` ... `out geom;`).
+        overpass: PathBuf,
+        /// Start of the line: LAT,LON.
+        #[arg(long, allow_hyphen_values = true)]
+        from: String,
+        /// End of the line: LAT,LON.
+        #[arg(long, allow_hyphen_values = true)]
+        to: String,
+        /// The course's name (it carries the map data's attribution).
+        #[arg(long, default_value = cc_slice::CREDIT)]
+        name: String,
+        /// Write the chosen course here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// The solver's node limit for each scale.
+        #[arg(long, default_value_t = 300_000)]
+        max_nodes: usize,
     },
 }
 
@@ -302,6 +324,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Link {
             action: LinkAction::Check { url },
         } => return check_link(&url),
+        Command::Slice {
+            overpass,
+            from,
+            to,
+            name,
+            out,
+            max_nodes,
+        } => return slice(&overpass, &from, &to, &name, out.as_deref(), max_nodes),
         Command::Bench { course, runs } => {
             // ANCHOR: bench
             let track = Track::new(&load_course(&course)?);
@@ -1070,6 +1100,9 @@ fn golden(write: bool) -> Result<ExitCode> {
                 path.display(),
                 seconds(expected.ticks)
             );
+        } else if !path.exists() {
+            // A course nobody can finish (`broken`, Step 6) has no golden run.
+            println!("{name}: no golden file");
         } else {
             let golden: Golden = ron::from_str(&std::fs::read_to_string(&path)?)?;
             let (_, got) = replay(&track, &golden.tape, MAX_TICKS)?;
@@ -1096,3 +1129,85 @@ fn golden(write: bool) -> Result<ExitCode> {
     })
 }
 // ANCHOR_END: golden_cmd
+
+// ANCHOR: slice
+/// `LAT,LON` as a point.
+fn lat_lon(text: &str) -> Result<cc_slice::LatLon> {
+    let (lat, lon) = text
+        .split_once(',')
+        .ok_or_else(|| format!("{text}: LAT,LON"))?;
+    Ok(cc_slice::LatLon {
+        lat: lat.trim().parse()?,
+        lon: lon.trim().parse()?,
+    })
+}
+
+fn slice(
+    overpass: &Path,
+    from: &str,
+    to: &str,
+    name: &str,
+    out: Option<&Path>,
+    max_nodes: usize,
+) -> Result<ExitCode> {
+    use cc_slice::HeightFrom;
+    let json = std::fs::read_to_string(overpass)
+        .map_err(|e| format!("{}: {e}", overpass.display()))?;
+    let buildings = cc_slice::read_overpass(&json)?;
+    let (from, to) = (lat_lon(from)?, lat_lon(to)?);
+    let (roofs, length) = cc_slice::profile(&buildings, from, to)?;
+    let count = |h: HeightFrom| buildings.iter().filter(|b| b.height_from == h).count();
+    println!(
+        "{} buildings: {} with a height, {} with levels, {} assumed {} m",
+        buildings.len(),
+        count(HeightFrom::Height),
+        count(HeightFrom::Levels),
+        count(HeightFrom::Default),
+        cc_slice::DEFAULT_HEIGHT
+    );
+    let lowest = roofs.iter().map(|r| r.height).fold(f64::INFINITY, f64::min);
+    let highest = roofs.iter().map(|r| r.height).fold(0.0, f64::max);
+    println!(
+        "line {length:.1} m: {} roofs from {lowest:.1} to {highest:.1} m high",
+        roofs.len()
+    );
+    let start = Instant::now();
+    let attempts = cc_slice::slice(&roofs, name, max_nodes);
+    println!("scale  pieces  length    verdict");
+    for a in &attempts {
+        let (pieces, end) = match &a.course {
+            Ok(c) => (c.pieces.len().to_string(), format!("{:.1} m", c.finish_x)),
+            Err(e) => (String::new(), e.to_string()),
+        };
+        let verdict = match a.cleared {
+            Some(ticks) => format!("cleared in {:.2} s", seconds(ticks)),
+            None if a.course.is_ok() => format!(
+                "no route: stuck at {:.2} m ({} nodes)",
+                a.farthest, a.expanded
+            ),
+            None => String::new(),
+        };
+        println!("1:{:<4} {pieces:>6}  {end:>8}  {verdict}", a.ratio);
+    }
+    println!("judged in {:.2} s", start.elapsed().as_secs_f64());
+    let Some(chosen) = attempts.iter().find(|a| a.cleared.is_some()) else {
+        println!("no scale clears this line: try another line, or `cc-cli fix`");
+        return Ok(ExitCode::FAILURE);
+    };
+    let course = chosen.course.as_ref().map_err(|e| e.to_string())?;
+    println!("chosen: 1:{}", chosen.ratio);
+    if let Some(out) = out {
+        let header = format!(
+            "// Sliced by `cc-cli slice` (Step 10) from OpenStreetMap data,\n\
+             // (c) OpenStreetMap contributors, Open Database License 1.0:\n\
+             // https://www.openstreetmap.org/copyright\n\
+             // Line {:.6},{:.6} to {:.6},{:.6}, scale 1:{}.\n",
+            from.lat, from.lon, to.lat, to.lon, chosen.ratio
+        );
+        let text = header + &ron::ser::to_string_pretty(course, pretty())? + "\n";
+        std::fs::write(out, text)?;
+        println!("wrote {}", out.display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+// ANCHOR_END: slice

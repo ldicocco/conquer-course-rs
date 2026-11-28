@@ -56,7 +56,7 @@ struct RigOf(Entity);
 /// On a figure, once its scene is spawned: the entity with the animation player
 /// and the entity of every joint, by [`Bone::index`].
 #[derive(Component)]
-struct Rig {
+pub(crate) struct Rig {
     player: Entity,
     bones: [Entity; Bone::COUNT],
 }

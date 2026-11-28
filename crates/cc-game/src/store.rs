@@ -40,24 +40,33 @@ impl Store {
     }
 
     pub fn load(&self, fingerprint: u64) -> Option<String> {
+        self.get(&key(fingerprint))
+    }
+
+    pub fn save(&self, fingerprint: u64, code: &str) {
+        if let Err(e) = self.set(&key(fingerprint), code) {
+            warn!("cannot keep the best run: {e}");
+        }
+    }
+
+    /// The text kept under `key` (a file name natively): best runs, and since Step
+    /// 9 your name on the server.
+    pub fn get(&self, key: &str) -> Option<String> {
         let text = match self {
             Store::Off => None,
-            Store::Dir(dir) => std::fs::read_to_string(dir.join(key(fingerprint))).ok(),
-            Store::Browser => web::get(&key(fingerprint)),
+            Store::Dir(dir) => std::fs::read_to_string(dir.join(key)).ok(),
+            Store::Browser => web::get(key),
         }?;
         Some(text.trim().to_string())
     }
 
-    pub fn save(&self, fingerprint: u64, code: &str) {
-        let result = match self {
+    pub fn set(&self, key: &str, text: &str) -> Result<(), String> {
+        match self {
             Store::Off => Ok(()),
             Store::Dir(dir) => std::fs::create_dir_all(dir)
-                .and_then(|()| std::fs::write(dir.join(key(fingerprint)), code))
+                .and_then(|()| std::fs::write(dir.join(key), text))
                 .map_err(|e| format!("{}: {e}", dir.display())),
-            Store::Browser => web::set(&key(fingerprint), code),
-        };
-        if let Err(e) = result {
-            warn!("cannot keep the best run: {e}");
+            Store::Browser => web::set(key, text),
         }
     }
 }
@@ -67,6 +76,12 @@ impl Store {
 /// The page's query string (`?course=...`), in a browser.
 pub fn page_query() -> Option<String> {
     web::query()
+}
+
+/// The page's origin (`http://host:port`), in a browser: where `cc-server --web`
+/// serves both the game and the API.
+pub fn page_origin() -> Option<String> {
+    web::origin()
 }
 
 /// Put a share link's query string in the browser's address bar, without reloading:
@@ -101,6 +116,10 @@ mod web {
         web_sys::window()?.location().search().ok()
     }
 
+    pub fn origin() -> Option<String> {
+        web_sys::window()?.location().origin().ok()
+    }
+
     pub fn set_query(query: &str) {
         let Some(window) = web_sys::window() else {
             return;
@@ -125,6 +144,10 @@ mod web {
     }
 
     pub fn query() -> Option<String> {
+        None
+    }
+
+    pub fn origin() -> Option<String> {
         None
     }
 

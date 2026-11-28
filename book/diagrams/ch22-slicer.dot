@@ -1,0 +1,24 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.35, ranksep=0.45, rankdir=LR, newrank=true];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  osm [label="Overpass answer\n(JSON, by hand\nwith curl)", fillcolor="#f3e8ff", color="#7e22ce"];
+  read [label="read_overpass\noutlines, heights", fillcolor="#dcfce7", color="#15803d"];
+  line [label="a line\nfrom, to", fillcolor="#f1f5f9", color="#475569"];
+  profile [label="profile\ncrossings, skyline", fillcolor="#dcfce7", color="#15803d"];
+  scales [label="course at\n1:1, 1:2, 1:3,\n1:4, 1:6, 1:8", fillcolor="#dcfce7", color="#15803d"];
+  solve [label="cc_solve::solve\nweighted A*", fillcolor="#dbeafe", color="#1d4ed8"];
+  chosen [label="the largest\ncleared scale", fillcolor="#f3e8ff", color="#7e22ce"];
+  file [label="course file\nwith the ODbL credit", fillcolor="#f3e8ff", color="#7e22ce"];
+
+  { rank=same; osm; scales; }
+  { rank=same; read; solve; }
+  { rank=same; profile; chosen; }
+  { rank=same; line; file; }
+  osm -> read -> profile;
+  profile -> line [dir=back];
+  scales -> solve -> chosen -> file;
+  profile -> scales [constraint=false];
+}

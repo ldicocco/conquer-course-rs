@@ -3,9 +3,8 @@
 *Building a Deterministic Physics Obstacle-Course Game in Rust and Bevy*
 
 A book about this repository: how the project works and how it was developed, one
-step of [PLAN.md](../PLAN.md) at a time. It grows with the project. The chapters for
-steps that are built are written; the others are listed as planned. The appendices
-exist from the start and grow with every step.
+step of [PLAN.md](../PLAN.md) at a time. It grew with the project, and now covers all
+eleven steps (0–10) in 22 chapters and eight appendices.
 
 - **Read:** [The-Referee.pdf](The-Referee.pdf) (the whole book), or the chapters
   below (Markdown with the code inlined).
@@ -85,8 +84,8 @@ exist from the start and grow with every step.
 | | Chapter |
 |---|---|
 | 20 | [Characters Driven by the Simulator](chapters/20-characters.md) |
-| 21 | A Server that Replays Every Run (planned) |
-| 22 | Real Places, Time of Day and Film (planned) |
+| 21 | [A Server that Replays Every Run](chapters/21-server.md) |
+| 22 | [Real Places, Time of Day and Film](chapters/22-extras.md) |
 
 **Appendices**
 

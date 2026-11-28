@@ -483,6 +483,14 @@ pub enum Action {
     Edit,
     /// Step 7: open the Dojo and the Labs.
     Lab,
+    /// Step 9: rank the run that just ended on the server.
+    Publish,
+    /// Step 9: the leaderboard of all time, or of this week.
+    BoardPeriod,
+    /// Step 10: the next time of day.
+    TimeOfDay,
+    /// Step 10: the side camera, or first person.
+    Camera,
 }
 
 impl Action {
@@ -535,6 +543,10 @@ pub fn default_map() -> InputMap<Action> {
         (Action::Share, KeyCode::KeyL),
         (Action::Edit, KeyCode::F2),
         (Action::Lab, KeyCode::F3),
+        (Action::Publish, KeyCode::KeyP),
+        (Action::BoardPeriod, KeyCode::KeyB),
+        (Action::TimeOfDay, KeyCode::KeyT),
+        (Action::Camera, KeyCode::KeyC),
     ])
 }
 ```
@@ -817,7 +829,9 @@ members = [
     "crates/cc-solve",
     "crates/cc-lab",
     "crates/cc-rig",
+    "crates/cc-slice",
     "crates/cc-cli",
+    "crates/cc-server",
     "crates/cc-game",
 ]
 # Plain `cargo build`/`cargo test` skip the game, so the simulator's loop stays fast
@@ -828,7 +842,9 @@ default-members = [
     "crates/cc-solve",
     "crates/cc-lab",
     "crates/cc-rig",
+    "crates/cc-slice",
     "crates/cc-cli",
+    "crates/cc-server",
 ]
 ```
 
@@ -847,6 +863,8 @@ cc-share = { path = "crates/cc-share" }
 cc-solve = { path = "crates/cc-solve" }
 cc-lab = { path = "crates/cc-lab" }
 cc-rig = { path = "crates/cc-rig" }
+cc-slice = { path = "crates/cc-slice" }
+cc-server = { path = "crates/cc-server" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"
@@ -876,6 +894,19 @@ egui_plot = "0.37.0"
 # the version of the installed wasm-bindgen CLI.
 wasm-bindgen = "=0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
+# The server (Step 9): axum on tokio, SQLite through rusqlite (bundled: no system
+# library), per-address rate limits from tower_governor, CORS and the web build's
+# files from tower-http. Tokens and addresses are kept only as SHA-256 hashes.
+axum = "0.8.9"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["cors", "fs"] }
+tower_governor = { version = "0.8.0", default-features = false, features = ["axum"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+sha2 = "0.11.2"
+getrandom = "0.4.3"
+# The game's client for the server: ureq natively, fetch in a browser.
+ehttp = { version = "0.7.3", features = ["json"] }
 ```
 
 leafwing's default features would pull in gamepad, mouse and picking support. The game

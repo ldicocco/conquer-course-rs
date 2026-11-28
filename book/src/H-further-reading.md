@@ -1,8 +1,7 @@
 # Further Reading
 
 > [!NOTE]
-> This list grows with the project. It covers the sources of Steps 0–8 and the ones
-> the plan relies on for later steps.
+> The sources of the whole project, Steps 0–10.
 
 ## The original
 
@@ -12,7 +11,9 @@
   It is not part of the repository (a local copy can be kept in `references/`, which
   git ignores). The sections "Simulator on a single 120Hz Clock", "Try
   one: the Search Lab", "Challenges" and "Upfront planning Move-Obstacle Interactions"
-  are the ones this project draws on most.
+  are the ones this project draws on most; for Steps 9 and 10, "Network Effects",
+  "User Generated Content and Abuse Protection", "Programmatic filming" and the design
+  problem "In World Slicer, keep the part above the slice or below it?"
 - The game itself: <https://conquercourse.pages.dev/>.
 
 ## Bevy Beyond Games
@@ -62,6 +63,29 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
 - On the pendulum's exact period and the arithmetic-geometric mean: J. M. Borwein and
   P. B. Borwein, *Pi and the AGM*, Wiley, 1987 (Chapter 18).
 
+## The server
+
+- The SQLite documentation on window functions, which give each player's best and the
+  ranks (Chapter 21): <https://www.sqlite.org/windowfunctions.html>; on upsert,
+  which keeps the best of a week: <https://www.sqlite.org/lang_upsert.html>; and on
+  write-ahead logging: <https://www.sqlite.org/wal.html>.
+- The generic cell rate algorithm behind governor's token buckets:
+  <https://docs.rs/governor/latest/governor/_guide/index.html>.
+- MDN on `Number.MAX_SAFE_INTEGER`, why 64-bit ids travel as text:
+  <https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER>.
+
+## Maps, light and film
+
+- OpenStreetMap's copyright and the Open Database License (Chapter 22):
+  <https://www.openstreetmap.org/copyright>.
+- The Overpass API and its query language, including the `around` filter:
+  <https://wiki.openstreetmap.org/wiki/Overpass_API>; the tags the slicer reads:
+  <https://wiki.openstreetmap.org/wiki/Key:height> and
+  <https://wiki.openstreetmap.org/wiki/Key:building:levels>.
+- Eric Haines, "Point in Polygon Strategies", *Graphics Gems IV*, Academic Press,
+  1994: the crossing-number test and its rule for points on the line (Chapter 22).
+- ffmpeg, for turning a film's frames into a video: <https://ffmpeg.org>.
+
 ## Characters and animation
 
 *Bevy Beyond Games* does not cover skeletal animation; Step 8 (Chapter 20) used these.
@@ -98,3 +122,12 @@ with Rust's Data-Driven Engine*, three volumes, Bevy 0.20. The chapters each ste
   <https://docs.rs/bevy_egui/0.43.1>, <https://docs.rs/egui>.
 - RFC 4648, section 5, for the base64url alphabet:
   <https://www.rfc-editor.org/rfc/rfc4648#section-5>.
+- axum 0.8 and tokio 1 (the server, Chapter 21): <https://docs.rs/axum/0.8.9>,
+  <https://tokio.rs>.
+- rusqlite 0.43 with the `bundled` SQLite: <https://docs.rs/rusqlite/0.43.0>.
+- tower_governor 0.8 (rate limits) and tower-http 0.7 (CORS, static files):
+  <https://docs.rs/tower_governor/0.8.0>, <https://docs.rs/tower-http/0.7.1>.
+- sha2 0.11 and getrandom 0.4 (tokens): <https://docs.rs/sha2>,
+  <https://docs.rs/getrandom>.
+- ehttp 0.7, the game's HTTP client, ureq natively and `fetch` in a browser:
+  <https://docs.rs/ehttp/0.7.3>.

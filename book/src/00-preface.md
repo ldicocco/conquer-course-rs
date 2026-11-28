@@ -20,8 +20,9 @@ Bevy 0.20.
 
 The book and the project are written together. The project follows a plan in eleven
 steps, from a table of moves and obstacles (Step 0) to a server that replays every
-ranked run (Step 9) and optional extras (Step 10). Each step becomes one or more
-chapters once it is built, never before. This edition covers Steps 0 to 8:
+ranked run (Step 9) and optional extras (Step 10). Each step became one or more
+chapters once it was built, never before. This edition covers all of them, Steps 0
+to 10:
 
 - **Part I** explains the project and its first decision, the table of moves and
   obstacles.
@@ -39,13 +40,13 @@ chapters once it is built, never before. This edition covers Steps 0 to 8:
   solver to make a course easier or to fix one that can't be finished.
 - **Part VIII** teaches: physics lessons (the Dojo) and computer-science lessons (the
   Labs), every number computed by the referee.
-- **Part IX** begins with the character: a rigged runner built from the referee's
-  numbers and posed by its state.
+- **Part IX** adds the character, the community and the extras: a rigged runner
+  built from the referee's numbers and posed by its state; a server that replays every
+  ranked run and keeps the leaderboards; and rooftop courses sliced from real maps,
+  times of day, a first-person camera and films made by a program.
 
-The rest of Part IX (the server, and the extras) is planned and appears in the
-contents of `book/README.md`; the outline in `book/OUTLINE.md` gives its scope. The appendices started on the first
-day and grow with every step. They are partial by design, and each says which steps
-it covers.
+The appendices started on the first day and grew with every step; they now cover the
+whole project. The outline in `book/OUTLINE.md` gives every chapter's scope.
 
 Every chapter follows two threads. One is **how it works**: the design, the code and
 the reasons behind them. The other is **how it was developed**: what was built in

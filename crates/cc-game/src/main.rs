@@ -7,27 +7,39 @@
 //! cargo run -p cc-game -- --tape crates/cc-sim/tests/golden/training.golden.ron
 //! cargo run -p cc-game -- --tape … --screenshot /tmp/shot.png --shot-tick 600
 //! cargo run -p cc-game -- --link '?course=training&tape=…'   # race a shared run
+//! cargo run -p cc-game -- --server http://127.0.0.1:3000      # with a leaderboard
+//! cargo run -p cc-game -- --time-of-day dusk --camera first
+//! cargo run -p cc-game -- --tape … --film /tmp/film            # PNG frames, offscreen
 //! ```
 //!
 //! In a browser (`web/build.sh`), the page's query string is the link.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
+use bevy::app::ScheduleRunnerPlugin;
+use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::window::ExitCondition;
+use bevy::winit::WinitPlugin;
+use cc_game::board::{BoardPlugin, ServerSettings};
 use cc_game::capture::{CapturePlugin, CaptureSettings};
 use cc_game::character::CharacterPlugin;
 use cc_game::debug::{DebugPlugin, DebugView};
 use cc_game::drum::DrumPlugin;
 use cc_game::editor::{EditorPlugin, EditorStart};
+use cc_game::film::{FilmPlugin, FilmSettings, default_script};
 use cc_game::flow::{FlowPlugin, FlowSettings};
 use cc_game::hud::HudPlugin;
 use cc_game::keyboard::KeyboardPlugin;
 use cc_game::lab::{LabPlugin, Tab};
 use cc_game::run::{Ghost, GhostOrigin, GhostRun, InputSource, Phase, RunPlugin};
+use cc_game::sky::{SkyPlugin, TimeOfDay};
 use cc_game::solver::{SolveMode, SolverPlugin};
 use cc_game::store::{self, Store};
-use cc_game::view::{CameraZoom, ViewPlugin};
+use cc_game::view::{CameraMode, CameraZoom, ViewPlugin};
 use cc_share::{CourseRef, Link};
 use cc_sim::{Course, Tape, Track};
 use clap::Parser;
@@ -92,6 +104,29 @@ struct Args {
     /// Hide the HUD, the drum lane and the screens: pictures of the scene alone.
     #[arg(long)]
     no_ui: bool,
+    /// The leaderboard server (Step 9), e.g. http://127.0.0.1:3000. Without it the
+    /// game has no leaderboard.
+    #[arg(long)]
+    server: Option<String>,
+    /// Time of day: morning, noon, golden or dusk (Step 10; T cycles them).
+    #[arg(long, default_value = "noon")]
+    time_of_day: String,
+    /// Start beside the lane (`side`) or in first person (`first`; C switches).
+    #[arg(long, default_value = "side")]
+    camera: String,
+    /// Film the --tape into this directory: one PNG per frame, rendered offscreen
+    /// with a fixed clock (Step 10).
+    #[arg(long, requires = "tape")]
+    film: Option<PathBuf>,
+    /// Frames per second of the film.
+    #[arg(long, default_value_t = 60)]
+    fps: u32,
+    /// The film's shot list (RON); by default wide, following, then close.
+    #[arg(long, requires = "film")]
+    shots: Option<PathBuf>,
+    /// The film's size in pixels.
+    #[arg(long, default_value = "1280x720")]
+    size: String,
 }
 // ANCHOR_END: args
 
@@ -109,6 +144,13 @@ struct Launch {
     /// Open the lab on this tab at start.
     lab: Option<Tab>,
     zoom: f32,
+    /// The leaderboard server, if any (Step 9).
+    server: Option<String>,
+    /// The time of day and the camera at start (Step 10).
+    time: TimeOfDay,
+    camera: CameraMode,
+    /// Film the replay instead of showing it (Step 10).
+    film: Option<FilmSettings>,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the
@@ -160,6 +202,10 @@ fn native_launch(args: Args) -> Result<Launch, String> {
                 .map_err(|e| e.to_string())?,
         );
     }
+    let film = match &args.film {
+        Some(dir) => Some(film_settings(&args, dir, &track)?),
+        None => None,
+    };
     Ok(Launch {
         course,
         source,
@@ -199,9 +245,63 @@ fn native_launch(args: Args) -> Result<Launch, String> {
             None => None,
         },
         zoom: args.zoom,
+        time: TimeOfDay::named(&args.time_of_day)
+            .ok_or(format!("--time-of-day: no time {}", args.time_of_day))?,
+        camera: camera_named(&args.camera)
+            .ok_or(format!("--camera: side or first, not {}", args.camera))?,
+        film,
+        server: args.server,
     })
 }
 // ANCHOR_END: native_launch
+
+fn camera_named(name: &str) -> Option<CameraMode> {
+    match name {
+        "side" => Some(CameraMode::Side),
+        "first" => Some(CameraMode::FirstPerson),
+        _ => None,
+    }
+}
+
+// ANCHOR: film_settings
+/// The film's settings: its shot list from a file, or one made for the run's
+/// length, which the referee gives by replaying the tape.
+fn film_settings(
+    args: &Args,
+    dir: &Path,
+    track: &Track,
+) -> Result<FilmSettings, String> {
+    let (width, height) = args
+        .size
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .ok_or(format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
+    let script = match &args.shots {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
+        }
+        None => {
+            let tape =
+                cc_game::load_tape(args.tape.as_ref().expect("clap requires it"))?;
+            let ticks = cc_sim::replay(track, &tape, 10 * 60 * cc_sim::TICK_HZ)
+                .map_err(|e| e.to_string())?
+                .1
+                .ticks;
+            default_script(ticks)
+        }
+    };
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(FilmSettings {
+        dir: dir.to_path_buf(),
+        fps: args.fps.clamp(1, 240),
+        width,
+        height,
+        script,
+    })
+}
+// ANCHOR_END: film_settings
 
 // ANCHOR: web_launch
 /// In a browser: the page's query string, if it holds a link. A bad link must not
@@ -244,6 +344,28 @@ fn web_launch() -> Launch {
             .find_map(|pair| pair.strip_prefix("lab="))
             .and_then(Tab::named),
         zoom: 1.0,
+        // `&server=` names a leaderboard server; otherwise the page's own origin,
+        // where `cc-server --web` serves the game and the API together.
+        server: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("server="))
+            .map(str::to_string)
+            .or_else(store::page_origin),
+        // `&time=dusk` and `&camera=first` (Step 10).
+        time: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("time="))
+            .and_then(TimeOfDay::named)
+            .unwrap_or_default(),
+        camera: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("camera="))
+            .and_then(camera_named)
+            .unwrap_or_default(),
+        film: None,
     }
 }
 
@@ -264,8 +386,56 @@ fn main() -> ExitCode {
             }
         }
     };
-    run(launch)
+    match launch.film.clone() {
+        Some(settings) => film(launch, settings),
+        None => run(launch),
+    }
 }
+
+// ANCHOR: film_app
+/// A film: no window and no keyboard, a fixed clock, the camera drawing into an
+/// image (*Bevy Beyond Games*, Vol 1 Ch 24). The run starts once the scene is ready.
+fn film(launch: Launch, settings: FilmSettings) -> ExitCode {
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            .set(RenderPlugin {
+                synchronous_pipeline_compilation: true,
+                ..default()
+            })
+            // Not a line per saved frame: warnings only.
+            .set(LogPlugin {
+                level: Level::WARN,
+                ..default()
+            })
+            .disable::<WinitPlugin>(),
+    )
+    .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+    .add_plugins((
+        RunPlugin {
+            course: launch.course,
+            source: launch.source,
+            start: Phase::Menu,
+        },
+        ViewPlugin,
+        CharacterPlugin,
+        SkyPlugin(launch.time),
+        FilmPlugin(settings),
+    ))
+    .insert_resource(Ghost(launch.ghost))
+    .insert_resource(CameraZoom(launch.zoom))
+    .insert_resource(launch.camera);
+    match app.run() {
+        AppExit::Success => ExitCode::SUCCESS,
+        AppExit::Error(_) => ExitCode::FAILURE,
+    }
+}
+// ANCHOR_END: film_app
 
 // ANCHOR: app
 fn run(launch: Launch) -> ExitCode {
@@ -298,13 +468,19 @@ fn run(launch: Launch) -> ExitCode {
         CharacterPlugin,
         DebugPlugin,
         HudPlugin,
-        FlowPlugin(launch.flow),
+        FlowPlugin(launch.flow.clone()),
         CapturePlugin(launch.capture),
         SolverPlugin(SolveMode::for_platform()),
         DrumPlugin,
         EditorPlugin(launch.edit),
         LabPlugin(launch.lab.unwrap_or_default()),
+        BoardPlugin(ServerSettings {
+            url: launch.server,
+            store: launch.flow.store,
+        }),
+        SkyPlugin(launch.time),
     ))
+    .insert_resource(launch.camera)
     .insert_resource(Ghost(launch.ghost))
     .insert_resource(CameraZoom(launch.zoom))
     .insert_resource(DebugView {

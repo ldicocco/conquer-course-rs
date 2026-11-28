@@ -113,15 +113,15 @@ The **"Ask AI for ideas"** button in ConquerCourse sends a course that cannot be
 cleared to a language model, which suggests where to move obstacles; the simulator
 then checks each suggestion. Here the suggestions come from a seeded optimizer
 instead: move pieces a little, keep the changes that let the solver get farther, and
-let the simulator judge every proposal (Chapter 17, planned). The referee is the same.
+let the simulator judge every proposal (Chapter 17). The referee is the same.
 Only the source of the proposals changes, and it becomes reproducible: the same course
 and the same seed give the same suggestions.
 
 **Moderation** is the second. ConquerCourse checks every uploaded photo with a model
 before anything else happens. This project avoids the problem rather than solving it:
 shared content consists of courses built from primitives, tapes and names from a
-limited set. A course is only shared after the solver proves it can be cleared. The
-article's own advice applies: "Count the cost of share."
+limited set. A course is only shared with a run that finishes it, which the server
+replays (Chapter 21). The article's own advice applies: "Count the cost of share."
 
 The constraint costs features, but it gives the project two things in return. The
 runtime is open and reproducible: anyone can rebuild it, run it offline, and get the
@@ -130,9 +130,9 @@ it: the referee, the search around it, and the application that shows it.
 
 ## The architecture
 
-The code is a Cargo workspace. The diagram shows its crates, one of them planned.
+The code is a Cargo workspace. The diagram shows its crates.
 
-![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links, cc-solve searches for routes; cc-server is planned.](../images/ch01-architecture.svg)
+![The workspace: every crate depends on cc-sim, the referee; cc-share writes runs into links and holds the server's messages, cc-solve searches for routes, cc-lab, cc-rig and cc-slice build lessons, the character and rooftop courses, and cc-server replays every ranked run.](../images/ch01-architecture.svg)
 
 - **`cc-sim`** is the referee: the course model, the body's numbers, the step function,
   tapes and hashes. It depends on `serde`, and since Step 3 on `libm`, a pure-Rust math
@@ -150,8 +150,12 @@ The code is a Cargo workspace. The diagram shows its crates, one of them planned
 - **`cc-solve`** (Step 5) searches for the fastest route and measures the timing
   window of every press; since Step 6 it also makes courses easier and proposes fixes.
   It depends on `cc-sim` only (and `libm`).
-- **`cc-server`** (Step 9) will replay submitted tapes with the same `cc-sim` and keep
-  a leaderboard.
+- **`cc-lab`** (Step 7) computes the Dojo's and the Labs' lessons with the referee;
+  **`cc-rig`** (Step 8) builds the rigged runner from the referee's body numbers; and
+  **`cc-slice`** (Step 10) turns buildings from OpenStreetMap into rooftop courses at a
+  scale the solver clears. None of them depends on Bevy.
+- **`cc-server`** (Step 9) replays submitted tapes with the same `cc-sim` and keeps the
+  leaderboards, with axum and SQLite.
 
 The workspace manifest says this in a few lines:
 
@@ -176,7 +180,7 @@ It would be natural to write the simulator as Bevy systems: components for posit
 and velocity, a system for gravity, another for collisions. The project deliberately
 doesn't, for four reasons.
 
-1. **Search.** The solver of Step 5 will run the simulator millions of times, branching
+1. **Search.** The solver of Step 5 runs the simulator millions of times, branching
    at every decision. That needs a step that is a plain function on a small value you
    can `clone()`, with no `World`, no schedule and no allocation per tick. Chapter 6
    measures about 60 million steps per second on one core.
@@ -212,7 +216,7 @@ the repository root. Each step ends with something you can run.
 | 9 | the server and the leaderboard | 21 |
 | 10 | extras: real places, time of day, film | 22 |
 
-Steps 0 to 3 are built, and this edition of the book covers them. The order is not
+All eleven steps are built, and this edition of the book covers them. The order is not
 arbitrary. The referee comes first because everything else depends on it, and it is
 built headless because that is the fastest way to get it right. A window arrives only
 in Step 2, once there is something correct to draw. The plan names Step 5, the solver,
@@ -229,7 +233,13 @@ rust-toolchain.toml   pins Rust 1.100
 clippy.toml           bans f32::sin and the like (Chapter 5)
 assets/courses/       courses in RON
 crates/cc-sim/        the referee
+crates/cc-share/      links, the built-in courses, the server's messages
+crates/cc-solve/      the solver, timing windows, tuning
+crates/cc-lab/        the Dojo's and the Labs' lessons
+crates/cc-rig/        the rigged runner, generated
+crates/cc-slice/      the World Slicer
 crates/cc-cli/        headless tools
+crates/cc-server/     the leaderboard server
 crates/cc-game/       the Bevy app
 book/                 this book; tools/ builds it
 references/           a local copy of the article (ignored by git)
@@ -304,9 +314,10 @@ wrong.
 - No AI runs in the game or the server. Suggestions come from search, moderation from
   policy, the character from a program that builds it from the referee's numbers.
 - `cc-sim` is a pure crate with two small dependencies, `serde` and `libm`. Bevy wraps
-  it in `cc-game`; `cc-cli` tests and measures it; the solver and the server will link
-  it too.
-- The project follows eleven steps. Steps 0–8 are built and covered by this edition.
+  it in `cc-game`; `cc-cli` tests and measures it; the solver, the lessons, the rig,
+  the slicer and the server link it too.
+- The project follows eleven steps, 0 to 10; all are built and covered by this
+  edition.
 
 ## Exercises
 

@@ -15,6 +15,9 @@
 //! - [`drum`]: the drum lane, the route's presses as notes (Step 5).
 //! - [`editor`], [`edit`], [`work`]: the World Editor (Step 6).
 //! - [`lab`]: the Dojo and the Labs (Step 7).
+//! - [`board`]: the leaderboard, as a client of `cc-server` (Step 9).
+//! - [`sky`], [`film`]: time of day, and films of a run with a scripted camera
+//!   (Step 10); the first-person camera is in [`view`].
 
 // ANCHOR: allow
 // The determinism lint in clippy.toml protects the referee (cc-sim). The game only
@@ -23,17 +26,20 @@
 #![allow(clippy::disallowed_methods)]
 // ANCHOR_END: allow
 
+pub mod board;
 pub mod capture;
 pub mod character;
 pub mod debug;
 pub mod drum;
 pub mod edit;
 pub mod editor;
+pub mod film;
 pub mod flow;
 pub mod hud;
 pub mod keyboard;
 pub mod lab;
 pub mod run;
+pub mod sky;
 pub mod solver;
 pub mod store;
 pub mod view;
@@ -41,50 +47,14 @@ pub mod work;
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use cc_sim::{Course, Golden, Tape};
 
 // ANCHOR: builtin
-/// The built-in courses, compiled in: the browser has no file system, and a share
-/// link names a course only if every copy of the game has the same one.
-macro_rules! builtin {
-    ($($name:literal),+ $(,)?) => {
-        [$((
-            $name,
-            include_str!(concat!("../../../assets/courses/", $name, ".course.ron")),
-        )),+]
-    };
-}
-
-/// `(name, RON)`, in the order of the menu.
-pub const BUILTIN: [(&str, &str); 8] = builtin![
-    "training", "flat", "gaps", "warped", "bars", "rope", "bounce", "cannons",
-];
-
-/// The built-in courses, parsed once.
-pub fn builtin_courses() -> &'static [(&'static str, Course)] {
-    static COURSES: OnceLock<Vec<(&'static str, Course)>> = OnceLock::new();
-    COURSES.get_or_init(|| {
-        BUILTIN
-            .iter()
-            .map(|&(name, text)| {
-                let course = Course::parse_with(text, ron::from_str)
-                    .unwrap_or_else(|e| panic!("built-in course {name}: {e}"));
-                (name, course)
-            })
-            .collect()
-    })
-}
-
-/// The name of the built-in course with this fingerprint, if any.
-pub fn builtin_name(course: &Course) -> Option<&'static str> {
-    let fingerprint = course.fingerprint();
-    builtin_courses()
-        .iter()
-        .find(|(_, c)| c.fingerprint() == fingerprint)
-        .map(|&(name, _)| name)
-}
+/// The built-in courses live in `cc-share` since Step 9: the server compiles the same
+/// files in, so a link's `course=training` and a ranked run on it mean the same course
+/// in every copy of the game and on the server.
+pub use cc_share::builtin::{BUILTIN, builtin_course, builtin_courses, builtin_name};
 
 /// A course's name for the screen. Shared courses carry no name (shared content has
 /// no free text), so they are called by their fingerprint.
@@ -119,10 +89,8 @@ pub fn load_course(name: &str) -> Result<Course, String> {
         courses_dir().join(format!("{name}.course.ron"))
     };
     if cfg!(target_arch = "wasm32") || !path.is_file() {
-        return builtin_courses()
-            .iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, course)| course.clone())
+        return builtin_course(name)
+            .cloned()
             .ok_or_else(|| format!("no course named {name}"));
     }
     let text = std::fs::read_to_string(&path).map_err(|e| at(&path, e))?;

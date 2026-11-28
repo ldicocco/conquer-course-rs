@@ -49,11 +49,15 @@ const BEAT: Duration = Duration::from_millis(500);
 struct Countdown(Timer);
 
 /// The menu: the built-in courses, and the course from a link or a file if there is
-/// one (`custom`, listed first).
+/// one (`custom`, listed first). Since Step 9, also the server's community list, after
+/// the built-in courses.
 #[derive(Resource, Default)]
-struct Menu {
+pub(crate) struct Menu {
     cursor: usize,
     custom: Option<Course>,
+    /// Shared courses that someone besides their author has finished (`board.rs`
+    /// fills it from the server, after checking each one).
+    pub(crate) community: Vec<Course>,
     /// Your best time on each entry, in ticks; refreshed on entering the menu.
     best: Vec<Option<u32>>,
 }
@@ -116,7 +120,7 @@ fn load_best(store: &Store, course: &Course) -> Option<(Tape, RunSummary)> {
 /// The ghost is the run to beat: the fastest finished run known for this course,
 /// yours or a shared one. A ghost from `--ghost` is kept as it is (it was asked for).
 /// The solver's ideal run (Step 5) only stands in until you have a run of your own.
-fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
+pub(crate) fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
     match ghost {
         Some(g) if g.origin == GhostOrigin::File => false,
         Some(g) if g.origin == GhostOrigin::Ideal => true,
@@ -140,7 +144,7 @@ fn share_link(active: &ActiveCourse, tape: Option<&Tape>) -> Link {
 }
 
 /// The address bar (in a browser) holds the course and the ghost's run.
-fn publish(active: &ActiveCourse, ghost: &Ghost) {
+pub(crate) fn publish(active: &ActiveCourse, ghost: &Ghost) {
     let tape = ghost.0.as_ref().map(|g| &g.tape);
     store::show_in_address_bar(&share_link(active, tape).to_query());
 }
@@ -178,17 +182,20 @@ fn set_up_menu(active: Res<ActiveCourse>, mut menu: ResMut<Menu>) {
 
 impl Menu {
     fn len(&self) -> usize {
-        usize::from(self.custom.is_some()) + crate::BUILTIN.len()
+        usize::from(self.custom.is_some()) + crate::BUILTIN.len() + self.community.len()
     }
 
     /// The course at `index`, and its name in the list.
     fn entry(&self, index: usize) -> (Course, String) {
-        match (&self.custom, index) {
-            (Some(course), 0) => (course.clone(), crate::display_name(course)),
-            (custom, i) => {
-                let (_, course) =
-                    &crate::builtin_courses()[i - usize::from(custom.is_some())];
-                (course.clone(), course.name.clone())
+        if let (Some(course), 0) = (&self.custom, index) {
+            return (course.clone(), crate::display_name(course));
+        }
+        let i = index - usize::from(self.custom.is_some());
+        match crate::builtin_courses().get(i) {
+            Some((_, course)) => (course.clone(), course.name.clone()),
+            None => {
+                let course = &self.community[i - crate::BUILTIN.len()];
+                (course.clone(), crate::display_name(course))
             }
         }
     }
@@ -478,6 +485,7 @@ fn ghost_line(g: &GhostRun) -> String {
         GhostOrigin::Shared => "a shared run",
         GhostOrigin::File => "a tape",
         GhostOrigin::Ideal => "the solver's route",
+        GhostOrigin::Board => "the leaderboard's best",
     };
     match g.summary.outcome {
         Outcome::Finished => {

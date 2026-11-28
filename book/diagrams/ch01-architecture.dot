@@ -1,20 +1,26 @@
 digraph G {
-  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.35, ranksep=0.5, rankdir=LR];
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.3, ranksep=0.5, rankdir=LR];
   node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
          color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
   edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
 
-  sim    [label="cc-sim\nthe referee\n(serde only)", fillcolor="#dbeafe", color="#1d4ed8", penwidth=1.8];
+  sim    [label="cc-sim\nthe referee\n(serde, libm)", fillcolor="#dbeafe", color="#1d4ed8", penwidth=1.8];
   data   [label="assets/courses/*.ron\ngolden tapes", fillcolor="#f3e8ff", color="#7e22ce"];
-  share  [label="cc-share\nshare links\n(Step 4)", fillcolor="#dcfce7", color="#15803d"];
-  cli    [label="cc-cli\ntable, run, autopilot,\ngolden, bench, params, link", fillcolor="#dcfce7", color="#15803d"];
+  share  [label="cc-share\nlinks, built-in courses,\nserver messages", fillcolor="#dcfce7", color="#15803d"];
+  solve  [label="cc-solve\nsearch, timing windows,\ntuning (Steps 5-6)", fillcolor="#dcfce7", color="#15803d"];
+  lab    [label="cc-lab\nlessons (Step 7)", fillcolor="#dcfce7", color="#15803d"];
+  rig    [label="cc-rig\nthe runner (Step 8)", fillcolor="#dcfce7", color="#15803d"];
+  slice  [label="cc-slice\nrooftops (Step 10)", fillcolor="#dcfce7", color="#15803d"];
+  cli    [label="cc-cli\nheadless tools", fillcolor="#dcfce7", color="#15803d"];
+  server [label="cc-server\nreplays every run\n(Step 9)", fillcolor="#dcfce7", color="#15803d"];
   game   [label="cc-game\nBevy 0.20 shell\nnative and browser", fillcolor="#ffedd5", color="#c2410c"];
-  solve  [label="cc-solve\nsearch, timing windows\n(Step 5)", fillcolor="#dcfce7", color="#15803d"];
-  server [label="cc-server\nreplays every run\n(Step 9)", style="rounded,dashed"];
   book   [label="book/\ngenerated appendices", fillcolor="#dcfce7", color="#15803d"];
 
-  cli -> sim; game -> sim; share -> sim; cli -> share; game -> share; solve -> sim; server -> sim [style=dashed];
-  game -> solve [label="ideal ghost, drum lane"]; cli -> solve;
+  share -> sim; solve -> sim; lab -> solve; rig -> sim; slice -> solve;
+  server -> share; server -> sim;
+  cli -> share; cli -> lab; cli -> rig; cli -> slice;
+  game -> share; game -> lab; game -> rig; game -> solve; cli -> solve;
+  game -> server [style=dashed, label="HTTP"];
   data -> cli [label="read"]; data -> game [label="read"];
   cli -> book [label="table, params"];
 }

@@ -63,6 +63,10 @@ pub struct PlayerView;
 #[derive(Component)]
 pub struct FollowCamera;
 
+/// The scene's directional light: `sky.rs` sets it for the time of day (Step 10).
+#[derive(Component)]
+pub struct Sun;
+
 /// The root of one piece of the course, by its index in `Course::pieces` (Step 6: the
 /// editor picks and drags it).
 #[derive(Component)]
@@ -122,6 +126,7 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(Color::srgb(0.62, 0.78, 0.92)))
             .init_resource::<CameraZoom>()
+            .init_resource::<CameraMode>()
             .insert_resource(GlobalAmbientLight {
                 brightness: 600.0,
                 ..default()
@@ -131,12 +136,20 @@ impl Plugin for ViewPlugin {
                 Update,
                 spawn_course.run_if(resource_changed::<ActiveCourse>),
             )
+            .add_systems(PreUpdate, toggle_camera.after(ReadKeys))
             .add_systems(
                 Update,
                 (
                     place_figures,
                     // The editor moves the camera itself (Step 6).
-                    follow_camera.run_if(not(in_state(Phase::Edit))),
+                    follow_camera
+                        .run_if(not(in_state(Phase::Edit)))
+                        .run_if(resource_equals(CameraMode::Side)),
+                    // Step 10: or at the runner's eyes.
+                    first_person
+                        .run_if(not(in_state(Phase::Edit)))
+                        .run_if(resource_equals(CameraMode::FirstPerson)),
+                    lens.run_if(resource_changed::<CameraMode>),
                 )
                     .chain(),
             )
@@ -163,6 +176,7 @@ fn spawn_scene(mut commands: Commands) {
     // Placed by `spawn_course`, at the course's spawn.
     commands.spawn((FollowCamera, Camera3d::default()));
     commands.spawn((
+        Sun,
         DirectionalLight {
             illuminance: 9_000.0,
             shadow_maps_enabled: true,
@@ -815,7 +829,8 @@ Rotation uses `slerp` (spherical interpolation of quaternions), and scale and sh
 
 ## A camera that follows
 
-The camera is the last system in the chain:
+The camera is the next system in the chain (since Step 10, a first-person camera can
+take its place; Chapter 22):
 
 ```rust
 /// How much closer than usual the camera follows: 1 is 11 m away, 3 is a close-up

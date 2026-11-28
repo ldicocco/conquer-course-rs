@@ -229,7 +229,9 @@ HUD shows, Chapter 14); the last message, such as why an edit was refused; the s
 the finish; the pieces, a list in which a click selects; buttons that add a piece of each
 kind near the camera; the selected piece's numbers; the two helpers of Chapter 17; and
 "Save", which writes the course natively next to the best runs (in a browser the address
-bar already holds it).
+bar already holds it). With a leaderboard server, Step 9 put "Share" beside it, which
+sends the course to the server with the live verdict's route as its proof
+(Chapter 21).
 
 The numbers are drag values, one function per kind of piece:
 

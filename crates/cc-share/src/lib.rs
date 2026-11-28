@@ -12,7 +12,12 @@
 //! course, and the caller still replays the run before believing its time.
 //!
 //! This crate sits next to `cc-sim` rather than inside it, because the simulator
-//! depends on no format crate (CLAUDE.md, rule 2).
+//! depends on no format crate (CLAUDE.md, rule 2). Since Step 9 it also holds what
+//! every copy of the game and the server must agree on: the built-in courses
+//! ([`builtin`]) and the server's messages ([`api`]).
+
+pub mod api;
+pub mod builtin;
 
 use std::fmt;
 

@@ -447,8 +447,9 @@ unchecked tape would not crash: `replay` walks the changes with a cursor and `in
 searches them, both assuming sorted ticks, and on unsorted ticks they would pick some
 input, deterministically, so the run would just be nonsense. The checks are there for a different reason: two different
 byte strings should not mean the same run. With a repeated change allowed, one run has
-many encodings. That is harmless in a ghost, but the server of Step 9 will compare and
-deduplicate runs, and a check made now costs nothing then.
+many encodings. That is harmless in a ghost, but the server of Step 9 stores a run as
+its text (Chapter 21), and one run should be one text; a check made in Step 4 cost
+nothing then.
 
 The test throws damaged bytes at the decoder:
 
@@ -459,9 +460,9 @@ The test throws damaged bytes at the decoder:
 Every prefix and every single-byte change must either decode to a tape that passes the
 check, or be rejected. None may panic.
 
-### What a server would do
+### What a server does
 
-`cc-cli link check` does today what Step 9's server will do with a submitted run:
+`cc-cli link check` does what Step 9's server does with a submitted run (Chapter 21):
 decode, load the course, replay, and believe only the referee.
 
 ```rust
@@ -498,7 +499,14 @@ change. The game needed four things.
 
 **Courses compiled in.** A browser has no `assets/` directory, and a named course in a
 link must be the same course on every copy of the game. The built-in courses are
-compiled into the binary:
+compiled into the binary (in Step 4 by `cc-game`; since Step 9 by `cc-share`, so that
+the server compiles in the same files):
+
+```rust
+{{#include ../../crates/cc-share/src/builtin.rs:builtin}}
+```
+
+The game re-exports them and adds a name for the screen:
 
 ```rust
 {{#include ../../crates/cc-game/src/lib.rs:builtin}}

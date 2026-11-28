@@ -1,9 +1,10 @@
 # Setting Up and Building
 
 > [!NOTE]
-> This appendix grows with the project. It covers Steps 0–4: the simulator, its tools,
-> the game, its browser build, and this book. Step 3 needed no new setup; Step 4's
-> browser build needs the WebAssembly target and `wasm-bindgen-cli`.
+> This appendix covers the whole project, Steps 0–10: the simulator, its tools, the
+> game, its browser build, the server, the extras and this book. Step 4's browser build
+> needs the WebAssembly target and `wasm-bindgen-cli`; Step 9's server needs a C
+> compiler for SQLite; Step 10's films can use ffmpeg.
 
 ## The toolchain
 
@@ -83,6 +84,30 @@ The first `web/build.sh` compiles Bevy for WebAssembly with the `web` profile (o
 ```toml
 {{#include ../../Cargo.toml:web_profile}}
 ```
+
+## The server
+
+`cc-server` (Step 9, Chapter 21) needs nothing installed beyond the toolchain: the
+`bundled` feature of rusqlite compiles SQLite from source into the binary, with the C
+compiler that the platform dependencies above already include. The database is a
+single file, created on the first start; `sqlite3`, if installed, can read it.
+
+```sh
+cargo run -p cc-server --release -- serve --db /tmp/cc.sqlite        # localhost:3000
+web/build.sh && cargo run -p cc-server --release -- serve --web web/dist
+cargo run -p cc-game -- --server http://127.0.0.1:3000               # native client
+```
+
+With `--web`, the server also serves the browser build, and the game in a browser uses
+the page's own origin as its server.
+
+## The extras
+
+Step 10's tools (Chapter 22) need nothing new to build. A film renders offscreen, so it
+needs a GPU but no display; on a machine without one, wgpu's software adapter works
+slowly (`WGPU_FORCE_FALLBACK_ADAPTER=1`). Turning frames into a video needs
+[ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`). The World Slicer reads an
+Overpass API answer that you fetch yourself, with `curl`.
 
 ## Building the book
 

@@ -1,8 +1,8 @@
 # Command Reference
 
 > [!NOTE]
-> This appendix grows with the project. It covers the commands of Steps 0–8 and the
-> book's tools.
+> This appendix covers the commands of the whole project, Steps 0–10, and the book's
+> tools.
 
 ## cc-cli
 
@@ -10,7 +10,8 @@ Headless tools around the simulator (Chapter 6). Run them with
 `cargo run -p cc-cli -- <command>`. A course is named by its file stem in
 `assets/courses/` (`training`) or by a path. The courses in the repository are `flat`,
 `gaps` and `training` (Step 1), and `warped`, `bars`, `rope`, `bounce` and `cannons`
-(Step 3); each has a golden file.
+(Step 3); each has a golden file. `broken` (Step 6) is a course no run can finish, for
+the editor's "suggest fixes", and has none.
 
 ```text
 Headless tools for the ConquerCourse simulator
@@ -30,6 +31,7 @@ Commands:
   lab        Print a lesson of the Dojo or the Labs as a table (Step 7)
   rig        Check the runner's glTF file against the rig builder, or rewrite it (Step 8)
   link       Make a share link, or check one with the referee (Step 4)
+  slice      Slice OpenStreetMap buildings along a line into a rooftop course, at the largest scale the solver clears (Step 10)
   help       Print this message or the help of the given subcommand(s)
 ```
 
@@ -48,9 +50,10 @@ Commands:
 | `rig` | `--write` | print the runner's skeleton and check `assets/characters/runner.glb` against the builder; with `--write`, rewrite it (Chapter 20) |
 | `link make COURSE [TAPE]` | `--inline`, `--base URL` | a share link for the course and run, with the sizes of the tape and course in each format (Chapter 13) |
 | `link check URL` | | decode a link (quote it), load its course, replay its run and print the result; fails unless the run finishes |
+| `slice FILE` | `--from LAT,LON`, `--to LAT,LON`, `--name`, `--out FILE`, `--max-nodes N` (300,000) | read an Overpass answer, cut its buildings along the line, build the rooftop course at 1:1 to 1:8, let weighted A* judge each, and write the largest cleared one with the map data's credit (Chapter 22) |
 
 `golden` exits with a failure status if any golden file doesn't match, so it can run in
-CI. Use `golden --write` only after a deliberate change to the simulator's behavior,
+CI; a course without a golden file (`broken`) is listed as such and not counted. Use `golden --write` only after a deliberate change to the simulator's behavior,
 and commit the new files with the change (Chapter 5). `rig` follows the same rule for
 the character's file: `rig --write` after a deliberate change to the skeleton, the
 clips or the body, committed with the change.
@@ -64,24 +67,31 @@ the menu; `--tape` starts the replay at once.
 Usage: cc-game [OPTIONS]
 
 Options:
-      --course <COURSE>          Course name in assets/courses/ or a path [default: training]
-      --tape <TAPE>              Replay this tape (a .tape.ron or a golden file) instead of reading the keyboard
-      --record <RECORD>          Write the run's tape here when it ends
-      --screenshot <SCREENSHOT>  Save a screenshot here, then exit
-      --shot-tick <SHOT_TICK>    Tick of the screenshot (default, and at the latest: when the run ends)
-      --shot-wait <SHOT_WAIT>    Take the screenshot this many frames after it is due [default: 0]
-      --exit-on-end              Exit when the run ends
-      --no-debug                 Start with the debug view hidden
-      --ghost <GHOST>            Race this tape as the ghost (a .tape.ron or a golden file)
-      --link <LINK>              Play a share link: a whole URL or its query string (quote it in the shell)
-      --fresh                    Keep no best runs: load none from ~/.conquer-course/, save none
-      --share-base <SHARE_BASE>  Printed in front of share links, e.g. the address of the web build [default: ""]
-      --edit                     Open the World Editor at once (Step 6)
-      --edit-run <EDIT_RUN>      With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`)
-      --shot-after <SHOT_AFTER>  Take the screenshot this many seconds after the start, instead of at a tick
-      --lab <LAB>                Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or determinism (Step 7)
-      --zoom <ZOOM>              Follow the runner this many times closer than usual (e.g. 3 for a close-up of the character) [default: 1]
-      --no-ui                    Hide the HUD, the drum lane and the screens: pictures of the scene alone
+      --course <COURSE>            Course name in assets/courses/ or a path [default: training]
+      --tape <TAPE>                Replay this tape (a .tape.ron or a golden file) instead of reading the keyboard
+      --record <RECORD>            Write the run's tape here when it ends
+      --screenshot <SCREENSHOT>    Save a screenshot here, then exit
+      --shot-tick <SHOT_TICK>      Tick of the screenshot (default, and at the latest: when the run ends)
+      --shot-wait <SHOT_WAIT>      Take the screenshot this many frames after it is due [default: 0]
+      --exit-on-end                Exit when the run ends
+      --no-debug                   Start with the debug view hidden
+      --ghost <GHOST>              Race this tape as the ghost (a .tape.ron or a golden file)
+      --link <LINK>                Play a share link: a whole URL or its query string (quote it in the shell)
+      --fresh                      Keep no best runs: load none from ~/.conquer-course/, save none
+      --share-base <SHARE_BASE>    Printed in front of share links, e.g. the address of the web build [default: ""]
+      --edit                       Open the World Editor at once (Step 6)
+      --edit-run <EDIT_RUN>        With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`)
+      --shot-after <SHOT_AFTER>    Take the screenshot this many seconds after the start, instead of at a tick
+      --lab <LAB>                  Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or determinism (Step 7)
+      --zoom <ZOOM>                Follow the runner this many times closer than usual (e.g. 3 for a close-up of the character) [default: 1]
+      --no-ui                      Hide the HUD, the drum lane and the screens: pictures of the scene alone
+      --server <SERVER>            The leaderboard server (Step 9), e.g. http://127.0.0.1:3000. Without it the game has no leaderboard
+      --time-of-day <TIME_OF_DAY>  Time of day: morning, noon, golden or dusk (Step 10; T cycles them) [default: noon]
+      --camera <CAMERA>            Start beside the lane (`side`) or in first person (`first`; C switches) [default: side]
+      --film <FILM>                Film the --tape into this directory: one PNG per frame, rendered offscreen with a fixed clock (Step 10)
+      --fps <FPS>                  Frames per second of the film [default: 60]
+      --shots <SHOTS>              The film's shot list (RON); by default wide, following, then close
+      --size <SIZE>                The film's size in pixels [default: 1280x720]
 ```
 
 A screenshot of the menu needs `--shot-tick 0 --shot-wait 40` (the menu never ticks),
@@ -111,6 +121,10 @@ run ended: Finished after 1406 ticks (11.717 s), hash 049e14e27c3256b3, 9 presse
 | L | on the results screen: print a link to the ghost's run (natively) |
 | F2 | from the menu or the results: open the World Editor (Step 6) |
 | F3 | from the menu: open the Dojo and the Labs; Esc closes them (Step 7) |
+| P | on the results screen: publish the run to the leaderboard (Step 9) |
+| B | in the menu or the results: the board of all time, or of this week (Step 9) |
+| T | the next time of day (Step 10) |
+| C | beside the lane, or first person (Step 10) |
 
 In the World Editor (Chapter 16):
 
@@ -123,10 +137,70 @@ In the World Editor (Chapter 16):
 | Delete, Backspace | remove the selected piece |
 | Enter | play the course |
 | Esc | back to the menu |
+| Share (a button) | with a server: share the course, with the live verdict's route as its proof (Step 9) |
 
 In a browser, `&edit` in the address opens the editor, and `&edit=fix` or
 `&edit=easier` also starts a helper; `&lab=search` (or another tab) opens the Dojo and
-Labs.
+Labs. `&server=URL` names a leaderboard server (otherwise the page's own origin is
+tried), `&time=dusk` sets the time of day and `&camera=first` starts in first person.
+
+### Films
+
+```sh
+cargo run -p cc-game --release -- --course bars \
+    --tape crates/cc-sim/tests/golden/bars.golden.ron \
+    --film /tmp/bars --fps 30 --shots assets/films/bars.shots.ron
+ffmpeg -framerate 30 -i /tmp/bars/frame_%05d.png -c:v libx264 -pix_fmt yuv420p bars.mp4
+```
+
+`--film` needs `--tape`, opens no window, and writes `frame_00000.png` onwards until a
+second after the run ends; it prints `film: N frames at F fps in DIR` and exits. The
+shot list's format is in Appendix E (Chapter 22).
+
+## cc-server
+
+The leaderboard server (Chapter 21): `cargo run -p cc-server --release -- <command>`.
+
+```text
+The ConquerCourse server: replays every ranked run
+
+Usage: cc-server <COMMAND>
+
+Commands:
+  serve  Serve the API (and, with --web, the browser build)
+  sweep  Apply the expiry rules now (`serve` also does, every hour)
+  audit  Replay every stored run and course proof with this build's referee
+  help   Print this message or the help of the given subcommand(s)
+```
+
+```text
+Usage: cc-server serve [OPTIONS]
+
+Options:
+      --db <DB>        The SQLite file; created if missing [default: conquer-course.sqlite]
+      --addr <ADDR>    The address and port to listen on [default: 127.0.0.1:3000]
+      --web <WEB>      Serve this directory (web/dist) at `/`
+      --no-rate-limit  No per-address rate limit (local testing)
+```
+
+`sweep` and `audit` take `--db` too. `audit` prints one line per run or course the
+current referee judges differently, then `audited N runs and M courses: K failed`, and
+exits with a failure status if K is not zero. The server logs one line per submission
+on standard error.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/health` | | `ok` |
+| `POST /api/players` | none | `NewPlayer`: a name and a token |
+| `POST /api/runs` | `RunSubmission` | `RunAccepted`, or a refusal |
+| `GET /api/boards/{course}?period=all\|week&limit=N` | | `Board` (a built-in name or a 16-digit id; `limit` 1–50, default 10) |
+| `POST /api/courses` | `CourseSubmission` | `CourseAccepted`, or a refusal |
+| `GET /api/courses` | | the community list, `[CourseInfo]` |
+| `GET /api/courses/{id}` | | one shared course, `CourseInfo` |
+| `GET /api/quota/{name}` | | `Quota`: runs and courses left today |
+
+Refusals are JSON (`{"error": "..."}`) with the status of Chapter 21: 400, 401, 404,
+409, 422, 429 or 500. Appendix E has the messages' fields.
 
 ## The browser build
 

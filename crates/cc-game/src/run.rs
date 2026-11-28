@@ -99,6 +99,8 @@ pub enum GhostOrigin {
     File,
     /// The solver's fastest route (Step 5), until you have a run of your own.
     Ideal,
+    /// The fastest run on the server's leaderboard (Step 9).
+    Board,
 }
 
 #[derive(Clone, Debug)]

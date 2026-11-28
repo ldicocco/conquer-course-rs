@@ -558,6 +558,29 @@ struct Args {
     /// Hide the HUD, the drum lane and the screens: pictures of the scene alone.
     #[arg(long)]
     no_ui: bool,
+    /// The leaderboard server (Step 9), e.g. http://127.0.0.1:3000. Without it the
+    /// game has no leaderboard.
+    #[arg(long)]
+    server: Option<String>,
+    /// Time of day: morning, noon, golden or dusk (Step 10; T cycles them).
+    #[arg(long, default_value = "noon")]
+    time_of_day: String,
+    /// Start beside the lane (`side`) or in first person (`first`; C switches).
+    #[arg(long, default_value = "side")]
+    camera: String,
+    /// Film the --tape into this directory: one PNG per frame, rendered offscreen
+    /// with a fixed clock (Step 10).
+    #[arg(long, requires = "tape")]
+    film: Option<PathBuf>,
+    /// Frames per second of the film.
+    #[arg(long, default_value_t = 60)]
+    fps: u32,
+    /// The film's shot list (RON); by default wide, following, then close.
+    #[arg(long, requires = "film")]
+    shots: Option<PathBuf>,
+    /// The film's size in pixels.
+    #[arg(long, default_value = "1280x720")]
+    size: String,
 }
 ```
 
@@ -640,13 +663,19 @@ fn run(launch: Launch) -> ExitCode {
         CharacterPlugin,
         DebugPlugin,
         HudPlugin,
-        FlowPlugin(launch.flow),
+        FlowPlugin(launch.flow.clone()),
         CapturePlugin(launch.capture),
         SolverPlugin(SolveMode::for_platform()),
         DrumPlugin,
         EditorPlugin(launch.edit),
         LabPlugin(launch.lab.unwrap_or_default()),
+        BoardPlugin(ServerSettings {
+            url: launch.server,
+            store: launch.flow.store,
+        }),
+        SkyPlugin(launch.time),
     ))
+    .insert_resource(launch.camera)
     .insert_resource(Ghost(launch.ghost))
     .insert_resource(CameraZoom(launch.zoom))
     .insert_resource(DebugView {

@@ -1,9 +1,10 @@
 # File Formats
 
 > [!NOTE]
-> This appendix grows with the project. It covers the formats of Steps 0–8: courses,
-> tapes, golden files, share links, stored best runs, saved courses and the
-> character's glTF file. The server's records (Step 9) will be added here.
+> This appendix covers the formats of the whole project, Steps 0–10: courses, tapes,
+> golden files, share links, stored best runs, saved courses, the character's glTF
+> file, the server's messages and database (Step 9), and the shot lists, the slicer's
+> input and its courses (Step 10).
 
 Courses, tapes and golden files are RON (Rusty Object Notation), read and written with the `ron`
 crate through `serde`. RON looks like Rust literals: structs in parentheses with named
@@ -217,3 +218,91 @@ The game compiles it in and loads it from `embedded://cc_game/runner.glb`.
 A replacement character (a model made in Blender, say) must keep the joint names, the
 grips at `arm_reach` from the shoulders and the shoulders at `shoulder_height`; its
 clips, if any, must be in the same order with the same names.
+
+## The server's messages
+
+The game and `cc-server` exchange JSON (Step 9, Chapter 21); the types are in
+`cc_share::api`, used by both. A tape is always the text of a share link's `tape=`
+(`encode_tape`), a course the text of `custom=` (`encode_course`, with no name), and a
+64-bit number (a hash, a fingerprint used as an id) is 16 lowercase hex digits, because
+a browser reads JSON numbers as `f64`.
+
+| Message | Fields |
+|---|---|
+| `NewPlayer` | `name` (word-word-number), `token` (32 hex digits; keep it secret) |
+| `RunSubmission` | `token`, `tape`, `ticks`, `hash`: the result the player's game computed |
+| `RunAccepted` | `course` (id), `ticks`, `improved`, `best`, `rank` (all time), `runs_left` |
+| `CourseSubmission` | `token`, `course`, `proof` (a tape that finishes it) |
+| `CourseAccepted` | `id`, `proof_ticks`, `courses_left` |
+| `CourseInfo` | `id`, `course`, `author` (or null), `listed`, `keeper`, `players`, `best_ticks`, `expires_in_days` (null for a keeper) |
+| `Board` | `course` (id), `period` (`all` or `week`), `rows` |
+| `Row` | `rank`, `name`, `ticks`, `tape` |
+| `Quota` | `runs`, `courses`, each a `Left`: `left`, `of` |
+| `Refusal` | `error`: a sentence for the player |
+
+A real answer to a ranked run:
+
+```text
+{"course":"c8b53158f0d63f35","ticks":1406,"improved":true,"best":1406,"rank":1,
+ "runs_left":{"left":29,"of":30}}
+```
+
+## The server's database
+
+One SQLite file (`--db`), created on the first start, in WAL mode. Times are Unix
+seconds, UTC; a day is `floor(time / 86400)`, and a week starts on Monday,
+`floor((day + 3) / 7)`.
+
+| Table | Columns | Notes |
+|---|---|---|
+| `players` | `id`, `name`, `token_hash`, `created`, `last_seen` | name from the word lists; SHA-256 of the token, hex |
+| `courses` | `id`, `data`, `proof`, `author`, `created`, `last_played`, `listed` | id = fingerprint; data = `encode_course`; proof = `encode_tape` |
+| `runs` | `id`, `course`, `player`, `week`, `ticks`, `hash`, `tape`, `submitted` | one row per course, player and week: the best of that week |
+| `quota` | `day`, `player`, `action`, `used` | `action` is `run` or `course` |
+
+No address and no free text is stored. The schema is `SCHEMA` in
+`crates/cc-server/src/db.rs`, and Chapter 21 prints it.
+
+## Shot lists
+
+A film's shot list (Step 10, Chapter 22) is RON: a list of shots, each from a tick of
+the run on. `zoom` is reached at its tick and eased (smoothstep) from the zoom before;
+`view` (`Side` or `FirstPerson`) and `time` (`Morning`, `Noon`, `GoldenHour`, `Dusk`)
+are cuts. Every field but `tick` is optional (`Some(...)` in RON).
+
+```ron
+[
+    (tick: 0, zoom: Some(0.45), time: Some(GoldenHour)),
+    (tick: 560, view: Some(FirstPerson)),
+    (tick: 1000, view: Some(Side), zoom: Some(1.2), time: Some(Dusk)),
+]
+```
+
+`assets/films/bars.shots.ron` is a complete example. A film's frames are
+`frame_00000.png`, `frame_00001.png`, ... in the `--film` directory.
+
+## The slicer's input
+
+`cc-cli slice` reads an answer of the Overpass API in JSON (`[out:json]`) with
+geometry inlined (`out geom;`). It uses the `elements` of `type` `way` that have a
+`building` tag and a closed `geometry` (a list of `lat`, `lon`, first equal to last),
+and of their tags only `height` (meters; `'` or `ft` for feet) and `building:levels`
+(three meters each). Everything else is skipped. The data is © OpenStreetMap
+contributors under the ODbL; the repository keeps none, only a made-up block for tests
+(`crates/cc-slice/tests/data/block.overpass.json`).
+
+## Sliced courses
+
+A course written by `cc-cli slice --out` is an ordinary course file (above) of `Ground`
+pieces, one per roof, spawn at `(1.0, 0.0)` on the first roof, finish half a meter
+before the end of the last, kill plane 4 m below the lowest roof, positions rounded to
+centimeters. Its name and a comment header carry the attribution the data requires:
+
+```ron
+// Sliced by `cc-cli slice` (Step 10) from OpenStreetMap data,
+// (c) OpenStreetMap contributors, Open Database License 1.0:
+// https://www.openstreetmap.org/copyright
+// Line 0.000000,-0.000018 to 0.000000,0.000908, scale 1:2.
+(
+    name: "Rooftops (c) OpenStreetMap contributors",
+```

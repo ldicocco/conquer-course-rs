@@ -420,6 +420,8 @@ pub enum GhostOrigin {
     File,
     /// The solver's fastest route (Step 5), until you have a run of your own.
     Ideal,
+    /// The fastest run on the server's leaderboard (Step 9).
+    Board,
 }
 
 #[derive(Clone, Debug)]
@@ -660,7 +662,7 @@ and needs no setting:
 /// The ghost is the run to beat: the fastest finished run known for this course,
 /// yours or a shared one. A ghost from `--ghost` is kept as it is (it was asked for).
 /// The solver's ideal run (Step 5) only stands in until you have a run of your own.
-fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
+pub(crate) fn faster(ghost: &Option<GhostRun>, ticks: u32) -> bool {
     match ghost {
         Some(g) if g.origin == GhostOrigin::File => false,
         Some(g) if g.origin == GhostOrigin::Ideal => true,
@@ -758,24 +760,33 @@ impl Store {
     }
 
     pub fn load(&self, fingerprint: u64) -> Option<String> {
+        self.get(&key(fingerprint))
+    }
+
+    pub fn save(&self, fingerprint: u64, code: &str) {
+        if let Err(e) = self.set(&key(fingerprint), code) {
+            warn!("cannot keep the best run: {e}");
+        }
+    }
+
+    /// The text kept under `key` (a file name natively): best runs, and since Step
+    /// 9 your name on the server.
+    pub fn get(&self, key: &str) -> Option<String> {
         let text = match self {
             Store::Off => None,
-            Store::Dir(dir) => std::fs::read_to_string(dir.join(key(fingerprint))).ok(),
-            Store::Browser => web::get(&key(fingerprint)),
+            Store::Dir(dir) => std::fs::read_to_string(dir.join(key)).ok(),
+            Store::Browser => web::get(key),
         }?;
         Some(text.trim().to_string())
     }
 
-    pub fn save(&self, fingerprint: u64, code: &str) {
-        let result = match self {
+    pub fn set(&self, key: &str, text: &str) -> Result<(), String> {
+        match self {
             Store::Off => Ok(()),
             Store::Dir(dir) => std::fs::create_dir_all(dir)
-                .and_then(|()| std::fs::write(dir.join(key(fingerprint)), code))
+                .and_then(|()| std::fs::write(dir.join(key), text))
                 .map_err(|e| format!("{}: {e}", dir.display())),
-            Store::Browser => web::set(&key(fingerprint), code),
-        };
-        if let Err(e) = result {
-            warn!("cannot keep the best run: {e}");
+            Store::Browser => web::set(key, text),
         }
     }
 }
@@ -1186,8 +1197,9 @@ unchecked tape would not crash: `replay` walks the changes with a cursor and `in
 searches them, both assuming sorted ticks, and on unsorted ticks they would pick some
 input, deterministically, so the run would just be nonsense. The checks are there for a different reason: two different
 byte strings should not mean the same run. With a repeated change allowed, one run has
-many encodings. That is harmless in a ghost, but the server of Step 9 will compare and
-deduplicate runs, and a check made now costs nothing then.
+many encodings. That is harmless in a ghost, but the server of Step 9 stores a run as
+its text (Chapter 21), and one run should be one text; a check made in Step 4 cost
+nothing then.
 
 The test throws damaged bytes at the decoder:
 
@@ -1221,9 +1233,9 @@ fn hostile_bytes_are_rejected() {
 Every prefix and every single-byte change must either decode to a tape that passes the
 check, or be rejected. None may panic.
 
-### What a server would do
+### What a server does
 
-`cc-cli link check` does today what Step 9's server will do with a submitted run:
+`cc-cli link check` does what Step 9's server does with a submitted run (Chapter 21):
 decode, load the course, replay, and believe only the referee.
 
 ```rust
@@ -1333,7 +1345,8 @@ change. The game needed four things.
 
 **Courses compiled in.** A browser has no `assets/` directory, and a named course in a
 link must be the same course on every copy of the game. The built-in courses are
-compiled into the binary:
+compiled into the binary (in Step 4 by `cc-game`; since Step 9 by `cc-share`, so that
+the server compiles in the same files):
 
 ```rust
 /// The built-in courses, compiled in: the browser has no file system, and a share
@@ -1369,12 +1382,35 @@ pub fn builtin_courses() -> &'static [(&'static str, Course)] {
 
 /// The name of the built-in course with this fingerprint, if any.
 pub fn builtin_name(course: &Course) -> Option<&'static str> {
-    let fingerprint = course.fingerprint();
+    builtin_by_fingerprint(course.fingerprint()).map(|(name, _)| name)
+}
+
+/// The built-in course with this fingerprint, and its name.
+pub fn builtin_by_fingerprint(
+    fingerprint: u64,
+) -> Option<(&'static str, &'static Course)> {
     builtin_courses()
         .iter()
         .find(|(_, c)| c.fingerprint() == fingerprint)
-        .map(|&(name, _)| name)
+        .map(|(name, course)| (*name, course))
 }
+
+/// The built-in course with this name.
+pub fn builtin_course(name: &str) -> Option<&'static Course> {
+    builtin_courses()
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, course)| course)
+}
+```
+
+The game re-exports them and adds a name for the screen:
+
+```rust
+/// The built-in courses live in `cc-share` since Step 9: the server compiles the same
+/// files in, so a link's `course=training` and a ranked run on it mean the same course
+/// in every copy of the game and on the server.
+pub use cc_share::builtin::{BUILTIN, builtin_course, builtin_courses, builtin_name};
 
 /// A course's name for the screen. Shared courses carry no name (shared content has
 /// no free text), so they are called by their fingerprint.
@@ -1438,6 +1474,28 @@ fn web_launch() -> Launch {
             .find_map(|pair| pair.strip_prefix("lab="))
             .and_then(Tab::named),
         zoom: 1.0,
+        // `&server=` names a leaderboard server; otherwise the page's own origin,
+        // where `cc-server --web` serves the game and the API together.
+        server: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("server="))
+            .map(str::to_string)
+            .or_else(store::page_origin),
+        // `&time=dusk` and `&camera=first` (Step 10).
+        time: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("time="))
+            .and_then(TimeOfDay::named)
+            .unwrap_or_default(),
+        camera: query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("camera="))
+            .and_then(camera_named)
+            .unwrap_or_default(),
+        film: None,
     }
 }
 
@@ -1464,6 +1522,13 @@ struct Launch {
     /// Open the lab on this tab at start.
     lab: Option<Tab>,
     zoom: f32,
+    /// The leaderboard server, if any (Step 9).
+    server: Option<String>,
+    /// The time of day and the camera at start (Step 10).
+    time: TimeOfDay,
+    camera: CameraMode,
+    /// Film the replay instead of showing it (Step 10).
+    film: Option<FilmSettings>,
 }
 
 /// The course of a link, and the run in it as a ghost. A named course is the
@@ -1518,6 +1583,10 @@ mod web {
         web_sys::window()?.location().search().ok()
     }
 
+    pub fn origin() -> Option<String> {
+        web_sys::window()?.location().origin().ok()
+    }
+
     pub fn set_query(query: &str) {
         let Some(window) = web_sys::window() else {
             return;
@@ -1542,6 +1611,10 @@ mod web {
     }
 
     pub fn query() -> Option<String> {
+        None
+    }
+
+    pub fn origin() -> Option<String> {
         None
     }
 

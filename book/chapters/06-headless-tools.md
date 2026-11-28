@@ -131,6 +131,27 @@ enum Command {
         #[command(subcommand)]
         action: LinkAction,
     },
+    /// Slice OpenStreetMap buildings along a line into a rooftop course, at the
+    /// largest scale the solver clears (Step 10).
+    Slice {
+        /// An Overpass API answer (`[out:json]` ... `out geom;`).
+        overpass: PathBuf,
+        /// Start of the line: LAT,LON.
+        #[arg(long, allow_hyphen_values = true)]
+        from: String,
+        /// End of the line: LAT,LON.
+        #[arg(long, allow_hyphen_values = true)]
+        to: String,
+        /// The course's name (it carries the map data's attribution).
+        #[arg(long, default_value = cc_slice::CREDIT)]
+        name: String,
+        /// Write the chosen course here (RON).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// The solver's node limit for each scale.
+        #[arg(long, default_value_t = 300_000)]
+        max_nodes: usize,
+    },
 }
 
 #[derive(Subcommand)]

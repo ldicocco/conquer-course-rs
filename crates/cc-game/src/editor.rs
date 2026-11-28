@@ -6,6 +6,7 @@
 //! through `Switch::to`, as a choice in the menu does: the course is validated, the
 //! scene is rebuilt, and the solver judges the new course from scratch.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::MouseWheel;
 use bevy::picking::mesh_picking::MeshPickingPlugin;
 use bevy::picking::pointer::PointerButton;
@@ -17,6 +18,7 @@ use cc_solve::{
     Change, Easier, FixSettings, MakeEasier, Proposal, SuggestFixes, nudge,
 };
 
+use crate::board::{BoardRequest, Leaderboard, ServerSettings};
 use crate::edit::{Edit, Frame, History};
 use crate::flow::Switch;
 use crate::run::{ActiveCourse, Phase};
@@ -552,6 +554,8 @@ enum Command {
     Preview(usize),
     ApplyFix(usize),
     Save,
+    /// Step 9: share the course on the server, with the solver's route as proof.
+    Share,
 }
 // ANCHOR_END: commands
 
@@ -707,6 +711,33 @@ fn piece_fields(ui: &mut egui::Ui, piece: &mut Piece) -> bool {
 }
 // ANCHOR_END: fields
 
+// ANCHOR: sharing
+/// The server, as the editor sees it (Step 9): whether there is one, what it last
+/// said, and where to send a course.
+#[derive(SystemParam)]
+struct Sharing<'w> {
+    settings: Res<'w, ServerSettings>,
+    board: Res<'w, Leaderboard>,
+    requests: MessageWriter<'w, BoardRequest>,
+}
+
+impl Sharing<'_> {
+    /// Share `course` with the route the solver found on it: the server replays the
+    /// route instead of searching again.
+    fn share(&mut self, course: &Course, verdict: &Verdict) {
+        if let Verdict::Measuring { route, .. } | Verdict::Solved { route, .. } =
+            verdict
+            && route.tape.course == course.fingerprint()
+        {
+            self.requests.write(BoardRequest::Share {
+                course: Box::new(course.clone()),
+                proof: route.tape.clone(),
+            });
+        }
+    }
+}
+// ANCHOR_END: sharing
+
 // ANCHOR: panel
 /// The side panel: the verdict, the course, the pieces, the selected piece's numbers,
 /// and the two helpers. It collects commands and runs them afterward.
@@ -717,6 +748,7 @@ fn panel(
     verdict: Res<Verdict>,
     mode: Res<SolveMode>,
     mut next: ResMut<NextState<Phase>>,
+    mut sharing: Sharing,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     let course = switch.active().course.clone();
@@ -877,15 +909,31 @@ fn panel(
                 });
             }
             ui.separator();
-            if ui.button("Save").clicked() {
-                commands.push(Command::Save);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    commands.push(Command::Save);
+                }
+                // A course is shared with a route that finishes it.
+                if sharing.settings.url.is_some()
+                    && ui
+                        .add_enabled(clearable, egui::Button::new("Share"))
+                        .clicked()
+                {
+                    commands.push(Command::Share);
+                }
+            });
+            if let Some(status) = &sharing.board.status {
+                ui.small(status);
             }
             ui.small(
                 "Arrows or WASD: pan   Wheel: zoom   Ctrl+Z / Ctrl+Y: undo / redo",
             );
         });
     for command in commands {
-        run_command(command, &mut editor, &mut switch, *mode, &mut next);
+        match command {
+            Command::Share => sharing.share(&course, &verdict),
+            command => run_command(command, &mut editor, &mut switch, *mode, &mut next),
+        }
     }
     Ok(())
 }
@@ -949,6 +997,8 @@ fn run_command(
             }
         }
         Command::Save => editor.message = Some(save(switch, &course)),
+        // Handled by the panel, which holds the server's side.
+        Command::Share => {}
     }
 }
 

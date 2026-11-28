@@ -3,10 +3,10 @@
 *Building a Deterministic Physics Obstacle-Course Game in Rust and Bevy*
 
 This book describes how the project in this repository works and how it was developed.
-It grows with the project: one or more chapters per step of [PLAN.md](../PLAN.md),
-written when the step is built. Chapters for steps that don't exist yet are listed in
-`src/SUMMARY.md` and here with their planned scope, and the build shows them as planned.
-The appendices exist from the start and are extended with every step.
+It grew with the project: one or more chapters per step of [PLAN.md](../PLAN.md),
+written when the step was built. All eleven steps are built and written; a chapter
+listed in `src/SUMMARY.md` without a source file would be shown as planned by the
+build. The appendices existed from the start and were extended with every step.
 
 ## The reader
 
@@ -33,7 +33,7 @@ course, run, obstacle) is fine. Two threads run through every chapter:
 
 ## Parts and chapters
 
-Status: **written** (Steps 0–8) or **planned**.
+Status: every chapter is **written** (Steps 0–10).
 
 ### Front matter
 
@@ -44,8 +44,9 @@ Status: **written** (Steps 0–8) or **planned**.
 
 1. **A Referee for an Obstacle Course** (written). The original ConquerCourse and
    what made it work (one simulator as referee). What this project keeps, replaces and
-   drops, and why there is no AI at runtime. The architecture: `cc-sim`, `cc-solve`
-   (planned), `cc-cli`, `cc-game`, `cc-server` (planned). The plan in eleven steps and
+   drops, and why there is no AI at runtime. The architecture: `cc-sim`, `cc-share`,
+   `cc-solve`, `cc-lab`, `cc-rig`, `cc-slice`, `cc-cli`, `cc-server`, `cc-game`. The plan
+   in eleven steps and
    how the book follows it. Sources: PLAN.md, workspace `Cargo.toml`.
 2. **Primitives First: Moves × Obstacles** (written). Step 0. Why the original's
    author would start here. Moves and obstacle kinds, the `listed_enum!` macro, the
@@ -156,7 +157,7 @@ Status: **written** (Steps 0–8) or **planned**.
     bit of a golden tape, flips that reconverge and one that costs 0.7 s. Sources:
     `cc-lab/src/labs.rs`, `cc-game/src/lab.rs`.
 
-### Part IX · Characters and Community (Step 8 written; Steps 9–10 planned)
+### Part IX · Characters and Community (Steps 8–10)
 
 20. **Characters Driven by the Simulator** (written). Step 8. Where the character
     comes from (a program, `cc-rig`); one skeleton built from `Params` and its long
@@ -168,9 +169,24 @@ Status: **written** (Steps 0–8) or **planned**.
     between animation and propagation); the end-to-end test over the golden runs and
     the rope hand it caught. Sources: `cc-rig`, `cc-game/src/character.rs`,
     `cc-rig/tests/rig.rs`.
-21. **A Server that Replays Every Run**. axum, SQLite, verification, limits.
-22. **Real Places, Time of Day and Film**. OpenStreetMap lanes, lighting presets,
-    scripted capture.
+21. **A Server that Replays Every Run** (written). Step 9. Only shared things go to the
+    server; what it stores (no address, no free text); names from two word lists and
+    hashed tokens; the messages in `cc-share` (64-bit numbers as hex); the referee on
+    the server (the replay and the claim; a course proved by a run, not a search);
+    `Service` and its order of checks and locks; daily quotas and the rate limit;
+    weekly and all-time boards with window functions; expiry and keepers; the audit;
+    axum and the blocking pool (why rusqlite, not sqlx); the game as a client (ehttp,
+    an inbox, publishing, the board's best replayed before it races, sharing from the
+    editor, the community list); tests through the router and end to end; the browser
+    build against the server. Sources: `cc-server`, `cc-share/src/api.rs`,
+    `builtin.rs`, `cc-game/src/board.rs`, `editor.rs`, `tests/board.rs`.
+22. **Real Places, Time of Day and Film** (written). Step 10. The World Slicer without
+    AI: Overpass data, crossings and a skyline, starting on a roof, the solver choosing
+    the scale; the dead band between the jump's apex and the shoulder; four lighting
+    presets; the first-person camera from the referee's shoulder; films rendered
+    offscreen with a fixed clock and a shot list, and how reproducible they are; what
+    Step 10 leaves out; a look back over the eleven steps. Sources: `cc-slice`,
+    `cc-cli` (`slice`), `cc-game/src/sky.rs`, `view.rs`, `film.rs`, `main.rs`.
 
 ### Appendices (started at Step 0, extended with every step)
 

@@ -12,6 +12,7 @@ cc-share.workspace = true
 cc-solve.workspace = true
 cc-lab.workspace = true
 cc-rig.workspace = true
+cc-slice.workspace = true
 miniz_oxide.workspace = true
 serde.workspace = true
 ron.workspace = true

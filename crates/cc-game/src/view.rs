@@ -7,8 +7,10 @@ use std::f32::consts::FRAC_PI_2;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use cc_sim::course::Aabb;
-use cc_sim::{Ball, DT, Mode, Piece, SimState, balls};
+use cc_sim::{Ball, DT, Mode, Piece, SimState, Track, balls};
+use leafwing_input_manager::prelude::ActionState;
 
+use crate::keyboard::{Action, ReadKeys};
 use crate::run::{ActiveCourse, Ghost, Phase, Run};
 
 // ANCHOR: markers
@@ -38,6 +40,10 @@ pub struct PlayerView;
 
 #[derive(Component)]
 pub struct FollowCamera;
+
+/// The scene's directional light: `sky.rs` sets it for the time of day (Step 10).
+#[derive(Component)]
+pub struct Sun;
 
 /// The root of one piece of the course, by its index in `Course::pieces` (Step 6: the
 /// editor picks and drags it).
@@ -79,6 +85,7 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(Color::srgb(0.62, 0.78, 0.92)))
             .init_resource::<CameraZoom>()
+            .init_resource::<CameraMode>()
             .insert_resource(GlobalAmbientLight {
                 brightness: 600.0,
                 ..default()
@@ -88,12 +95,20 @@ impl Plugin for ViewPlugin {
                 Update,
                 spawn_course.run_if(resource_changed::<ActiveCourse>),
             )
+            .add_systems(PreUpdate, toggle_camera.after(ReadKeys))
             .add_systems(
                 Update,
                 (
                     place_figures,
                     // The editor moves the camera itself (Step 6).
-                    follow_camera.run_if(not(in_state(Phase::Edit))),
+                    follow_camera
+                        .run_if(not(in_state(Phase::Edit)))
+                        .run_if(resource_equals(CameraMode::Side)),
+                    // Step 10: or at the runner's eyes.
+                    first_person
+                        .run_if(not(in_state(Phase::Edit)))
+                        .run_if(resource_equals(CameraMode::FirstPerson)),
+                    lens.run_if(resource_changed::<CameraMode>),
                 )
                     .chain(),
             )
@@ -107,6 +122,7 @@ fn spawn_scene(mut commands: Commands) {
     // Placed by `spawn_course`, at the course's spawn.
     commands.spawn((FollowCamera, Camera3d::default()));
     commands.spawn((
+        Sun,
         DirectionalLight {
             illuminance: 9_000.0,
             shadow_maps_enabled: true,
@@ -497,6 +513,75 @@ fn follow_camera(
     camera.look_at(look, Vec3::Y);
 }
 // ANCHOR_END: follow_camera
+
+// ANCHOR: first_person
+/// Where the camera is (Step 10): beside the lane, or at the runner's eyes. C
+/// switches; `--camera first` or `&camera=first` starts in first person.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub enum CameraMode {
+    #[default]
+    Side,
+    FirstPerson,
+}
+
+fn toggle_camera(actions: Query<&ActionState<Action>>, mut mode: ResMut<CameraMode>) {
+    if let Ok(actions) = actions.single()
+        && actions.just_pressed(&Action::Camera)
+    {
+        *mode = match *mode {
+            CameraMode::Side => CameraMode::FirstPerson,
+            CameraMode::FirstPerson => CameraMode::Side,
+        };
+    }
+}
+
+/// The runner's eyes, from the referee's state: a little beyond the shoulder along
+/// the body, which leans while hanging; low while sliding.
+fn eyes(track: &Track, s: &SimState) -> Vec3 {
+    let (sx, sy) = s.shoulder(track);
+    let eye = match s.mode {
+        Mode::Sliding { .. } => Vec2::new(s.x, s.y + track.params.slide_height - 0.15),
+        Mode::Hanging { .. } => {
+            let (cx, cy) = s.center_of_mass(track);
+            let up = Vec2::new(sx - cx, sy - cy).normalize_or_zero();
+            Vec2::new(sx, sy) + 0.25 * up
+        }
+        _ => Vec2::new(sx, sy + 0.25),
+    };
+    eye.extend(0.0)
+}
+
+/// First person: the camera at the eyes, between ticks like the figures, a few
+/// centimeters in front of the face, looking along the lane and a little down.
+fn first_person(
+    run: Res<Run>,
+    active: Res<ActiveCourse>,
+    fixed: Res<Time<Fixed>>,
+    mut camera: CameraTransform,
+) {
+    let a = fixed.overstep_fraction();
+    let (p, c) = (
+        eyes(&active.track, &run.prev),
+        eyes(&active.track, &run.current),
+    );
+    let facing = f32::from(run.current.facing);
+    camera.translation = p.lerp(c, a) + Vec3::new(0.15 * facing, 0.0, 0.0);
+    camera.look_to(Vec3::new(facing, -0.15, 0.0), Vec3::Y);
+}
+
+/// A wide lens at the eyes, Bevy's default beside the lane.
+fn lens(
+    mode: Res<CameraMode>,
+    mut projection: Single<&mut Projection, With<FollowCamera>>,
+) {
+    if let Projection::Perspective(perspective) = &mut **projection {
+        perspective.fov = match *mode {
+            CameraMode::Side => PerspectiveProjection::default().fov,
+            CameraMode::FirstPerson => 80f32.to_radians(),
+        };
+    }
+}
+// ANCHOR_END: first_person
 
 // ANCHOR: swing_ropes
 /// A rope follows the simulator's angle while someone hangs from it: the runner, or

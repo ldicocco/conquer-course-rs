@@ -35,6 +35,14 @@ pub enum Action {
     Edit,
     /// Step 7: open the Dojo and the Labs.
     Lab,
+    /// Step 9: rank the run that just ended on the server.
+    Publish,
+    /// Step 9: the leaderboard of all time, or of this week.
+    BoardPeriod,
+    /// Step 10: the next time of day.
+    TimeOfDay,
+    /// Step 10: the side camera, or first person.
+    Camera,
 }
 
 impl Action {
@@ -77,6 +85,10 @@ pub fn default_map() -> InputMap<Action> {
         (Action::Share, KeyCode::KeyL),
         (Action::Edit, KeyCode::F2),
         (Action::Lab, KeyCode::F3),
+        (Action::Publish, KeyCode::KeyP),
+        (Action::BoardPeriod, KeyCode::KeyB),
+        (Action::TimeOfDay, KeyCode::KeyT),
+        (Action::Camera, KeyCode::KeyC),
     ])
 }
 // ANCHOR_END: map
@@ -85,7 +97,7 @@ pub fn default_map() -> InputMap<Action> {
 pub const HELP: &str = "A/D or arrows: run (and pump a swing)   W/Up/Space: jump   \
     S/Down: slide (hold in the air to brace)\n\
     Q/E: grab with the left/right hand (hold to hang, let go to fly)   \
-    R: restart   Esc: menu   Tab: debug view";
+    R: restart   Esc: menu   Tab: debug view   T: time of day   C: camera";
 
 // ANCHOR: plugin
 /// After this set in `PreUpdate`, `ActionState<Action>` holds this frame's keys.

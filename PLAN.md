@@ -5,10 +5,11 @@ a local copy may be kept in `references/`, which git ignores), built in Rust wit
 crates.io as of 2026-11-22), using *Bevy Beyond Games* (`../bevy-beyond-games`, three
 volumes, written for Bevy 0.20) as the reference text.
 
-**Status (2026-11-28):** Steps 0–8 are done (`crates/cc-sim`, `crates/cc-share`,
-`crates/cc-solve`, `crates/cc-lab`, `crates/cc-rig`, `crates/cc-cli`, `crates/cc-game`,
-`web/`; Rust 1.100, Bevy 0.20.1); see README.md. Step 9 is next. Sections 2 and 3
-describe what was built where it differs from the first draft.
+**Status (2026-11-28):** all eleven steps are done (`crates/cc-sim`, `crates/cc-share`,
+`crates/cc-solve`, `crates/cc-lab`, `crates/cc-rig`, `crates/cc-slice`, `crates/cc-cli`,
+`crates/cc-server`, `crates/cc-game`, `web/`; Rust 1.100, Bevy 0.20.1); see README.md.
+Step 10 built three of its extras and a fourth (first person) and left three out.
+Sections 2 and 3 describe what was built where it differs from the first draft.
 
 Constraint: **no AI in the runtime.** The article uses AI almost everywhere: Claude for
 code and inverse kinematics, Tripo, SAM 3D and Muse Image for characters, Kimodo for
@@ -59,7 +60,9 @@ conquer-course-rs/                 Cargo workspace, bevy = "0.20.1" defined once
     cc-share/    Share links: tapes and courses in a URL (Step 4).
     cc-cli/      Headless: solve, verify, bench, write golden hashes.      (Vol 1 Ch 11)
     cc-game/     The Bevy app: render, input, camera, animation, UI, editor, Dojo, Labs.
-    cc-server/   (later) axum + SQLite: verify tapes, leaderboard, rate limits.
+    cc-server/   axum + SQLite: verify tapes, leaderboard, rate limits (Step 9).
+    cc-lab/, cc-rig/, cc-slice/   lessons (Step 7), the runner (Step 8), the World
+                 Slicer (Step 10); pure crates, no Bevy.
   assets/
     courses/*.course.ron
 ```
@@ -380,6 +383,22 @@ boxes and put every hand on its hold over the golden runs (book, Chapter 20).
 - The client uses `bevy_http_client` or `reqwest` through `bevy_tokio_tasks`
   (Vol 2 Ch 5; Vol 1 Ch 13).
 
+As built: `cc-server` on axum 0.8 and rusqlite 0.43 (bundled SQLite; every request
+already runs on a blocking thread for its replay, so sqlx's async buys nothing), with
+tower_governor (20 requests, then one per 250 ms, per address) and tower-http (CORS,
+`--web` serves the browser build). A ranked run must finish and match the tick and hash
+the game reported (the claim), or it is refused with both results. A shared course
+comes with a run that finishes it, replayed instead of searched (21 µs against up to
+2.55 s), and is listed once another player finishes it. Names are word-word-number
+from two lists of 64 words; tokens are kept as SHA-256 hashes; no address and no free
+text is stored. Policy: 30 runs and 3 courses per player per day, 3 new players per
+address per day; boards of all time and of this week (Monday UTC); expiry after 30 days
+(unlisted) or 14 (listed), keepers at 10 players; `cc-server sweep` and `audit`. The
+messages and the built-in courses moved to `cc-share`. The game's client is ehttp 0.7
+with an inbox: P publishes, B switches the board, the board's best is replayed before
+it races, the editor shares courses with the solver's route as proof, and the menu
+lists community courses (book, Chapter 21).
+
 ### Step 10: optional extras
 
 - **World Slicer without AI:** take OpenStreetMap building footprints and heights along a
@@ -398,6 +417,18 @@ boxes and put every hand on its hold over the golden runs (book, Chapter 20).
 - *Optional offline* open-weights tools for making assets (image segmentation, depth or
   motion models) live in a separate `tools/` directory, are run by a developer, and
   produce glTF. They are never shipped or called by the game or the server.
+
+As built: the **World Slicer** is `cc-slice` and `cc-cli slice`: an Overpass answer
+(fetched by hand), segment–polygon crossings into a skyline, a course starting on the
+first roof, built at 1:1 to 1:8 and judged by weighted A*; the largest cleared scale is
+written with the ODbL credit. It found a dead band in the rules (steps between the
+jump's 0.9 m apex and the 1.4 m shoulder can't be climbed), left for the primitives
+table. **Time of day**: four presets (T, `--time-of-day`). **First person**: the eyes
+from the referee's shoulder (C, `--camera first`). **Demo capture**: `--film` renders a
+replay offscreen with `TimeUpdateStrategy::ManualDuration` and a RON shot list, one PNG
+per frame. Not built: high and low paths and the roller coaster (both start in the
+primitives table and the course model), offline asset tools (nothing left to prepare
+after Step 8) (book, Chapter 22).
 
 ---
 

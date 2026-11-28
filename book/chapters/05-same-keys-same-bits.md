@@ -184,8 +184,9 @@ impl StableHasher {
 ```
 
 FNV-1a processes one byte at a time: XOR the byte into the state, multiply by a prime.
-It is not cryptographic (Step 9's server will need a real signature for share links that
-must not be forged), but for detecting *accidental* differences it is perfect: any
+It is not cryptographic, and nothing uses it as if it were: the server of Step 9
+compares hashes it computed itself, and keeps its one secret as a SHA-256 hash
+(Chapter 21). For detecting *accidental* differences FNV-1a is perfect: any
 change to any bit of any field changes the result with overwhelming probability.
 
 Integers are written as little-endian bytes, so the hash is the same on big-endian
@@ -588,6 +589,9 @@ fn golden(write: bool) -> Result<ExitCode> {
                 path.display(),
                 seconds(expected.ticks)
             );
+        } else if !path.exists() {
+            // A course nobody can finish (`broken`, Step 6) has no golden run.
+            println!("{name}: no golden file");
         } else {
             let golden: Golden = ron::from_str(&std::fs::read_to_string(&path)?)?;
             let (_, got) = replay(&track, &golden.tape, MAX_TICKS)?;

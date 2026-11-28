@@ -201,8 +201,8 @@ Its numbers were not chosen by eye. A few of them, worked out with the formulas 
 ## Parsing without a format
 
 The referee depends on `serde` but on no format crate. The game, the command-line
-tool and the tests read courses with the `ron` crate, and the server (Step 9) may well
-receive JSON. So `Course` offers a parse helper that
+tool and the tests read courses with the `ron` crate, and the server (Step 9) receives
+them inside JSON messages. So `Course` offers a parse helper that
 takes the deserializer as a function:
 
 ```rust

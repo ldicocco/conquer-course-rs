@@ -827,6 +827,8 @@ cc-share = { path = "crates/cc-share" }
 cc-solve = { path = "crates/cc-solve" }
 cc-lab = { path = "crates/cc-lab" }
 cc-rig = { path = "crates/cc-rig" }
+cc-slice = { path = "crates/cc-slice" }
+cc-server = { path = "crates/cc-server" }
 serde = { version = "1.0", features = ["derive"] }
 # Deterministic sin, cos and atan2 for the simulator (Step 3: pendulums).
 libm = "0.2.16"
@@ -856,6 +858,19 @@ egui_plot = "0.37.0"
 # the version of the installed wasm-bindgen CLI.
 wasm-bindgen = "=0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "Location", "History", "Storage"] }
+# The server (Step 9): axum on tokio, SQLite through rusqlite (bundled: no system
+# library), per-address rate limits from tower_governor, CORS and the web build's
+# files from tower-http. Tokens and addresses are kept only as SHA-256 hashes.
+axum = "0.8.9"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["cors", "fs"] }
+tower_governor = { version = "0.8.0", default-features = false, features = ["axum"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+sha2 = "0.11.2"
+getrandom = "0.4.3"
+# The game's client for the server: ureq natively, fetch in a browser.
+ehttp = { version = "0.7.3", features = ["json"] }
 ```
 
 The first version used `egui::SidePanel::right`, which every egui example on the web
@@ -894,6 +909,8 @@ enum Command {
     Preview(usize),
     ApplyFix(usize),
     Save,
+    /// Step 9: share the course on the server, with the solver's route as proof.
+    Share,
 }
 ```
 
@@ -957,6 +974,8 @@ fn run_command(
             }
         }
         Command::Save => editor.message = Some(save(switch, &course)),
+        // Handled by the panel, which holds the server's side.
+        Command::Share => {}
     }
 }
 
@@ -1000,6 +1019,7 @@ fn panel(
     verdict: Res<Verdict>,
     mode: Res<SolveMode>,
     mut next: ResMut<NextState<Phase>>,
+    mut sharing: Sharing,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     let course = switch.active().course.clone();
@@ -1160,15 +1180,31 @@ fn panel(
                 });
             }
             ui.separator();
-            if ui.button("Save").clicked() {
-                commands.push(Command::Save);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    commands.push(Command::Save);
+                }
+                // A course is shared with a route that finishes it.
+                if sharing.settings.url.is_some()
+                    && ui
+                        .add_enabled(clearable, egui::Button::new("Share"))
+                        .clicked()
+                {
+                    commands.push(Command::Share);
+                }
+            });
+            if let Some(status) = &sharing.board.status {
+                ui.small(status);
             }
             ui.small(
                 "Arrows or WASD: pan   Wheel: zoom   Ctrl+Z / Ctrl+Y: undo / redo",
             );
         });
     for command in commands {
-        run_command(command, &mut editor, &mut switch, *mode, &mut next);
+        match command {
+            Command::Share => sharing.share(&course, &verdict),
+            command => run_command(command, &mut editor, &mut switch, *mode, &mut next),
+        }
     }
     Ok(())
 }
@@ -1179,7 +1215,9 @@ HUD shows, Chapter 14); the last message, such as why an edit was refused; the s
 the finish; the pieces, a list in which a click selects; buttons that add a piece of each
 kind near the camera; the selected piece's numbers; the two helpers of Chapter 17; and
 "Save", which writes the course natively next to the best runs (in a browser the address
-bar already holds it).
+bar already holds it). With a leaderboard server, Step 9 put "Share" beside it, which
+sends the course to the server with the live verdict's route as its proof
+(Chapter 21).
 
 The numbers are drag values, one function per kind of piece:
 

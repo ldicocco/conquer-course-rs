@@ -1,0 +1,26 @@
+digraph G {
+  graph [bgcolor="white", fontname="Helvetica", fontsize=11, pad=0.2, nodesep=0.35, ranksep=0.45, rankdir=LR, newrank=true];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11,
+         color="#475569", fillcolor="#f1f5f9", penwidth=1.2, margin="0.12,0.06"];
+  edge  [color="#475569", fontname="Helvetica", fontsize=10, arrowsize=0.7];
+
+  run [label="a finished run\n(Run.tape, summary)", fillcolor="#ffedd5", color="#c2410c"];
+  json [label="RunSubmission\ntoken, tape,\nticks, hash", fillcolor="#f3e8ff", color="#7e22ce"];
+  limits [label="rate limit (per address)\ntoken, daily count", fillcolor="#f1f5f9", color="#475569"];
+  decode [label="decode_tape\nTape::check\ncourse by fingerprint", fillcolor="#dcfce7", color="#15803d"];
+  replay [label="cc_sim::replay\n(the referee)", fillcolor="#dbeafe", color="#1d4ed8"];
+  claim [label="finished, and\nticks and hash\nas claimed?", fillcolor="#dcfce7", color="#15803d"];
+  db [label="SQLite\nbest of the week,\ncount, listing", fillcolor="#f3e8ff", color="#7e22ce"];
+  board [label="Board\nrows with tapes", fillcolor="#f3e8ff", color="#7e22ce"];
+  again [label="cc_sim::replay\nin the game", fillcolor="#dbeafe", color="#1d4ed8"];
+  ghost [label="the board's best\nas the ghost", fillcolor="#ffedd5", color="#c2410c"];
+
+  { rank=same; run; claim; }
+  { rank=same; json; db; }
+  { rank=same; limits; board; }
+  { rank=same; decode; again; }
+  { rank=same; replay; ghost; }
+  run -> json -> limits -> decode -> replay;
+  claim -> db -> board -> again -> ghost;
+  replay -> claim [constraint=false];
+}
