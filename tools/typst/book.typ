@@ -22,6 +22,8 @@
 #let code-bg = rgb("#f6f8fa")
 #let code-border = rgb("#d8dee4")
 
+#let margins = (top: 2.6cm, bottom: 2.4cm, inside: 2.5cm, outside: 2.3cm)
+
 // ------------------------------------------------------------------------------
 // Blocks used by the converted Markdown
 // ------------------------------------------------------------------------------
@@ -144,6 +146,20 @@
     block(width: 90%, it.body)
   }
   show figure.where(kind: table): set figure.caption(position: top)
+  // Figures stay on one page, but a table taller than the text area can't: kept
+  // whole, its last rows would pile up over the page's bottom. That one breaks
+  // between rows (never inside one) and repeats its header on the next page.
+  show figure.where(kind: table): it => context {
+    let width = page.width - margins.inside - margins.outside
+    let height = page.height - margins.top - margins.bottom
+    if measure(it, width: width).height > height {
+      set block(breakable: true)
+      set table.cell(breakable: false)
+      it
+    } else {
+      it
+    }
+  }
   set footnote.entry(separator: line(length: 30%, stroke: 0.5pt + muted))
   show footnote.entry: set text(size: 8.5pt)
   set quote(block: true)
@@ -199,7 +215,7 @@
 #let page-setup(short, body) = {
   set page(
     paper: "a4",
-    margin: (top: 2.6cm, bottom: 2.4cm, inside: 2.5cm, outside: 2.3cm),
+    margin: margins,
     header: running-header(short),
     footer: context {
       set text(font: sans, size: 8.5pt, fill: muted)
