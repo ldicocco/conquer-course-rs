@@ -266,7 +266,6 @@ fn build_course(
                     }
                 }
             }
-            // ANCHOR: pieces_step3
             Piece::WarpedWall { x0, x1, top } => {
                 let material = warped.clone();
                 spawn_wall(commands, meshes, material, (x0, x1), top, pit);
@@ -367,7 +366,7 @@ fn build_course(
                     MeshMaterial3d(post.clone()),
                     Transform::from_xyz(x + 0.5, y * 0.5 - 0.1, z),
                 ));
-            } // ANCHOR_END: pieces_step3
+            }
         });
     }
     // ANCHOR_END: pieces

@@ -51,6 +51,7 @@ FILTER = TOOLS / "pandoc" / "filters.lua"
 
 INCLUDE_RE = re.compile(r"\{\{#include\s+([^}\s]+)\s*\}\}")
 ANCHOR_RE = re.compile(r"^\s*(?://|#)\s*ANCHOR(_END)?:\s*([A-Za-z0-9_\-]+)")
+GLUED_ANCHOR_RE = re.compile(r"\S\s*(?://|#)\s*ANCHOR(_END)?:\s*[A-Za-z0-9_\-]+\s*$")
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
 
@@ -139,6 +140,10 @@ def extract(path: Path, selector: str | None) -> str:
         if inside:
             raise IncludeError(f"anchor '{selector}' has no ANCHOR_END in {path}")
     body = [ln for ln in body if not ANCHOR_RE.match(ln)]
+    for ln in body:
+        if GLUED_ANCHOR_RE.search(ln):
+            raise IncludeError(f"anchor comment after code would be printed, in {path}: "
+                               f"{ln.strip()!r} (rustfmt glues one after a closing brace)")
     while body and not body[0].strip():
         body.pop(0)
     while body and not body[-1].strip():

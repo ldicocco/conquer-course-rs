@@ -110,20 +110,34 @@
     radius: 2pt,
     text(size: 0.92em, it),
   )
+  // Code is set at 7.9pt. A block whose longest line wouldn't fit at that size (a
+  // trace with its events column, a command's help) is set smaller, down to 6pt, so
+  // that its lines don't wrap and its columns stay aligned.
+  // (The outer block holds the spacing: `layout` would bring its own.)
   show raw.where(block: true): it => block(
     width: 100%,
-    fill: code-bg,
-    stroke: 0.5pt + code-border,
-    radius: 3pt,
-    inset: (x: 9pt, y: 8pt),
     breakable: true,
     above: 1em,
     below: 1.1em,
-  )[
-    #set par(justify: false, leading: 0.5em)
-    #set text(size: 7.9pt)
-    #it
-  ]
+    layout(region => {
+      let inset = 9pt
+      let longest = calc.max(1, ..it.text.split("\n").map(l => l.clusters().len()))
+      let advance = measure(text(font: mono, size: 10pt, "0")).width / 10pt
+      let fit = (region.width - 2 * inset - 1pt) / (longest * advance)
+      block(
+        width: 100%,
+        fill: code-bg,
+        stroke: 0.5pt + code-border,
+        radius: 3pt,
+        inset: (x: inset, y: 8pt),
+        breakable: true,
+      )[
+        #set par(justify: false, leading: 0.5em)
+        #set text(size: calc.max(6pt, calc.min(7.9pt, fit)))
+        #it
+      ]
+    }),
+  )
 
   // Links, lists, tables, figures -------------------------------------------------
   show link: it => {

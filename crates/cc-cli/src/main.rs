@@ -844,7 +844,8 @@ fn print_table_markdown() {
         count(Status::NotApplicable)
     );
     for &m in Move::ALL {
-        println!("**{m:?}**\n");
+        // A heading, not a bold line: the book keeps headings with what follows.
+        println!("### {m:?}\n");
         println!("| Obstacle | Status | Keys | Rule |");
         println!("|---|---|---|---|");
         for &o in ObstacleKind::ALL {
