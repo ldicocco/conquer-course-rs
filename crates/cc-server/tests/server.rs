@@ -73,14 +73,23 @@ impl Server {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let peer = IpAddr::V4(Ipv4Addr::new(192, 0, 2, peer));
+        self.call_at(peer, method, uri, body).await
+    }
+
+    /// A request from the address `peer`.
+    async fn call_at(
+        &self,
+        peer: IpAddr,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
             .uri(uri)
             .header("content-type", "application/json")
-            .extension(ConnectInfo(SocketAddr::new(
-                IpAddr::V4(Ipv4Addr::new(192, 0, 2, peer)),
-                40_000,
-            )))
+            .extension(ConnectInfo(SocketAddr::new(peer, 40_000)))
             .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))
             .unwrap();
         self.send(request).await
@@ -677,4 +686,42 @@ async fn the_rate_limit_answers_in_json() {
         server.call_from(2, "GET", "/api/health", None).await.0,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn ipv6_addresses_are_limited_per_64() {
+    let options = Options {
+        web: None,
+        rate: Some(Rate {
+            burst: 4,
+            every: Duration::from_secs(3600),
+        }),
+    };
+    let server = Server::with(Db::in_memory().unwrap(), Policy::default(), options);
+    let at = |text: &str| text.parse::<IpAddr>().unwrap();
+    // Three new players a day from one /64, whichever of its addresses asks...
+    for peer in ["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:2::3"] {
+        let (status, body) =
+            server.call_at(at(peer), "POST", "/api/players", None).await;
+        assert_eq!(status, StatusCode::OK, "{peer}: {body}");
+    }
+    let (status, body) = server
+        .call_at(at("2001:db8:1:2:ab:cd:ef:1"), "POST", "/api/players", None)
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        refusal(&body).starts_with("new players from your address"),
+        "{body}"
+    );
+    // ...and its fifth request is over the rate limit's burst of four.
+    let (status, body) = server
+        .call_at(at("2001:db8:1:2::9"), "GET", "/api/health", None)
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(refusal(&body).starts_with("too many requests"), "{body}");
+    // The next /64 is another network, with its own counts.
+    let (status, body) = server
+        .call_at(at("2001:db8:1:3::1"), "POST", "/api/players", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }

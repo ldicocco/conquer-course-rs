@@ -33,7 +33,7 @@ use cc_sim::{Course, Outcome, RunSummary, seconds};
 use sha2::{Digest, Sha256};
 
 use crate::db::{Action, Db, NewRun, StoredCourse, StoredRun, Swept};
-use crate::policy::{DAY, Policy, day, week};
+use crate::policy::{DAY, Network, Policy, day, week};
 use crate::referee::{Claim, judge_course, judge_run};
 
 // ANCHOR: refused
@@ -145,9 +145,10 @@ pub struct Service {
     db: Mutex<Db>,
     policy: Policy,
     clock: Clock,
-    /// New players per address today. Kept in memory only: no address is stored, and
-    /// a restart forgets these counts (the rate limiter forgets too).
-    addresses: Mutex<HashMap<IpAddr, (i64, u32)>>,
+    /// New players per network today (an IPv4 address or an IPv6 /64). Kept in
+    /// memory only: no address is stored, and a restart forgets these counts (the
+    /// rate limiter forgets too).
+    addresses: Mutex<HashMap<Network, (i64, u32)>>,
 }
 // ANCHOR_END: service
 
@@ -226,14 +227,16 @@ impl Service {
 
     // ANCHOR: new_player
     /// A new player: a free name from the word lists and a fresh token. At most
-    /// `players_per_address_per_day` per address.
+    /// `players_per_address_per_day` per [`Network`].
     pub fn new_player(&self, address: IpAddr) -> Result<NewPlayer, Refused> {
         let now = self.now();
         {
             let today = day(now);
             let of = self.policy.players_per_address_per_day;
             let mut addresses = lock(&self.addresses);
-            let (counted_on, players) = addresses.entry(address).or_insert((today, 0));
+            let (counted_on, players) = addresses
+                .entry(Network::from(address))
+                .or_insert((today, 0));
             if *counted_on != today {
                 (*counted_on, *players) = (today, 0);
             }

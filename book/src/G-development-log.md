@@ -780,5 +780,10 @@ record:
   unknown `period`) was answered in plain text, which the game showed only as a status.
   Every handler now takes its input through `Readable<E>`, which keeps axum's status
   and sentence and answers with a `Refusal` like every other refusal.
-- **Numbers:** 144 tests pass, Clippy reports nothing, the eight golden replays match,
+- **IPv6 limits per /64.** The new-player count and the rate limiter counted each
+  address, and an IPv6 subscriber has a /64 of them to pick from. Both now count a
+  `Network`: an IPv4 address (also when it arrives as `::ffff:a.b.c.d`) or the /64 of
+  an IPv6 one; the rate limiter gets it from a `KeyExtractor` of its own. Tests: the
+  key itself, and the two limits over IPv6 through the router.
+- **Numbers:** 146 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

@@ -2,6 +2,9 @@
 //! calendar they are counted in. No rule here judges a run; that is the referee's
 //! job ([`crate::referee`]).
 
+use std::fmt;
+use std::net::{IpAddr, Ipv6Addr};
+
 use cc_sim::TICK_HZ;
 
 // ANCHOR: policy
@@ -13,7 +16,7 @@ pub struct Policy {
     pub runs_per_day: u32,
     /// Courses a player may share per day.
     pub courses_per_day: u32,
-    /// New players per network address per day.
+    /// New players per [`Network`] per day.
     pub players_per_address_per_day: u32,
     /// The longest run the server replays: 2 minutes, as the solver's limit.
     pub max_ticks: u32,
@@ -67,9 +70,52 @@ pub fn week(now: i64) -> i64 {
 }
 // ANCHOR_END: calendar
 
+// ANCHOR: network
+/// Where a request comes from, as the limits count it: an IPv4 address, or the /64
+/// an IPv6 address is in. A single IPv6 subscriber usually gets a /64 or more, so
+/// counting each address would let one machine take a fresh one for every request.
+/// An IPv4 address seen through an IPv6 socket (`::ffff:a.b.c.d`) is that address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Network(IpAddr);
+
+impl From<IpAddr> for Network {
+    fn from(address: IpAddr) -> Network {
+        match address {
+            IpAddr::V4(_) => Network(address),
+            IpAddr::V6(v6) => Network(match v6.to_ipv4_mapped() {
+                Some(v4) => IpAddr::V4(v4),
+                None => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & u128::MAX << 64)),
+            }),
+        }
+    }
+}
+
+impl fmt::Display for Network {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            IpAddr::V4(v4) => write!(f, "{v4}"),
+            IpAddr::V6(v6) => write!(f, "{v6}/64"),
+        }
+    }
+}
+// ANCHOR_END: network
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ipv6_network_is_its_64() {
+        let network = |text: &str| Network::from(text.parse::<IpAddr>().unwrap());
+        let home = network("2001:db8:1:2::1");
+        assert_eq!(home, network("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+        assert_ne!(home, network("2001:db8:1:3::1"));
+        assert_eq!(home.to_string(), "2001:db8:1:2::/64");
+        // IPv4 is counted per address, however it arrives.
+        assert_eq!(network("192.0.2.7"), network("::ffff:192.0.2.7"));
+        assert_ne!(network("192.0.2.7"), network("192.0.2.8"));
+        assert_eq!(network("192.0.2.7").to_string(), "192.0.2.7");
+    }
 
     #[test]
     fn weeks_start_on_monday() {

@@ -26,8 +26,8 @@ model; this server has no photos and no free text to review.
   replay instead of a search;
 - how names from two word lists replace moderation, and how a token proves a name
   without the server storing anything secret;
-- how daily limits, a per-address rate limit, weekly and all-time boards, expiry and
-  "keepers" are written as plain rules over SQLite;
+- how daily limits, a rate limit per address (an IPv6 /64), weekly and all-time
+  boards, expiry and "keepers" are written as plain rules over SQLite;
 - how axum, a blocking thread pool and one mutex fit a service whose every request is a
   replay;
 - how the game talks to the server without blocking a frame, and still replays every
@@ -184,14 +184,16 @@ even its own database cannot impersonate a player (`Service::new_player`, in
 
 ```rust
 /// A new player: a free name from the word lists and a fresh token. At most
-/// `players_per_address_per_day` per address.
+/// `players_per_address_per_day` per [`Network`].
 pub fn new_player(&self, address: IpAddr) -> Result<NewPlayer, Refused> {
     let now = self.now();
     {
         let today = day(now);
         let of = self.policy.players_per_address_per_day;
         let mut addresses = lock(&self.addresses);
-        let (counted_on, players) = addresses.entry(address).or_insert((today, 0));
+        let (counted_on, players) = addresses
+            .entry(Network::from(address))
+            .or_insert((today, 0));
         if *counted_on != today {
             (*counted_on, *players) = (today, 0);
         }
@@ -219,8 +221,48 @@ pub fn new_player(&self, address: IpAddr) -> Result<NewPlayer, Refused> {
 }
 ```
 
-The count per address is a map from the address to the day it was counted on and the
-players made that day; an entry from an earlier day starts again at zero. `lock` takes
+The count per address is a map from the address's network to the day it was counted
+on and the players made that day; an entry from an earlier day starts again at zero.
+"Address" means an IPv4 address, but not an IPv6 one:
+
+```rust
+/// Where a request comes from, as the limits count it: an IPv4 address, or the /64
+/// an IPv6 address is in. A single IPv6 subscriber usually gets a /64 or more, so
+/// counting each address would let one machine take a fresh one for every request.
+/// An IPv4 address seen through an IPv6 socket (`::ffff:a.b.c.d`) is that address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Network(IpAddr);
+
+impl From<IpAddr> for Network {
+    fn from(address: IpAddr) -> Network {
+        match address {
+            IpAddr::V4(_) => Network(address),
+            IpAddr::V6(v6) => Network(match v6.to_ipv4_mapped() {
+                Some(v4) => IpAddr::V4(v4),
+                None => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & u128::MAX << 64)),
+            }),
+        }
+    }
+}
+
+impl fmt::Display for Network {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            IpAddr::V4(v4) => write!(f, "{v4}"),
+            IpAddr::V6(v6) => write!(f, "{v6}/64"),
+        }
+    }
+}
+```
+
+An IPv6 subscriber is usually given a whole /64, 2^64 addresses, and can pick a new
+one for every request; counted per address, the limit would not limit anything. So an
+IPv6 address counts as its /64, the top 64 bits with the rest cleared, and a /64 is as
+much one household as an IPv4 address behind a home router. Many machines can share
+one IPv4 address too (a school, a mobile carrier), which is why the limits are
+generous; that is the trade-off either way. A dual-stack socket reports an IPv4 peer
+as `::ffff:a.b.c.d`, which `to_ipv4_mapped` turns back into the IPv4 address it is, so
+it doesn't escape as a /64 of its own. `lock` takes
 the mutex even if a panic poisoned it, since the map stays usable. A name that is
 already taken makes `add_player` return `false`, and the loop draws another; with
 368,640 names, 100 misses in a row would mean the server is nearly full.
@@ -429,9 +471,10 @@ pub struct Service {
     db: Mutex<Db>,
     policy: Policy,
     clock: Clock,
-    /// New players per address today. Kept in memory only: no address is stored, and
-    /// a restart forgets these counts (the rate limiter forgets too).
-    addresses: Mutex<HashMap<IpAddr, (i64, u32)>>,
+    /// New players per network today (an IPv4 address or an IPv6 /64). Kept in
+    /// memory only: no address is stored, and a restart forgets these counts (the
+    /// rate limiter forgets too).
+    addresses: Mutex<HashMap<Network, (i64, u32)>>,
 }
 ```
 
@@ -744,7 +787,7 @@ pub struct Policy {
     pub runs_per_day: u32,
     /// Courses a player may share per day.
     pub courses_per_day: u32,
-    /// New players per network address per day.
+    /// New players per [`Network`] per day.
     pub players_per_address_per_day: u32,
     /// The longest run the server replays: 2 minutes, as the solver's limit.
     pub max_ticks: u32,
@@ -838,19 +881,38 @@ today; the count resets at 00:00 UTC`. A successful answer carries the count too
 
 Daily counts do not stop a burst. Twenty requests in a second from one address cost
 little each, but nothing stops a thousand. That is the job of a rate limiter in front
-of every route, `tower_governor`: a token bucket per peer address, here twenty
-requests at once and then one every 250 ms.
+of every route, `tower_governor`: a token bucket per peer network (the same `Network`,
+an IPv4 address or an IPv6 /64), here twenty requests at once and then one every
+250 ms. tower_governor keys by the full address by default; a `KeyExtractor` of our
+own gives it the network instead.
 
 ```rust
-/// tower_governor, keyed by the peer's address: a token bucket per address, in
-/// memory. Its refusals are JSON like the server's own.
+/// The key of the rate limit: the peer's [`Network`], an IPv4 address or an IPv6 /64.
+#[derive(Clone, Copy, Debug)]
+struct PeerNetwork;
+
+impl KeyExtractor for PeerNetwork {
+    type Key = Network;
+
+    fn extract<T>(&self, request: &Request<T>) -> Result<Network, GovernorError> {
+        request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(peer)| Network::from(peer.ip()))
+            .ok_or(GovernorError::UnableToExtractKey)
+    }
+}
+
+/// tower_governor, keyed by the peer's network: a token bucket per IPv4 address or
+/// IPv6 /64, in memory. Its refusals are JSON like the server's own.
 fn rate_limited(api: Router, rate: Rate) -> Router {
     let config = GovernorConfigBuilder::default()
+        .key_extractor(PeerNetwork)
         .period(rate.every)
         .burst_size(rate.burst)
         .finish()
         .expect("a rate limit has a burst and a period");
-    // Forget addresses that have refilled their bucket, once a minute.
+    // Forget networks that have refilled their bucket, once a minute.
     let limiter = config.limiter().clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(60));
@@ -2422,7 +2484,7 @@ already rules out a nested transaction.
   and lists the course once another player has finished it.
 - No free text and no addresses are stored: names come from 64 × 64 × 90 combinations
   of two word lists, tokens are kept as SHA-256 hashes, and new players per address are
-  counted in memory.
+  counted in memory. An IPv6 address counts as its /64, for both address limits.
 - Policy is a struct: 30 ranked runs and 3 courses per player per day, 3 new players per
   address per day, a rate limit of 20 requests then one per 250 ms, two-minute runs,
   courses of at most 200 pieces.

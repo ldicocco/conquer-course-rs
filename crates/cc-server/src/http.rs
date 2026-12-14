@@ -19,10 +19,12 @@ use axum::{Json, Router};
 use cc_share::api::{CourseSubmission, Period, Refusal, RunSubmission};
 use serde::Deserialize;
 use tower_governor::governor::GovernorConfigBuilder;
+use tower_governor::key_extractor::KeyExtractor;
 use tower_governor::{GovernorError, GovernorLayer};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::ServeDir;
 
+use crate::policy::Network;
 use crate::{Refused, Service};
 
 // ANCHOR: options
@@ -173,15 +175,32 @@ pub fn router(service: Arc<Service>, options: &Options) -> Router {
 // ANCHOR_END: router
 
 // ANCHOR: rate_limit
-/// tower_governor, keyed by the peer's address: a token bucket per address, in
-/// memory. Its refusals are JSON like the server's own.
+/// The key of the rate limit: the peer's [`Network`], an IPv4 address or an IPv6 /64.
+#[derive(Clone, Copy, Debug)]
+struct PeerNetwork;
+
+impl KeyExtractor for PeerNetwork {
+    type Key = Network;
+
+    fn extract<T>(&self, request: &Request<T>) -> Result<Network, GovernorError> {
+        request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(peer)| Network::from(peer.ip()))
+            .ok_or(GovernorError::UnableToExtractKey)
+    }
+}
+
+/// tower_governor, keyed by the peer's network: a token bucket per IPv4 address or
+/// IPv6 /64, in memory. Its refusals are JSON like the server's own.
 fn rate_limited(api: Router, rate: Rate) -> Router {
     let config = GovernorConfigBuilder::default()
+        .key_extractor(PeerNetwork)
         .period(rate.every)
         .burst_size(rate.burst)
         .finish()
         .expect("a rate limit has a burst and a period");
-    // Forget addresses that have refilled their bucket, once a minute.
+    // Forget networks that have refilled their bucket, once a minute.
     let limiter = config.limiter().clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(60));
