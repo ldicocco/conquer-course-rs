@@ -242,6 +242,31 @@ The body of a refusal is always `{"error": ...}` with the sentence from `Display
 {{#include ../../crates/cc-server/src/http.rs:status}}
 ```
 
+A request can also fail before the service sees it: a body that is not JSON, or not a
+submission, a `period` that is neither `week` nor `all`, a path that is not text.
+axum's extractors answer those themselves, with the right status but a plain-text
+sentence, which a client expecting `{"error": ...}` can't read. So every handler takes
+its input through a wrapper:
+
+```rust
+{{#include ../../crates/cc-server/src/http.rs:readable}}
+```
+
+`Readable<Json<RunSubmission>>` is `Json` with another rejection: axum's own answer,
+taken apart into its status and its sentence and put back together as a `Refusal`.
+One wrapper serves all three extractors because it implements both of axum's
+extractor traits: `FromRequest` for an extractor that reads the body (`Json`) and
+`FromRequestParts` for one that reads only the head (`Path`, `Query`). The rejection
+becomes a `Response` before the body is awaited, because an extractor's future must be
+`Send` and a rejection need not be. A test sends broken JSON, a submission without its
+fields, a body without a content type, one over the 64 KiB limit, an unknown period,
+a limit that is not a number and a name that is not UTF-8, and reads a `Refusal` from
+each:
+
+```rust
+{{#include ../../crates/cc-server/tests/server.rs:unreadable_test}}
+```
+
 ## Limits
 
 The article's limits sat on "shared or paid actions", and its interface said "N of M

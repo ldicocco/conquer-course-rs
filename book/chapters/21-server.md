@@ -604,6 +604,130 @@ impl IntoResponse for Refused {
 }
 ```
 
+A request can also fail before the service sees it: a body that is not JSON, or not a
+submission, a `period` that is neither `week` nor `all`, a path that is not text.
+axum's extractors answer those themselves, with the right status but a plain-text
+sentence, which a client expecting `{"error": ...}` can't read. So every handler takes
+its input through a wrapper:
+
+```rust
+/// An extractor (`Json`, `Path`, `Query`) whose refusal of a request it can't read
+/// is a [`Refusal`] like every other: axum's status (400 for broken JSON, 413 for a
+/// body over the limit, 415 without the JSON content type, 422 for a body of the
+/// wrong shape) with axum's sentence as the error.
+struct Readable<E>(E);
+
+/// axum's answer to a request it can't read, rewritten as a [`Refusal`].
+struct Unreadable(Response);
+
+impl Unreadable {
+    async fn from(rejection: Response) -> Unreadable {
+        let (parts, body) = rejection.into_parts();
+        // A rejection's body is a sentence: a few hundred bytes at most.
+        let text = axum::body::to_bytes(body, 64 * 1024)
+            .await
+            .unwrap_or_default();
+        let error = String::from_utf8_lossy(&text).trim().to_string();
+        Unreadable((parts.status, Json(Refusal { error })).into_response())
+    }
+}
+
+impl IntoResponse for Unreadable {
+    fn into_response(self) -> Response {
+        self.0
+    }
+}
+
+impl<S: Send + Sync, E: FromRequest<S>> FromRequest<S> for Readable<E> {
+    type Rejection = Unreadable;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Unreadable> {
+        // Made a response before the await: a rejection need not be `Send`.
+        let rejection = match E::from_request(request, state).await {
+            Ok(value) => return Ok(Readable(value)),
+            Err(rejection) => rejection.into_response(),
+        };
+        Err(Unreadable::from(rejection).await)
+    }
+}
+
+impl<S: Send + Sync, E: FromRequestParts<S>> FromRequestParts<S> for Readable<E> {
+    type Rejection = Unreadable;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> Result<Self, Unreadable> {
+        let rejection = match E::from_request_parts(parts, state).await {
+            Ok(value) => return Ok(Readable(value)),
+            Err(rejection) => rejection.into_response(),
+        };
+        Err(Unreadable::from(rejection).await)
+    }
+}
+```
+
+`Readable<Json<RunSubmission>>` is `Json` with another rejection: axum's own answer,
+taken apart into its status and its sentence and put back together as a `Refusal`.
+One wrapper serves all three extractors because it implements both of axum's
+extractor traits: `FromRequest` for an extractor that reads the body (`Json`) and
+`FromRequestParts` for one that reads only the head (`Path`, `Query`). The rejection
+becomes a `Response` before the body is awaited, because an extractor's future must be
+`Send` and a rejection need not be. A test sends broken JSON, a submission without its
+fields, a body without a content type, one over the 64 KiB limit, an unknown period,
+a limit that is not a number and a name that is not UTF-8, and reads a `Refusal` from
+each:
+
+```rust
+async fn a_request_that_cannot_be_read_is_refused_in_json() {
+    let server = Server::new(Policy::default());
+    let json = Some("application/json");
+    let cases = [
+        (
+            server.post_raw("/api/runs", json, "{\"token\": ").await,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            server
+                .post_raw("/api/runs", json, "{\"token\": \"t\"}")
+                .await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            server.post_raw("/api/courses", None, "{}").await,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (
+            server
+                .post_raw("/api/runs", json, vec![b' '; 65 * 1024])
+                .await,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            server
+                .call("GET", "/api/boards/training?period=year", None)
+                .await,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            server
+                .call("GET", "/api/boards/training?limit=ten", None)
+                .await,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            server.call("GET", "/api/quota/%FF", None).await,
+            StatusCode::BAD_REQUEST,
+        ),
+    ];
+    for ((status, body), expected) in cases {
+        assert_eq!(status, expected, "{body}");
+        // A `Refusal`, with axum's sentence: not empty, and not plain text.
+        assert!(!refusal(&body).is_empty(), "{body}");
+    }
+}
+```
+
 ## Limits
 
 The article's limits sat on "shared or paid actions", and its interface said "N of M
@@ -1079,7 +1203,7 @@ async fn new_player(
 
 async fn submit_run(
     State(service): State<Arc<Service>>,
-    Json(sub): Json<RunSubmission>,
+    Readable(Json(sub)): Readable<Json<RunSubmission>>,
 ) -> Response {
     let answer = blocking(move || service.submit_run(&sub)).await;
     log("run", &answer, |a| {

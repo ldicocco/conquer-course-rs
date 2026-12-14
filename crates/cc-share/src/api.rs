@@ -11,9 +11,9 @@
 //! GET  /api/quota/{name}            -> Quota          "N of M left today"
 //! ```
 //!
-//! A refusal by the server is an HTTP error status with a [`Refusal`] body (a request
-//! that is not even readable, such as bad JSON or an unknown `period`, gets axum's
-//! plain-text answer instead). Runs and courses travel in this crate's link encodings
+//! A refusal by the server is an HTTP error status with a [`Refusal`] body, also for a
+//! request it can't read, such as bad JSON or an unknown `period` (with axum's status
+//! and sentence). Runs and courses travel in this crate's link encodings
 //! ([`crate::encode_tape`], [`crate::encode_course`]), so a ranked run is a link's
 //! tape and a board row can be raced like a link. Numbers that can exceed 2^53
 //! (hashes, fingerprints) are hex text: a browser reads every JSON number as an

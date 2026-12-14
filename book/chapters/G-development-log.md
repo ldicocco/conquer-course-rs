@@ -775,5 +775,10 @@ record:
   there before it counts and keeps the run (`Db::has_course`); otherwise the run is
   refused as on an unknown course. A test runs the sweep between the two halves. Such a
   run already stored shows in `cc-server audit` as a run on an unknown course.
-- **Numbers:** 143 tests pass, Clippy reports nothing, the eight golden replays match,
+- **Unreadable requests in JSON.** A request axum's extractors couldn't read (broken
+  JSON, a submission of the wrong shape, no content type, a body over the limit, an
+  unknown `period`) was answered in plain text, which the game showed only as a status.
+  Every handler now takes its input through `Readable<E>`, which keeps axum's status
+  and sentence and answers with a `Refusal` like every other refusal.
+- **Numbers:** 144 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

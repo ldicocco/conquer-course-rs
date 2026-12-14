@@ -83,6 +83,34 @@ impl Server {
             )))
             .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))
             .unwrap();
+        self.send(request).await
+    }
+
+    /// A POST of `body` as it is, with `content_type` if given: for requests that
+    /// are not JSON, or not even text.
+    async fn post_raw(
+        &self,
+        uri: &str,
+        content_type: Option<&str>,
+        body: impl Into<Body>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method("POST").uri(uri);
+        if let Some(content_type) = content_type {
+            request = request.header("content-type", content_type);
+        }
+        let request = request
+            .extension(ConnectInfo(SocketAddr::new(
+                IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+                40_000,
+            )))
+            .body(body.into())
+            .unwrap();
+        self.send(request).await
+    }
+
+    /// The status and the JSON answer; an answer that is not JSON comes back as a
+    /// JSON string.
+    async fn send(&self, request: Request<Body>) -> (StatusCode, Value) {
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -570,6 +598,57 @@ async fn the_audit_replays_everything_stored() {
     );
 }
 // ANCHOR_END: audit_test
+
+#[tokio::test]
+// ANCHOR: unreadable_test
+async fn a_request_that_cannot_be_read_is_refused_in_json() {
+    let server = Server::new(Policy::default());
+    let json = Some("application/json");
+    let cases = [
+        (
+            server.post_raw("/api/runs", json, "{\"token\": ").await,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            server
+                .post_raw("/api/runs", json, "{\"token\": \"t\"}")
+                .await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            server.post_raw("/api/courses", None, "{}").await,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (
+            server
+                .post_raw("/api/runs", json, vec![b' '; 65 * 1024])
+                .await,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            server
+                .call("GET", "/api/boards/training?period=year", None)
+                .await,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            server
+                .call("GET", "/api/boards/training?limit=ten", None)
+                .await,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            server.call("GET", "/api/quota/%FF", None).await,
+            StatusCode::BAD_REQUEST,
+        ),
+    ];
+    for ((status, body), expected) in cases {
+        assert_eq!(status, expected, "{body}");
+        // A `Refusal`, with axum's sentence: not empty, and not plain text.
+        assert!(!refusal(&body).is_empty(), "{body}");
+    }
+}
+// ANCHOR_END: unreadable_test
 
 #[tokio::test]
 async fn the_rate_limit_answers_in_json() {

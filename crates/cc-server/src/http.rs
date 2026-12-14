@@ -7,7 +7,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
+use axum::extract::{
+    ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Path, Query, Request,
+    State,
+};
+use axum::http::request::Parts;
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -79,6 +83,63 @@ impl IntoResponse for Refused {
     }
 }
 // ANCHOR_END: status
+
+// ANCHOR: readable
+/// An extractor (`Json`, `Path`, `Query`) whose refusal of a request it can't read
+/// is a [`Refusal`] like every other: axum's status (400 for broken JSON, 413 for a
+/// body over the limit, 415 without the JSON content type, 422 for a body of the
+/// wrong shape) with axum's sentence as the error.
+struct Readable<E>(E);
+
+/// axum's answer to a request it can't read, rewritten as a [`Refusal`].
+struct Unreadable(Response);
+
+impl Unreadable {
+    async fn from(rejection: Response) -> Unreadable {
+        let (parts, body) = rejection.into_parts();
+        // A rejection's body is a sentence: a few hundred bytes at most.
+        let text = axum::body::to_bytes(body, 64 * 1024)
+            .await
+            .unwrap_or_default();
+        let error = String::from_utf8_lossy(&text).trim().to_string();
+        Unreadable((parts.status, Json(Refusal { error })).into_response())
+    }
+}
+
+impl IntoResponse for Unreadable {
+    fn into_response(self) -> Response {
+        self.0
+    }
+}
+
+impl<S: Send + Sync, E: FromRequest<S>> FromRequest<S> for Readable<E> {
+    type Rejection = Unreadable;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Unreadable> {
+        // Made a response before the await: a rejection need not be `Send`.
+        let rejection = match E::from_request(request, state).await {
+            Ok(value) => return Ok(Readable(value)),
+            Err(rejection) => rejection.into_response(),
+        };
+        Err(Unreadable::from(rejection).await)
+    }
+}
+
+impl<S: Send + Sync, E: FromRequestParts<S>> FromRequestParts<S> for Readable<E> {
+    type Rejection = Unreadable;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> Result<Self, Unreadable> {
+        let rejection = match E::from_request_parts(parts, state).await {
+            Ok(value) => return Ok(Readable(value)),
+            Err(rejection) => rejection.into_response(),
+        };
+        Err(Unreadable::from(rejection).await)
+    }
+}
+// ANCHOR_END: readable
 
 // ANCHOR: router
 /// The server's routes. `/api/...` is the API; with [`Options::web`], everything
@@ -163,7 +224,7 @@ async fn new_player(
 
 async fn submit_run(
     State(service): State<Arc<Service>>,
-    Json(sub): Json<RunSubmission>,
+    Readable(Json(sub)): Readable<Json<RunSubmission>>,
 ) -> Response {
     let answer = blocking(move || service.submit_run(&sub)).await;
     log("run", &answer, |a| {
@@ -175,7 +236,7 @@ async fn submit_run(
 
 async fn submit_course(
     State(service): State<Arc<Service>>,
-    Json(sub): Json<CourseSubmission>,
+    Readable(Json(sub)): Readable<Json<CourseSubmission>>,
 ) -> Response {
     let answer = blocking(move || service.submit_course(&sub)).await;
     log("course", &answer, |a| {
@@ -190,7 +251,7 @@ async fn courses(State(service): State<Arc<Service>>) -> Response {
 
 async fn course(
     State(service): State<Arc<Service>>,
-    Path(id): Path<String>,
+    Readable(Path(id)): Readable<Path<String>>,
 ) -> Response {
     blocking(move || service.course(&id)).await.into_response()
 }
@@ -204,8 +265,8 @@ struct BoardQuery {
 
 async fn board(
     State(service): State<Arc<Service>>,
-    Path(course): Path<String>,
-    Query(query): Query<BoardQuery>,
+    Readable(Path(course)): Readable<Path<String>>,
+    Readable(Query(query)): Readable<Query<BoardQuery>>,
 ) -> Response {
     let limit = query.limit.unwrap_or(10);
     blocking(move || service.board(&course, query.period, limit))
@@ -215,7 +276,7 @@ async fn board(
 
 async fn quota(
     State(service): State<Arc<Service>>,
-    Path(name): Path<String>,
+    Readable(Path(name)): Readable<Path<String>>,
 ) -> Response {
     blocking(move || service.quota(&name)).await.into_response()
 }
