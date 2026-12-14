@@ -12,9 +12,9 @@ use axum::extract::{
     State,
 };
 use axum::http::request::Parts;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use cc_share::api::{CourseSubmission, Period, Refusal, RunSubmission};
 use serde::Deserialize;
@@ -144,8 +144,9 @@ impl<S: Send + Sync, E: FromRequestParts<S>> FromRequestParts<S> for Readable<E>
 // ANCHOR_END: readable
 
 // ANCHOR: router
-/// The server's routes. `/api/...` is the API; with [`Options::web`], everything
-/// else is a file of the browser build.
+/// The server's routes. `/api/...` is the API, which answers every request it can't
+/// serve with a [`Refusal`] too: an unknown route, or a known one with another
+/// method. With [`Options::web`], everything else is a file of the browser build.
 pub fn router(service: Arc<Service>, options: &Options) -> Router {
     let mut api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
@@ -155,6 +156,10 @@ pub fn router(service: Arc<Service>, options: &Options) -> Router {
         .route("/api/courses/{id}", get(course))
         .route("/api/boards/{course}", get(board))
         .route("/api/quota/{name}", get(quota))
+        // Any other path under /api, before the browser build's files can answer it.
+        .route("/api", any(no_route))
+        .route("/api/{*rest}", any(no_route))
+        .method_not_allowed_fallback(wrong_method)
         // A tape is tens of bytes and a course a few kilobytes.
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(service);
@@ -173,6 +178,20 @@ pub fn router(service: Arc<Service>, options: &Options) -> Router {
     )
 }
 // ANCHOR_END: router
+
+// ANCHOR: no_route
+/// A path under /api that is not a route.
+async fn no_route(uri: Uri) -> Response {
+    let error = format!("no such route: {}", uri.path());
+    (StatusCode::NOT_FOUND, Json(Refusal { error })).into_response()
+}
+
+/// A route asked with a method it doesn't take. axum still adds the `Allow` header.
+async fn wrong_method(method: Method, uri: Uri) -> Response {
+    let error = format!("{} does not take {method}", uri.path());
+    (StatusCode::METHOD_NOT_ALLOWED, Json(Refusal { error })).into_response()
+}
+// ANCHOR_END: no_route
 
 // ANCHOR: rate_limit
 /// The key of the rate limit: the peer's [`Network`], an IPv4 address or an IPv6 /64.

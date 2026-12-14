@@ -785,5 +785,11 @@ record:
   `Network`: an IPv4 address (also when it arrives as `::ffff:a.b.c.d`) or the /64 of
   an IPv6 one; the rate limiter gets it from a `KeyExtractor` of its own. Tests: the
   key itself, and the two limits over IPv6 through the router.
-- **Numbers:** 146 tests pass, Clippy reports nothing, the eight golden replays match,
+- **Unknown API routes in JSON.** A path under `/api` that is not a route got axum's
+  empty 404, or a file's 404 with `--web`, and a route asked with another method an
+  empty 405. `/api` and `/api/{*rest}` now answer `no such route` and a
+  `method_not_allowed_fallback` answers `does not take`, both as a `Refusal`, the 405
+  with its `Allow` header. A test runs them with a web directory, which still serves
+  every path outside `/api`.
+- **Numbers:** 147 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

@@ -437,6 +437,18 @@ elsewhere, and it allows any origin because the API has no cookies: a token trav
 the request body, so a hostile page can't borrow a visitor's identity. And every route
 sits under `/api/`, so the static files and the API can't collide.
 
+The last three lines keep that promise for the paths that are not routes. Without
+them, `/api/nope` would fall through to the browser build's files, or to axum's empty
+404, and `GET /api/runs` would get an empty 405: neither is a body the game can read.
+`/api/{*rest}` matches any path under `/api` that no route takes (axum tries the more
+specific routes first), and `method_not_allowed_fallback`, called after the routes so
+that it applies to each of them, answers a route asked with another method; axum still
+adds the `Allow` header that lists the methods it takes:
+
+```rust
+{{#include ../../crates/cc-server/src/http.rs:no_route}}
+```
+
 Each handler runs its work on tokio's blocking pool:
 
 ```rust

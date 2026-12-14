@@ -1204,8 +1204,9 @@ A test stores a run whose recorded hash is wrong and checks that the audit repor
 The routes are thin:
 
 ```rust
-/// The server's routes. `/api/...` is the API; with [`Options::web`], everything
-/// else is a file of the browser build.
+/// The server's routes. `/api/...` is the API, which answers every request it can't
+/// serve with a [`Refusal`] too: an unknown route, or a known one with another
+/// method. With [`Options::web`], everything else is a file of the browser build.
 pub fn router(service: Arc<Service>, options: &Options) -> Router {
     let mut api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
@@ -1215,6 +1216,10 @@ pub fn router(service: Arc<Service>, options: &Options) -> Router {
         .route("/api/courses/{id}", get(course))
         .route("/api/boards/{course}", get(board))
         .route("/api/quota/{name}", get(quota))
+        // Any other path under /api, before the browser build's files can answer it.
+        .route("/api", any(no_route))
+        .route("/api/{*rest}", any(no_route))
+        .method_not_allowed_fallback(wrong_method)
         // A tape is tens of bytes and a course a few kilobytes.
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(service);
@@ -1240,6 +1245,28 @@ cross-origin permission; the CORS layer is for the other case, a game served fro
 elsewhere, and it allows any origin because the API has no cookies: a token travels in
 the request body, so a hostile page can't borrow a visitor's identity. And every route
 sits under `/api/`, so the static files and the API can't collide.
+
+The last three lines keep that promise for the paths that are not routes. Without
+them, `/api/nope` would fall through to the browser build's files, or to axum's empty
+404, and `GET /api/runs` would get an empty 405: neither is a body the game can read.
+`/api/{*rest}` matches any path under `/api` that no route takes (axum tries the more
+specific routes first), and `method_not_allowed_fallback`, called after the routes so
+that it applies to each of them, answers a route asked with another method; axum still
+adds the `Allow` header that lists the methods it takes:
+
+```rust
+/// A path under /api that is not a route.
+async fn no_route(uri: Uri) -> Response {
+    let error = format!("no such route: {}", uri.path());
+    (StatusCode::NOT_FOUND, Json(Refusal { error })).into_response()
+}
+
+/// A route asked with a method it doesn't take. axum still adds the `Allow` header.
+async fn wrong_method(method: Method, uri: Uri) -> Response {
+    let error = format!("{} does not take {method}", uri.path());
+    (StatusCode::METHOD_NOT_ALLOWED, Json(Refusal { error })).into_response()
+}
+```
 
 Each handler runs its work on tokio's blocking pool:
 

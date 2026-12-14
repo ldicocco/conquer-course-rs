@@ -660,6 +660,52 @@ async fn a_request_that_cannot_be_read_is_refused_in_json() {
 // ANCHOR_END: unreadable_test
 
 #[tokio::test]
+async fn unknown_api_routes_and_methods_are_refused_in_json() {
+    // With a web directory, so that the browser build's files would answer any path
+    // the API does not: this crate's own directory stands in for it.
+    let options = Options {
+        web: Some(env!("CARGO_MANIFEST_DIR").into()),
+        rate: None,
+    };
+    let server = Server::with(Db::in_memory().unwrap(), Policy::default(), options);
+    for path in ["/api", "/api/nope", "/api/courses/0123456789abcdef/runs"] {
+        let (status, body) = server.call("GET", path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+        assert_eq!(refusal(&body), format!("no such route: {path}"));
+    }
+    for (method, path, allowed) in [
+        ("GET", "/api/runs", "POST"),
+        ("DELETE", "/api/courses", "GET,HEAD,POST"),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .body(Body::empty())
+            .unwrap();
+        let response = server.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        let allow = response.headers()["allow"].to_str().unwrap().to_string();
+        let mut allow: Vec<_> = allow.split(',').map(str::trim).collect();
+        allow.sort_unstable();
+        assert_eq!(allow.join(","), allowed, "{method} {path}");
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(refusal(&body), format!("{path} does not take {method}"));
+    }
+    // The routes still answer, and so do the files outside /api.
+    assert_eq!(
+        server.call("GET", "/api/health", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        server.call("GET", "/Cargo.toml", None).await.0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
 async fn the_rate_limit_answers_in_json() {
     let options = Options {
         web: None,
