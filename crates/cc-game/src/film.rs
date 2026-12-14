@@ -97,9 +97,6 @@ pub struct FilmSettings {
     pub width: u32,
     pub height: u32,
     pub script: Vec<Shot>,
-    /// The tick at which the replay ends: it finishes or falls there, or runs out of
-    /// time (a tape may do neither).
-    pub end_tick: u32,
 }
 
 /// Frames rendered before the run starts: assets load and pipelines compile.
@@ -114,7 +111,7 @@ struct Film {
     /// Files asked for, and files written (counted by the screenshots' observers).
     asked: u32,
     written: Arc<AtomicU32>,
-    /// The file at which the run ended.
+    /// The frame at which the run ended.
     ended: Option<u32>,
 }
 
@@ -192,7 +189,8 @@ fn direct_camera(
 
 // ANCHOR: shoot
 /// Warm up, start the run, then save every frame until a second after the run
-/// ends (or reaches the replay's end tick); exit once every file is written.
+/// ends (a replay that never finishes runs out of time); exit once every file is
+/// written.
 fn shoot(
     mut commands: Commands,
     mut film: ResMut<Film>,
@@ -210,8 +208,7 @@ fn shoot(
         }
         return;
     }
-    let over = run.summary.is_some() || run.current.tick >= film.settings.end_tick;
-    if over && film.ended.is_none() {
+    if run.summary.is_some() && film.ended.is_none() {
         film.ended = Some(film.asked);
     }
     let hold = film.settings.fps;

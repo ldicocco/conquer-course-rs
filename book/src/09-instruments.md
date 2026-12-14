@@ -343,7 +343,8 @@ The first reacts to the end of a run:
 It reads the `RunEnded` message that `step_run` sends from `FixedUpdate` (Chapter 7) and
 prints the summary, the line you saw above. If `--record` was given, it writes the
 run's tape as RON. If the game should exit at the end and no screenshot is pending, it
-arms a two-frame countdown.
+arms a two-frame countdown. A replayed tape that never finishes or falls still ends,
+`TimedOut` after ten minutes of ticks (Chapter 7), so `--exit-on-end` always exits.
 
 The second takes the screenshot:
 

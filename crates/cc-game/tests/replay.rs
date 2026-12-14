@@ -12,9 +12,10 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use cc_game::run::{
-    Ghost, GhostOrigin, GhostRun, HeldInput, InputSource, Phase, Run, RunPlugin,
+    Ghost, GhostOrigin, GhostRun, HeldInput, InputSource, MAX_REPLAY_TICKS, Phase, Run,
+    RunPlugin,
 };
-use cc_sim::{Golden, SimState, TICK_HZ, Tape, Track};
+use cc_sim::{Golden, Outcome, SimState, TICK_HZ, Tape, Track};
 
 // ANCHOR: helpers
 fn golden(name: &str) -> Golden {
@@ -127,6 +128,38 @@ fn the_ghost_steps_in_lockstep_with_the_run() {
     }
 }
 // ANCHOR_END: ghost_lockstep
+
+#[test]
+fn a_replay_that_never_ends_runs_out_of_time() {
+    // Standing still on the flat course neither finishes nor falls. The game must
+    // stop the replay where `cc_sim::replay` does, with the same summary, so that
+    // `--exit-on-end`, `--screenshot` and films end; the ghost waits there too.
+    let track = Track::new(&cc_game::load_course("flat").unwrap());
+    let tape = Tape::new(track.fingerprint);
+    let (_, expected) = cc_sim::replay(&track, &tape, MAX_REPLAY_TICKS).unwrap();
+    assert_eq!(expected.outcome, Outcome::TimedOut);
+    assert_eq!(expected.ticks, MAX_REPLAY_TICKS);
+    // A tenth of a second per frame: 12 ticks, so the ten minutes take 6,000 frames.
+    let frame = Duration::from_millis(100);
+    let mut app = app("flat", InputSource::Replay(tape.clone()), frame);
+    let ghost = GhostRun::new(&track, tape, GhostOrigin::File).unwrap();
+    app.insert_resource(Ghost(Some(ghost)));
+    for _ in 0..7_000 {
+        app.update();
+        if app.world().resource::<Run>().summary.is_some() {
+            break;
+        }
+    }
+    // One more frame: no tick after the end, and the phase is `Ended`.
+    app.update();
+    let world = app.world();
+    let run = world.resource::<Run>();
+    assert_eq!(run.summary, Some(expected));
+    assert_eq!(run.current.tick, MAX_REPLAY_TICKS);
+    assert_eq!(*world.resource::<State<Phase>>().get(), Phase::Ended);
+    let ghost = world.resource::<Ghost>().0.as_ref().unwrap();
+    assert_eq!(ghost.current, run.current);
+}
 
 // ANCHOR: restart_test
 #[test]

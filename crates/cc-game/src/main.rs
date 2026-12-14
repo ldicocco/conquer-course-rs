@@ -251,7 +251,7 @@ fn native_launch(args: Args) -> Result<Launch> {
 
 // ANCHOR: film_settings
 /// The film's settings: its shot list from a file, or one made for the run's
-/// length, and where the run ends, which the referee gives by replaying the tape.
+/// length, which the referee gives by replaying the tape.
 fn film_settings(
     args: &Args,
     dir: &Path,
@@ -283,7 +283,6 @@ fn film_settings(
         width,
         height,
         script,
-        end_tick,
     })
 }
 // ANCHOR_END: film_settings

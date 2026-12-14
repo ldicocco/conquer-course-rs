@@ -533,7 +533,8 @@ fn ended_text(run: &Run, ghost: &Ghost, records: &Records) -> (String, String) {
             }
             format!("Finished in {:.2} s", seconds(summary.ticks))
         }
-        _ => format!("Fell at {:.1} m", run.current.x),
+        Outcome::Fell => format!("Fell at {:.1} m", run.current.x),
+        Outcome::TimedOut => format!("Out of time at {:.1} m", run.current.x),
     };
     if let Some(g) = &ghost.0
         && g.tape != run.tape

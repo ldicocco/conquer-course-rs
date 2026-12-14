@@ -436,7 +436,8 @@ pub struct GhostRun {
     pub current: SimState,
 }
 
-/// A ghost never runs longer than this: 10 minutes.
+/// A replay never runs longer than this: 10 minutes, as in `cc-cli run`. A ghost, a
+/// replayed tape and a film all stop here if the tape neither finishes nor falls.
 pub const MAX_REPLAY_TICKS: u32 = 10 * 60 * TICK_HZ;
 
 impl GhostRun {
@@ -483,13 +484,15 @@ different:
 
 ```rust
 /// The ghost catches up with the run's tick, so the two stay in lockstep however
-/// many ticks a frame runs, and the ghost waits once it has ended.
+/// many ticks a frame runs, and the ghost waits where its replay ended: it finished,
+/// fell or ran out of time there.
 fn step_ghost(active: Res<ActiveCourse>, run: Res<Run>, mut ghost: ResMut<Ghost>) {
     let Some(ghost) = &mut ghost.0 else {
         return;
     };
     ghost.prev = ghost.current.clone();
-    while ghost.current.tick < run.current.tick && !ghost.current.mode.is_final() {
+    let end = run.current.tick.min(ghost.summary.ticks);
+    while ghost.current.tick < end {
         let input = ghost.tape.input_at(ghost.current.tick);
         step(&active.track, &mut ghost.current, input);
     }
@@ -499,10 +502,11 @@ fn step_ghost(active: Res<ActiveCourse>, run: Res<Run>, mut ghost: ResMut<Ghost>
 It steps the ghost until its tick equals the run's. When both run normally that is one
 step per tick, the same thing. The difference shows at the edges. When the run ends,
 `step_run` returns early for the ticks left in the frame, and the ghost, which
-catches up only to the run's tick, waits too. When the ghost ends first, its mode is
-final and it stays at the finish. And if a later step ever adds a system that resets
-the run in the middle of a frame, the ghost can't drift: its target is the run's tick,
-not a count of calls. The invariant is stated in the code, not maintained by
+catches up only to the run's tick, waits too. When the ghost ends first, it stays
+where its own replay ended, at `summary.ticks`: at the finish, where it fell, or, for
+a tape that does neither, at `MAX_REPLAY_TICKS`, ten minutes in. And if a later step
+ever adds a system that resets the run in the middle of a frame, the ghost can't
+drift: its target is the run's tick, not a count of calls. The invariant is stated in the code, not maintained by
 coincidence.
 
 The test replays a golden tape as the run and the same tape as the ghost, at two frame

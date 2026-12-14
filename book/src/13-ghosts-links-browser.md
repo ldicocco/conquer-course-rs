@@ -192,10 +192,11 @@ different:
 It steps the ghost until its tick equals the run's. When both run normally that is one
 step per tick, the same thing. The difference shows at the edges. When the run ends,
 `step_run` returns early for the ticks left in the frame, and the ghost, which
-catches up only to the run's tick, waits too. When the ghost ends first, its mode is
-final and it stays at the finish. And if a later step ever adds a system that resets
-the run in the middle of a frame, the ghost can't drift: its target is the run's tick,
-not a count of calls. The invariant is stated in the code, not maintained by
+catches up only to the run's tick, waits too. When the ghost ends first, it stays
+where its own replay ended, at `summary.ticks`: at the finish, where it fell, or, for
+a tape that does neither, at `MAX_REPLAY_TICKS`, ten minutes in. And if a later step
+ever adds a system that resets the run in the middle of a frame, the ghost can't
+drift: its target is the run's tick, not a count of calls. The invariant is stated in the code, not maintained by
 coincidence.
 
 The test replays a golden tape as the run and the same tape as the ghost, at two frame

@@ -114,7 +114,8 @@ pub struct GhostRun {
     pub current: SimState,
 }
 
-/// A ghost never runs longer than this: 10 minutes.
+/// A replay never runs longer than this: 10 minutes, as in `cc-cli run`. A ghost, a
+/// replayed tape and a film all stop here if the tape neither finishes nor falls.
 pub const MAX_REPLAY_TICKS: u32 = 10 * 60 * TICK_HZ;
 
 impl GhostRun {
@@ -231,7 +232,7 @@ fn step_run(
     mut phase: ResMut<NextState<Phase>>,
 ) {
     let run = &mut *run;
-    if run.current.mode.is_final() {
+    if run.summary.is_some() {
         // Ticks left in this frame after the end: `Ended` starts next frame.
         return;
     }
@@ -246,7 +247,11 @@ fn step_run(
             log.0.pop_front();
         }
     }
-    if run.current.mode.is_final() {
+    // A replay that neither finishes nor falls runs out of time where
+    // `cc_sim::replay` stops it, with the same summary. A live run never does.
+    let out_of_time = matches!(*source, InputSource::Replay(_))
+        && run.current.tick >= MAX_REPLAY_TICKS;
+    if run.current.mode.is_final() || out_of_time {
         let summary = summarize(&run.current);
         run.summary = Some(summary);
         ended.write(RunEnded(summary));
@@ -257,13 +262,15 @@ fn step_run(
 
 // ANCHOR: step_ghost
 /// The ghost catches up with the run's tick, so the two stay in lockstep however
-/// many ticks a frame runs, and the ghost waits once it has ended.
+/// many ticks a frame runs, and the ghost waits where its replay ended: it finished,
+/// fell or ran out of time there.
 fn step_ghost(active: Res<ActiveCourse>, run: Res<Run>, mut ghost: ResMut<Ghost>) {
     let Some(ghost) = &mut ghost.0 else {
         return;
     };
     ghost.prev = ghost.current.clone();
-    while ghost.current.tick < run.current.tick && !ghost.current.mode.is_final() {
+    let end = run.current.tick.min(ghost.summary.ticks);
+    while ghost.current.tick < end {
         let input = ghost.tape.input_at(ghost.current.tick);
         step(&active.track, &mut ghost.current, input);
     }

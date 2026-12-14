@@ -960,7 +960,8 @@ screenshots' observers have counted every file written before it exits:
 
 ```rust
 /// Warm up, start the run, then save every frame until a second after the run
-/// ends (or reaches the replay's end tick); exit once every file is written.
+/// ends (a replay that never finishes runs out of time); exit once every file is
+/// written.
 fn shoot(
     mut commands: Commands,
     mut film: ResMut<Film>,
@@ -978,8 +979,7 @@ fn shoot(
         }
         return;
     }
-    let over = run.summary.is_some() || run.current.tick >= film.settings.end_tick;
-    if over && film.ended.is_none() {
+    if run.summary.is_some() && film.ended.is_none() {
         film.ended = Some(film.asked);
     }
     let hold = film.settings.fps;
@@ -1091,7 +1091,7 @@ referee gives by replaying the tape before the app starts. The tape is the one
 
 ```rust
 /// The film's settings: its shot list from a file, or one made for the run's
-/// length, and where the run ends, which the referee gives by replaying the tape.
+/// length, which the referee gives by replaying the tape.
 fn film_settings(
     args: &Args,
     dir: &Path,
@@ -1123,7 +1123,6 @@ fn film_settings(
         width,
         height,
         script,
-        end_tick,
     })
 }
 ```

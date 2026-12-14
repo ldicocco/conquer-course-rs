@@ -737,7 +737,8 @@ record:
   Labs' tab, the editor's start and `LatLon` parse with `FromStr`, so clap reads
   `--time-of-day`, `--camera`, `--lab`, `--edit-run`, `--from` and `--to` itself and
   refuses a bad value before anything starts (one `UnknownName` error for the names).
-  `cc-cli lab` takes a `ValueEnum`. The server's quota actions are an enum that is its own `ToSql`.
+  `cc-cli lab` takes a `ValueEnum`. The server's quota actions are an enum that is
+  its own `ToSql`.
 - **Types that say what they mean.** The solver's `Choice` is a closed enum with
   `button()`; `Input::GRABS` and `intersects` replace three spellings of "either hand";
   `NewBest` replaces an `Option<Option<u32>>`; the screenshot's `Shot` state replaces
@@ -754,5 +755,11 @@ record:
   tape's end; the Labs reopened on the last tab instead of the one asked for and kept
   a search of the previous course; in the editor a field edit right after a drag was
   merged into the drag's undo; a name in a link no longer reads a local file.
-- **Numbers:** 136 tests pass, Clippy reports nothing, the eight golden replays match,
+- **Replays that never end.** A tape that neither finishes nor falls kept the game
+  running forever, so `--exit-on-end` and a screenshot due at the end never came. A
+  replay in the game now ends at `MAX_REPLAY_TICKS`, `TimedOut`, with the summary
+  `cc-cli run` gives; the ghost stops where its own replay stopped, the results say
+  "Out of time", and films no longer need an end tick of their own. A headless test
+  replays ten minutes of standing still on `flat`.
+- **Numbers:** 137 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

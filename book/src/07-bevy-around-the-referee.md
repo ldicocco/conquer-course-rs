@@ -204,7 +204,11 @@ In order:
 6. If the run just ended, compute the summary with `cc_sim::summarize`, the same
    function `replay` uses, store it, send `RunEnded`, and ask for the `Ended` phase.
    The phase changes in the next frame's `StateTransition`, which is why the first
-   branch must stop the ticks still left in this one.
+   branch must stop the ticks still left in this one. A replay also ends when it
+   reaches `MAX_REPLAY_TICKS` (ten minutes, the limit of `cc-cli run`) without
+   finishing or falling: `summarize` calls that `TimedOut`, as `replay` would, and
+   scripts that wait for the end (Chapter 9) don't wait forever. A live run has no
+   limit.
 
 Each tick does a little bookkeeping around one call into the referee, and none of the
 bookkeeping feeds back into it.

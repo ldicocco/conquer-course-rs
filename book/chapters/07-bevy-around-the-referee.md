@@ -298,7 +298,7 @@ fn step_run(
     mut phase: ResMut<NextState<Phase>>,
 ) {
     let run = &mut *run;
-    if run.current.mode.is_final() {
+    if run.summary.is_some() {
         // Ticks left in this frame after the end: `Ended` starts next frame.
         return;
     }
@@ -313,7 +313,11 @@ fn step_run(
             log.0.pop_front();
         }
     }
-    if run.current.mode.is_final() {
+    // A replay that neither finishes nor falls runs out of time where
+    // `cc_sim::replay` stops it, with the same summary. A live run never does.
+    let out_of_time = matches!(*source, InputSource::Replay(_))
+        && run.current.tick >= MAX_REPLAY_TICKS;
+    if run.current.mode.is_final() || out_of_time {
         let summary = summarize(&run.current);
         run.summary = Some(summary);
         ended.write(RunEnded(summary));
@@ -340,7 +344,11 @@ In order:
 6. If the run just ended, compute the summary with `cc_sim::summarize`, the same
    function `replay` uses, store it, send `RunEnded`, and ask for the `Ended` phase.
    The phase changes in the next frame's `StateTransition`, which is why the first
-   branch must stop the ticks still left in this one.
+   branch must stop the ticks still left in this one. A replay also ends when it
+   reaches `MAX_REPLAY_TICKS` (ten minutes, the limit of `cc-cli run`) without
+   finishing or falling: `summarize` calls that `TimedOut`, as `replay` would, and
+   scripts that wait for the end (Chapter 9) don't wait forever. A live run has no
+   limit.
 
 Each tick does a little bookkeeping around one call into the referee, and none of the
 bookkeeping feeds back into it.
