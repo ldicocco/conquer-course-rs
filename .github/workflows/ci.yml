@@ -13,12 +13,16 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info: linking Bevy's test binaries with it starves the hosted runner
+  # of memory and disk. Opt-levels stay as in Cargo.toml, so the tests run as fast.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - name: Libraries Bevy links on Linux
@@ -35,8 +39,9 @@ jobs:
 
   wasm:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Toolchain (rust-toolchain.toml) and the wasm32 target
         run: |
           rustup toolchain install
