@@ -768,5 +768,12 @@ record:
   (`FieldUse`, combined with `|`), the panel seals the history when none is, and
   `push_field` merges edits of the frame as it does those of a piece. Two tests drive
   a bare egui context to check what a dragged and a typed number report.
-- **Numbers:** 142 tests pass, Clippy reports nothing, the eight golden replays match,
+- **A run and the sweep.** A run is replayed outside the database lock, and the
+  hourly sweep could remove its shared course in that time; the run was then recorded,
+  and ranked, on a course that no longer existed. `submit_run` is now `replay_run` and
+  `record_run`, and `record` checks in its transaction that a shared course is still
+  there before it counts and keeps the run (`Db::has_course`); otherwise the run is
+  refused as on an unknown course. A test runs the sweep between the two halves. Such a
+  run already stored shows in `cc-server audit` as a run on an unknown course.
+- **Numbers:** 143 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

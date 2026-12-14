@@ -294,10 +294,16 @@ impl Service {
     }
 
     // ANCHOR: submit_run
-    /// Rank a run. The order matters: who (the token), whether they may (the
-    /// count), what (the tape and its course), and only then the replay, outside the
-    /// lock. The count and the record are written together after it.
+    /// Rank a run: replay it, then record it.
     pub fn submit_run(&self, sub: &RunSubmission) -> Result<RunAccepted, Refused> {
+        let replayed = self.replay_run(sub)?;
+        self.record_run(replayed)
+    }
+
+    /// The first half of [`Service::submit_run`]. The order matters: who (the
+    /// token), whether they may (the count), what (the tape and its course), and only
+    /// then the replay, outside the lock.
+    pub fn replay_run(&self, sub: &RunSubmission) -> Result<Replayed, Refused> {
         let player = {
             let db = self.db();
             let player = by_token(&db, &sub.token, self.now())?;
@@ -314,17 +320,35 @@ impl Service {
         // Kept as this server encodes it, without the changes after the finish that
         // the replay never read: a row holds the run, nothing a client added.
         tape.truncate(summary.ticks);
-        let stored = cc_share::encode_tape(&tape);
+        Ok(Replayed {
+            player: player.id,
+            course: course_id(tape.course),
+            shared: builtin_by_fingerprint(tape.course).is_none(),
+            summary,
+            tape: cc_share::encode_tape(&tape),
+        })
+    }
 
+    /// The second half of [`Service::submit_run`], under the lock: the count is
+    /// checked again, and so is the course, which the sweep may have removed during
+    /// the replay. The count and the record are written together.
+    pub fn record_run(&self, run: Replayed) -> Result<RunAccepted, Refused> {
+        let Replayed {
+            player,
+            course: id,
+            shared,
+            summary,
+            tape,
+        } = run;
         let now = self.now();
-        let id = course_id(tape.course);
         let mut db = self.db();
-        let previous = db.best(&id, player.id)?;
-        self.check_left(&db, player.id, Action::Run)?;
-        record(&mut db, &id, player.id, &summary, &stored, now)?;
-        let best = db.best(&id, player.id)?.unwrap_or(summary.ticks);
-        let rank = db.rank(&id, player.id)?.unwrap_or(0);
-        let runs_left = self.left(&db, player.id, Action::Run)?;
+        let previous = db.best(&id, player)?;
+        self.check_left(&db, player, Action::Run)?;
+        let course = Played { id: &id, shared };
+        record(&mut db, course, player, &summary, &tape, now)?;
+        let best = db.best(&id, player)?.unwrap_or(summary.ticks);
+        let rank = db.rank(&id, player)?.unwrap_or(0);
+        let runs_left = self.left(&db, player, Action::Run)?;
         Ok(RunAccepted {
             course: id,
             ticks: summary.ticks,
@@ -522,9 +546,30 @@ impl Service {
 }
 
 /// Count the run and keep it, in one transaction.
+/// A run the server has replayed and believes, not yet recorded: what
+/// [`Service::replay_run`] gives and [`Service::record_run`] keeps. Only the server
+/// makes one.
+#[derive(Clone, Debug)]
+pub struct Replayed {
+    player: i64,
+    course: String,
+    /// A shared course, which the sweep can remove; a built-in one stays.
+    shared: bool,
+    summary: RunSummary,
+    tape: String,
+}
+
+/// The course a run was played on.
+#[derive(Clone, Copy, Debug)]
+struct Played<'a> {
+    id: &'a str,
+    shared: bool,
+}
+
+/// Count and keep a run, in one transaction; refused if its shared course is gone.
 fn record(
     db: &mut Db,
-    course: &str,
+    course: Played,
     player: i64,
     summary: &RunSummary,
     tape: &str,
@@ -532,18 +577,26 @@ fn record(
 ) -> Result<(), Refused> {
     let hash = hash_text(summary.final_hash);
     let run = NewRun {
-        course,
+        course: course.id,
         player,
         week: week(now),
         ticks: summary.ticks,
         hash: &hash,
         tape,
     };
-    db.in_transaction(|db| {
+    let kept = db.in_transaction(|db| {
+        if course.shared && !db.has_course(course.id)? {
+            return Ok(false);
+        }
         db.count(day(now), player, Action::Run)?;
-        db.record_run(&run, now)
+        db.record_run(&run, now)?;
+        Ok(true)
     })?;
-    Ok(())
+    if kept {
+        Ok(())
+    } else {
+        Err(Refused::UnknownCourse(course.id.to_string()))
+    }
 }
 
 /// What [`Service::audit`] found.

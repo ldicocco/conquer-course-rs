@@ -216,11 +216,15 @@ has). The replay comes next, *outside* the lock, so a slow replay never blocks a
 request. Then the lock is taken again for the writes, and the day's count is checked a
 second time: two requests from the same player can pass the first check together, and
 only one may take the last run of the day. Both checks are `check_left` with
-`Action::Run`, a small private enum that knows each limited action's row in the quota
-table, its name in a refusal and its number in `Policy`. The count and the record are
-written in one transaction (`record`, through `Db::in_transaction`, which uses
-rusqlite's `Transaction`: dropped without a commit, it rolls back), so a run is never
-counted without being kept or kept without being counted.
+`Action::Run`, a small enum that knows each limited action's row in the quota table,
+its name in a refusal and its number in `Policy`. The course is checked a second time
+too: the hourly sweep may have removed a shared course while its run was being
+replayed, and a run recorded then would belong to no course. The two halves are
+public, `replay_run` and `record_run`, so a test can run the sweep between them. The
+check of the course, the count and the record are one transaction (`record`, through
+`Db::in_transaction`, which uses rusqlite's `Transaction`: dropped without a commit, it
+rolls back), so a run is never counted without being kept, kept without being counted,
+or kept without its course.
 
 Every refusal is a variant of one enum, with a sentence for the player:
 

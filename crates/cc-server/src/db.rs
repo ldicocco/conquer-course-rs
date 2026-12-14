@@ -288,6 +288,15 @@ impl Db {
     }
     // ANCHOR_END: record_run
 
+    /// Whether a shared course is on the server.
+    pub fn has_course(&self, id: &str) -> Result<bool> {
+        self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM courses WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )
+    }
+
     /// A player's best on a course, all time.
     pub fn best(&self, course: &str, player: i64) -> Result<Option<u32>> {
         self.conn.query_row(

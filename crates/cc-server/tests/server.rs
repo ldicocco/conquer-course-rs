@@ -14,9 +14,10 @@ use axum::http::{Request, StatusCode};
 use cc_server::db::{Db, NewRun, Swept};
 use cc_server::http::{Options, Rate, router};
 use cc_server::policy::{DAY, Policy, week};
-use cc_server::{Clock, Service};
+use cc_server::{Clock, Refused, Service};
 use cc_share::api::{
     Board, CourseAccepted, CourseInfo, NewPlayer, Quota, Refusal, RunAccepted,
+    RunSubmission,
 };
 use cc_share::{encode_course, encode_tape};
 use cc_sim::{Course, Golden, Input, Tape, Track, replay};
@@ -490,6 +491,56 @@ async fn weekly_boards_restart_and_shared_courses_expire() {
     assert_eq!(ticks(server.board("training").await), [1418, 1426]);
 }
 // ANCHOR_END: expiry_test
+
+#[tokio::test]
+async fn a_run_on_a_course_swept_during_its_replay_is_refused() {
+    let server = Server::new(Policy::default());
+    let (training, run) = golden("training");
+    let author = server.new_player(2).await;
+    let course = reseeded(&training, 7);
+    let proof = Tape {
+        course: course.fingerprint(),
+        ..run
+    };
+    let body = json!({ "token": author.token, "course": encode_course(&course),
+                       "proof": encode_tape(&proof) });
+    let (status, body) = server.call("POST", "/api/courses", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let runner = server.new_player(3).await;
+
+    // A month on, nobody has played the unlisted course: the next sweep removes it.
+    // A run on it is replayed, the sweep runs before it is recorded, then the
+    // record must find the course gone and write nothing.
+    server.advance(31 * DAY);
+    let (_, summary) = replay(&Track::new(&course), &proof, 1 << 20).unwrap();
+    let submission = RunSubmission {
+        token: runner.token.clone(),
+        tape: encode_tape(&proof),
+        ticks: summary.ticks,
+        hash: format!("{:016x}", summary.final_hash),
+    };
+    let replayed = server.service.replay_run(&submission).unwrap();
+    assert_eq!(server.sweep().await.courses, 1);
+    let refused = server.service.record_run(replayed).unwrap_err();
+    let id = format!("{:016x}", course.fingerprint());
+    assert!(
+        matches!(&refused, Refused::UnknownCourse(gone) if *gone == id),
+        "{refused}"
+    );
+    assert_eq!(
+        server.service.audit().unwrap().runs,
+        0,
+        "no run without a course"
+    );
+    let (_, quota) = server
+        .call("GET", &format!("/api/quota/{}", runner.name), None)
+        .await;
+    let quota: Quota = serde_json::from_value(quota).unwrap();
+    assert_eq!(
+        quota.runs.left, quota.runs.of,
+        "a refused run is not counted"
+    );
+}
 
 #[tokio::test]
 // ANCHOR: audit_test
