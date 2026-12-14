@@ -87,13 +87,57 @@ impl Edit {
 // ANCHOR_END: edit
 
 // ANCHOR: history
+/// What the panel's number fields change: one piece, or the course's frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fields {
+    Piece(usize),
+    Frame,
+}
+
+impl Edit {
+    /// The fields this edit changes, if it is a field edit: one piece, or the frame.
+    fn fields(&self) -> Option<Fields> {
+        match self {
+            Edit::Pieces(changes) => match changes.as_slice() {
+                [only] => Some(Fields::Piece(only.index)),
+                _ => None,
+            },
+            Edit::Frame { .. } => Some(Fields::Frame),
+            Edit::Add { .. } | Edit::Remove { .. } => None,
+        }
+    }
+
+    /// Make this edit end where `next`, an edit of the same fields, ends: the two
+    /// become one. `next` is given back if it changes other fields.
+    fn extend(&mut self, next: Edit) -> Result<(), Edit> {
+        if self.fields().is_none() || self.fields() != next.fields() {
+            return Err(next);
+        }
+        match (self, next) {
+            // One change each, of the same piece.
+            (Edit::Pieces(last), Edit::Pieces(next)) => {
+                for (last, next) in last.iter_mut().zip(next) {
+                    last.after = next.after;
+                }
+                Ok(())
+            }
+            (Edit::Frame { after, .. }, Edit::Frame { after: next, .. }) => {
+                *after = next;
+                Ok(())
+            }
+            (_, next) => Err(next),
+        }
+    }
+}
+
 /// The undo and redo stacks.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     done: Vec<Edit>,
     undone: Vec<Edit>,
-    /// The piece whose field edits the last edit is collecting, if it is one.
-    merging: Option<usize>,
+    /// The fields whose edits the last edit is collecting, if it is a field edit
+    /// that is not sealed yet.
+    merging: Option<Fields>,
 }
 
 impl History {
@@ -104,22 +148,33 @@ impl History {
         self.merging = None;
     }
 
-    /// Record an edit of one piece's fields, merged with the previous edit if that was
-    /// of the same piece's fields: dragging a number in the panel makes one edit per
-    /// frame, and one undo should take back the whole drag. A drag of the piece in
-    /// the lane, or a fix, is its own edit.
-    pub fn push_field(&mut self, change: Change) {
-        let index = change.index;
-        if self.merging == Some(index)
-            && let Some(Edit::Pieces(last)) = self.done.last_mut()
-            && let [only] = last.as_mut_slice()
-        {
-            only.after = change.after;
-            self.undone.clear();
-            return;
-        }
-        self.push(Edit::Pieces(vec![change]));
-        self.merging = Some(index);
+    /// Record an edit from the panel's number fields, merged with the previous edit if
+    /// that was of the same fields and is not sealed: dragging a number makes one
+    /// edit per frame, and one undo should take back the whole drag. A drag of the
+    /// piece in the lane, or a fix, is its own edit; so is the next drag of the same
+    /// number, once [`History::seal`] has ended this one.
+    pub fn push_field(&mut self, edit: Edit) {
+        let Some(fields) = edit.fields() else {
+            return self.push(edit);
+        };
+        let edit = match self.done.last_mut() {
+            Some(last) if self.merging == Some(fields) => match last.extend(edit) {
+                Ok(()) => {
+                    self.undone.clear();
+                    return;
+                }
+                Err(edit) => edit,
+            },
+            _ => edit,
+        };
+        self.push(edit);
+        self.merging = Some(fields);
+    }
+
+    /// End the field edit being collected: the panel calls this once no number is
+    /// dragged or typed into, so the next field edit is an undo of its own.
+    pub fn seal(&mut self) {
+        self.merging = None;
     }
 
     pub fn can_undo(&self) -> bool {
@@ -243,15 +298,85 @@ mod tests {
         for k in 1..=5_u16 {
             let after = cc_solve::nudge(&before, 0.0, 0.1 * f32::from(k));
             c.pieces[1] = after.clone();
-            history.push_field(Change {
+            history.push_field(Edit::Pieces(vec![Change {
                 index: 1,
                 before: before.clone(),
                 after,
-            });
+            }]));
         }
         assert!(history.undo(&mut c));
         assert_eq!(c, course());
         assert!(!history.can_undo());
+    }
+
+    /// The panel's edit of the frame from `before` to `after`, applied to `c`.
+    fn frame_edit(c: &mut Course, spawn_x: f32) -> Edit {
+        let before = Frame::of(c);
+        let after = Frame {
+            spawn: (spawn_x, before.spawn.1),
+            ..before
+        };
+        after.set(c);
+        Edit::Frame { before, after }
+    }
+
+    #[test]
+    fn a_drag_of_the_frame_is_one_undo() {
+        let mut c = course();
+        let mut history = History::default();
+        for k in 1..=5_u16 {
+            history.push_field(frame_edit(&mut c, 1.0 + 0.1 * f32::from(k)));
+        }
+        assert!(history.undo(&mut c));
+        assert_eq!(c, course());
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn two_drags_of_one_number_are_two_undos() {
+        let mut c = course();
+        let mut history = History::default();
+        let start = c.pieces[1].clone();
+        let drag = |c: &mut Course, history: &mut History, dy: f32| {
+            for _ in 0..3 {
+                let before = c.pieces[1].clone();
+                let after = cc_solve::nudge(&before, 0.0, dy);
+                c.pieces[1] = after.clone();
+                history.push_field(Edit::Pieces(vec![Change {
+                    index: 1,
+                    before,
+                    after,
+                }]));
+            }
+            history.seal();
+        };
+        drag(&mut c, &mut history, 0.1);
+        let between = c.pieces[1].clone();
+        drag(&mut c, &mut history, 0.2);
+        assert!(history.undo(&mut c));
+        assert_eq!(c.pieces[1], between);
+        assert!(history.undo(&mut c));
+        assert_eq!(c.pieces[1], start);
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn a_field_edit_of_another_piece_is_its_own_undo() {
+        let mut c = course();
+        let mut history = History::default();
+        for index in [1, 0] {
+            let before = c.pieces[index].clone();
+            let after = cc_solve::nudge(&before, 0.0, 0.1);
+            c.pieces[index] = after.clone();
+            history.push_field(Edit::Pieces(vec![Change {
+                index,
+                before,
+                after,
+            }]));
+        }
+        assert!(history.undo(&mut c));
+        assert!(history.undo(&mut c));
+        assert_eq!(c, course());
     }
     #[test]
     fn a_field_edit_after_a_drag_is_its_own_undo() {
@@ -267,11 +392,11 @@ mod tests {
         }]));
         let typed = cc_solve::nudge(&dragged, 0.0, 0.2);
         c.pieces[1] = typed.clone();
-        history.push_field(Change {
+        history.push_field(Edit::Pieces(vec![Change {
             index: 1,
             before: dragged.clone(),
             after: typed,
-        });
+        }]));
         assert!(history.undo(&mut c));
         assert_eq!(c.pieces[1], dragged);
         assert!(history.undo(&mut c));

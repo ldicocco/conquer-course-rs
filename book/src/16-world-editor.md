@@ -154,9 +154,13 @@ undo, the undone future is gone.
 
 `push_field` exists for the panel. Dragging a number with the mouse changes it a little
 every frame, and each change is an edit of the course. Without merging, undoing one drag
-of a number would take dozens of Ctrl+Z. So a field edit of the same piece as the
-previous edit replaces that edit's "after" instead of adding a new one. The test walks
-the history both ways over every kind of edit:
+of a number would take dozens of Ctrl+Z. So a field edit of the same fields as the
+previous edit, one piece's or the course's frame, extends that edit: `extend` replaces
+its "after" instead of adding a new edit. Merging stops at `seal`, which the panel calls
+on every frame in which no number is being dragged or typed into: two drags of the
+same number are two undos, but one drag is one, however many frames it lasts. Any
+other edit, or an undo or redo, also ends the merging. The test walks the history both
+ways over every kind of edit:
 
 ```rust
 {{#include ../../crates/cc-game/src/edit.rs:history_test}}
@@ -173,11 +177,9 @@ Every edit, from a drag, the panel, a key or a helper, goes through one function
 It applies the edit to a copy of the active course and asks `Course::validate`, the
 same validation as loading a course from a file (Chapter 3). An invalid course is
 refused with the validation's own message, shown in the panel, and nothing changes. A
-valid course is recorded in the history: an edit from a field of the panel that changed
-one piece goes through `push_field`, to be merged; everything else is pushed whole.
-`<[Change; 1]>::try_from` is what tells the two apart: it turns a vector of exactly one
-change into an array that the pattern `[change]` takes apart, and gives any other
-vector back unchanged, so neither branch copies anything. Results of the helpers
+valid course is recorded in the history: an edit from the panel's numbers, of a piece
+or of the frame, goes through `push_field`, to be merged; everything else is pushed
+whole. Results of the helpers
 belong to the old course, so `forget_tuning` drops them. Then the course goes to
 `Switch::to`, the function the menu uses to change course (Chapter 13): a fresh run,
 your best run on the new course as the ghost (none, usually), the address bar's link
@@ -260,8 +262,16 @@ The numbers are drag values, one function per kind of piece:
 {{#include ../../crates/cc-game/src/editor.rs:fields}}
 ```
 
-`|` rather than `||` between the fields is deliberate: `||` would stop drawing the
-fields after the first one that changed.
+Each field reports a `FieldUse`: whether its value changed, and whether it is still in
+use, dragged or holding the keyboard focus. `FieldUse` implements `BitOr`, so `|`
+combines the fields of a piece into one report, and `From<egui::Response>` makes it
+from the widget's answer. `|` rather than `||` is deliberate: `||` would stop drawing
+the fields after the first one that changed. The panel collects every field's report
+of the frame and calls `History::seal` when none is in use. egui's `Response` has a
+`|` of its own, but its `has_focus` only asks about the first widget's id, so it can't
+say whether any of them is focused. Two tests drive a real egui context with pointer
+and text events: a dragged number is in use until the button is released, and a
+number typed into stays in use until a click elsewhere.
 
 ### Keys
 
@@ -361,7 +371,7 @@ with `--screenshot` and `--shot-after`).
   picking backend blocks what is under it, and check `EguiWantsInput` before acting on
   keys.
 - **Undo per frame.** A number dragged in a panel is one edit to a person; merge the
-  edits of one field.
+  edits of one drag, and only of one: the next drag of the same number is another.
 - **Borrowing everything inside egui's closures.** Collect commands; run them after.
 - **Trusting a screenshot of an idle session.** Black frames from a session whose
   windows are not presented look like a rendering bug; check the session before the
@@ -376,8 +386,9 @@ with `--screenshot` and `--shot-after`).
   ray-plane intersection, snaps to 10 cm, moves only the view, and commits one edit when
   it ends.
 - Edits are diffs (`Edit`: pieces changed, a piece added or removed, the spawn and the
-  finish) with `apply` and `revert`; `History` is two stacks, and edits of one field are
-  merged. Every edit is validated by `cc-sim` and applied through `Switch::to`.
+  finish) with `apply` and `revert`; `History` is two stacks, and the edits of one drag
+  or one typed value are merged until the panel seals them. Every edit is validated
+  by `cc-sim` and applied through `Switch::to`.
 - The panel is an anchored egui window (egui 0.36 has no `SidePanel`) that collects
   commands and runs them afterward.
 - The live verdict is the solver plugin with `SolverSettings::EDIT`: weighted A*, 300,000

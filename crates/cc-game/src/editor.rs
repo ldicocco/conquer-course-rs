@@ -7,6 +7,7 @@
 //! scene is rebuilt, and the solver judges the new course from scratch.
 
 use std::error::Error;
+use std::ops::{BitOr, BitOrAssign};
 use std::path::Path;
 
 use bevy::ecs::system::SystemParam;
@@ -166,12 +167,10 @@ fn apply(editor: &mut Editor, switch: &mut Switch, edit: Edit, field: bool) -> b
         editor.message = Some(e.to_string());
         return false;
     }
-    match edit {
-        Edit::Pieces(changes) if field => match <[Change; 1]>::try_from(changes) {
-            Ok([change]) => editor.history.push_field(change),
-            Err(changes) => editor.history.push(Edit::Pieces(changes)),
-        },
-        edit => editor.history.push(edit),
+    if field {
+        editor.history.push_field(edit);
+    } else {
+        editor.history.push(edit);
     }
     editor.message = None;
     forget_tuning(editor);
@@ -642,26 +641,60 @@ fn describe(piece: &Piece) -> String {
 }
 
 // ANCHOR: fields
+/// What number fields did this frame: whether a value changed, and whether one is
+/// still being dragged or typed into. `|` combines the fields of a group.
+#[derive(Clone, Copy, Debug, Default)]
+struct FieldUse {
+    changed: bool,
+    in_use: bool,
+}
+
+impl From<egui::Response> for FieldUse {
+    fn from(response: egui::Response) -> FieldUse {
+        FieldUse {
+            changed: response.changed(),
+            in_use: response.dragged() || response.has_focus(),
+        }
+    }
+}
+
+impl BitOr for FieldUse {
+    type Output = FieldUse;
+
+    fn bitor(self, other: FieldUse) -> FieldUse {
+        FieldUse {
+            changed: self.changed || other.changed,
+            in_use: self.in_use || other.in_use,
+        }
+    }
+}
+
+impl BitOrAssign for FieldUse {
+    fn bitor_assign(&mut self, other: FieldUse) {
+        *self = *self | other;
+    }
+}
+
 /// A number field: dragging it changes it by `speed` per pixel.
-fn number(ui: &mut egui::Ui, label: &str, value: &mut f32, speed: f64) -> bool {
+fn number(ui: &mut egui::Ui, label: &str, value: &mut f32, speed: f64) -> FieldUse {
     ui.horizontal(|ui| {
         ui.label(label);
         ui.add(egui::DragValue::new(value).speed(speed).max_decimals(2))
-            .changed()
+            .into()
     })
     .inner
 }
 
-fn count(ui: &mut egui::Ui, label: &str, value: &mut u16) -> bool {
+fn count(ui: &mut egui::Ui, label: &str, value: &mut u16) -> FieldUse {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(egui::DragValue::new(value).range(1..=500)).changed()
+        ui.add(egui::DragValue::new(value).range(1..=500)).into()
     })
     .inner
 }
 
-/// The fields of one piece; `true` if any changed.
-fn piece_fields(ui: &mut egui::Ui, piece: &mut Piece) -> bool {
+/// The fields of one piece.
+fn piece_fields(ui: &mut egui::Ui, piece: &mut Piece) -> FieldUse {
     let m = 0.05;
     match piece {
         Piece::Ground { x0, x1, top }
@@ -770,6 +803,7 @@ fn panel(
     let ctx = contexts.ctx_mut()?;
     let course = switch.active().course.clone();
     let mut commands = Vec::new();
+    let mut fields = FieldUse::default();
     // A window anchored on the right rather than a panel: egui counts the pointer as
     // over a window, so a click on it never reaches a piece behind it (Bevy Beyond
     // Games, Vol 1 Ch 23).
@@ -808,12 +842,13 @@ fn panel(
 
             ui.label("Course");
             let mut frame = Frame::of(&course);
-            let changed = number(ui, "spawn x", &mut frame.spawn.0, 0.05)
+            let frame_use = number(ui, "spawn x", &mut frame.spawn.0, 0.05)
                 | number(ui, "spawn y", &mut frame.spawn.1, 0.05)
                 | number(ui, "finish x", &mut frame.finish_x, 0.1);
-            if changed {
+            if frame_use.changed {
                 commands.push(Command::Frame(frame));
             }
+            fields |= frame_use;
             ui.separator();
 
             ui.label("Pieces (click or drag them in the lane)");
@@ -842,13 +877,15 @@ fn panel(
                 ui.separator();
                 ui.label(format!("Piece {i}: {}", describe(piece)));
                 let mut edited = piece.clone();
-                if piece_fields(ui, &mut edited) {
+                let piece_use = piece_fields(ui, &mut edited);
+                if piece_use.changed {
                     commands.push(Command::Field(Change {
                         index: i,
                         before: piece.clone(),
                         after: edited,
                     }));
                 }
+                fields |= piece_use;
                 if ui.button("Delete (Del)").clicked() {
                     commands.push(Command::Remove(i));
                 }
@@ -952,6 +989,11 @@ fn panel(
             command => run_command(command, &mut editor, &mut switch, *mode, &mut next),
         }
     }
+    // A drag that ended, or a value typed and confirmed, is a whole edit: the next
+    // change of the same number is another undo.
+    if !fields.in_use {
+        editor.history.seal();
+    }
     Ok(())
 }
 // ANCHOR_END: panel
@@ -975,7 +1017,7 @@ fn run_command(
                 before: Frame::of(course),
                 after,
             };
-            apply(editor, switch, edit, false);
+            apply(editor, switch, edit, true);
         }
         Command::Add(piece) => {
             let index = course.pieces.len();
@@ -1048,3 +1090,99 @@ fn write_course(
     Ok(())
 }
 // ANCHOR_END: run_command
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, Pos2, RawInput, pos2, vec2};
+
+    /// A number field in a bare egui context, driven frame by frame.
+    struct Field {
+        ctx: egui::Context,
+        value: f32,
+        time: f64,
+        center: Pos2,
+    }
+
+    impl Field {
+        fn new() -> Field {
+            let mut field = Field {
+                ctx: egui::Context::default(),
+                value: 1.0,
+                time: 0.0,
+                center: Pos2::ZERO,
+            };
+            field.frame(Vec::new());
+            field
+        }
+
+        /// One frame with `events`: what the field reports.
+        fn frame(&mut self, events: Vec<Event>) -> FieldUse {
+            self.time += 1.0 / 60.0;
+            let input = RawInput {
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let mut used = FieldUse::default();
+            let (value, center) = (&mut self.value, &mut self.center);
+            self.ctx
+                .run_ui(input, |ui| {
+                    let response =
+                        ui.add(egui::DragValue::new(&mut *value).speed(0.05));
+                    *center = response.rect.center();
+                    used = response.into();
+                })
+                .drop_without_applying_deltas();
+            used
+        }
+
+        fn press(&mut self, at: Pos2, pressed: bool) -> FieldUse {
+            self.frame(vec![
+                Event::PointerMoved(at),
+                Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ])
+        }
+    }
+
+    #[test]
+    fn a_number_is_in_use_while_dragged_and_not_after() {
+        let mut field = Field::new();
+        let start = field.center;
+        field.frame(vec![Event::PointerMoved(start)]);
+        field.press(start, true);
+        let mut during = FieldUse::default();
+        for k in 1..=10_u8 {
+            let at = start + vec2(4.0 * f32::from(k), 0.0);
+            during |= field.frame(vec![Event::PointerMoved(at)]);
+        }
+        assert!(during.changed && during.in_use, "{during:?}");
+        let end = start + vec2(40.0, 0.0);
+        field.press(end, false);
+        let after = field.frame(Vec::new());
+        assert!(!after.in_use, "a drag that ended is sealed: {after:?}");
+    }
+
+    #[test]
+    fn a_number_is_in_use_while_typed_into() {
+        let mut field = Field::new();
+        let at = field.center;
+        field.frame(vec![Event::PointerMoved(at)]);
+        field.press(at, true);
+        field.press(at, false);
+        let typing = field.frame(vec![Event::Text("2".into())]);
+        assert!(typing.in_use, "a focused field is in use: {typing:?}");
+        // A click elsewhere ends the edit.
+        let away = pos2(500.0, 500.0);
+        field.press(away, true);
+        field.press(away, false);
+        let after = field.frame(Vec::new());
+        assert!(!after.in_use, "{after:?}");
+        assert_eq!(field.value, 2.0);
+    }
+}

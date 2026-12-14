@@ -644,13 +644,57 @@ the spawn and finish. `apply` and `revert` are each other's inverse, and a histo
 two stacks:
 
 ```rust
+/// What the panel's number fields change: one piece, or the course's frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fields {
+    Piece(usize),
+    Frame,
+}
+
+impl Edit {
+    /// The fields this edit changes, if it is a field edit: one piece, or the frame.
+    fn fields(&self) -> Option<Fields> {
+        match self {
+            Edit::Pieces(changes) => match changes.as_slice() {
+                [only] => Some(Fields::Piece(only.index)),
+                _ => None,
+            },
+            Edit::Frame { .. } => Some(Fields::Frame),
+            Edit::Add { .. } | Edit::Remove { .. } => None,
+        }
+    }
+
+    /// Make this edit end where `next`, an edit of the same fields, ends: the two
+    /// become one. `next` is given back if it changes other fields.
+    fn extend(&mut self, next: Edit) -> Result<(), Edit> {
+        if self.fields().is_none() || self.fields() != next.fields() {
+            return Err(next);
+        }
+        match (self, next) {
+            // One change each, of the same piece.
+            (Edit::Pieces(last), Edit::Pieces(next)) => {
+                for (last, next) in last.iter_mut().zip(next) {
+                    last.after = next.after;
+                }
+                Ok(())
+            }
+            (Edit::Frame { after, .. }, Edit::Frame { after: next, .. }) => {
+                *after = next;
+                Ok(())
+            }
+            (_, next) => Err(next),
+        }
+    }
+}
+
 /// The undo and redo stacks.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     done: Vec<Edit>,
     undone: Vec<Edit>,
-    /// The piece whose field edits the last edit is collecting, if it is one.
-    merging: Option<usize>,
+    /// The fields whose edits the last edit is collecting, if it is a field edit
+    /// that is not sealed yet.
+    merging: Option<Fields>,
 }
 
 impl History {
@@ -661,22 +705,33 @@ impl History {
         self.merging = None;
     }
 
-    /// Record an edit of one piece's fields, merged with the previous edit if that was
-    /// of the same piece's fields: dragging a number in the panel makes one edit per
-    /// frame, and one undo should take back the whole drag. A drag of the piece in
-    /// the lane, or a fix, is its own edit.
-    pub fn push_field(&mut self, change: Change) {
-        let index = change.index;
-        if self.merging == Some(index)
-            && let Some(Edit::Pieces(last)) = self.done.last_mut()
-            && let [only] = last.as_mut_slice()
-        {
-            only.after = change.after;
-            self.undone.clear();
-            return;
-        }
-        self.push(Edit::Pieces(vec![change]));
-        self.merging = Some(index);
+    /// Record an edit from the panel's number fields, merged with the previous edit if
+    /// that was of the same fields and is not sealed: dragging a number makes one
+    /// edit per frame, and one undo should take back the whole drag. A drag of the
+    /// piece in the lane, or a fix, is its own edit; so is the next drag of the same
+    /// number, once [`History::seal`] has ended this one.
+    pub fn push_field(&mut self, edit: Edit) {
+        let Some(fields) = edit.fields() else {
+            return self.push(edit);
+        };
+        let edit = match self.done.last_mut() {
+            Some(last) if self.merging == Some(fields) => match last.extend(edit) {
+                Ok(()) => {
+                    self.undone.clear();
+                    return;
+                }
+                Err(edit) => edit,
+            },
+            _ => edit,
+        };
+        self.push(edit);
+        self.merging = Some(fields);
+    }
+
+    /// End the field edit being collected: the panel calls this once no number is
+    /// dragged or typed into, so the next field edit is an undo of its own.
+    pub fn seal(&mut self) {
+        self.merging = None;
     }
 
     pub fn can_undo(&self) -> bool {
@@ -716,9 +771,13 @@ undo, the undone future is gone.
 
 `push_field` exists for the panel. Dragging a number with the mouse changes it a little
 every frame, and each change is an edit of the course. Without merging, undoing one drag
-of a number would take dozens of Ctrl+Z. So a field edit of the same piece as the
-previous edit replaces that edit's "after" instead of adding a new one. The test walks
-the history both ways over every kind of edit:
+of a number would take dozens of Ctrl+Z. So a field edit of the same fields as the
+previous edit, one piece's or the course's frame, extends that edit: `extend` replaces
+its "after" instead of adding a new edit. Merging stops at `seal`, which the panel calls
+on every frame in which no number is being dragged or typed into: two drags of the
+same number are two undos, but one drag is one, however many frames it lasts. Any
+other edit, or an undo or redo, also ends the merging. The test walks the history both
+ways over every kind of edit:
 
 ```rust
 fn undo_and_redo_walk_the_same_courses() {
@@ -788,12 +847,10 @@ fn apply(editor: &mut Editor, switch: &mut Switch, edit: Edit, field: bool) -> b
         editor.message = Some(e.to_string());
         return false;
     }
-    match edit {
-        Edit::Pieces(changes) if field => match <[Change; 1]>::try_from(changes) {
-            Ok([change]) => editor.history.push_field(change),
-            Err(changes) => editor.history.push(Edit::Pieces(changes)),
-        },
-        edit => editor.history.push(edit),
+    if field {
+        editor.history.push_field(edit);
+    } else {
+        editor.history.push(edit);
     }
     editor.message = None;
     forget_tuning(editor);
@@ -828,11 +885,9 @@ fn walk_history(editor: &mut Editor, switch: &mut Switch, redo: bool) {
 It applies the edit to a copy of the active course and asks `Course::validate`, the
 same validation as loading a course from a file (Chapter 3). An invalid course is
 refused with the validation's own message, shown in the panel, and nothing changes. A
-valid course is recorded in the history: an edit from a field of the panel that changed
-one piece goes through `push_field`, to be merged; everything else is pushed whole.
-`<[Change; 1]>::try_from` is what tells the two apart: it turns a vector of exactly one
-change into an array that the pattern `[change]` takes apart, and gives any other
-vector back unchanged, so neither branch copies anything. Results of the helpers
+valid course is recorded in the history: an edit from the panel's numbers, of a piece
+or of the frame, goes through `push_field`, to be merged; everything else is pushed
+whole. Results of the helpers
 belong to the old course, so `forget_tuning` drops them. Then the course goes to
 `Switch::to`, the function the menu uses to change course (Chapter 13): a fresh run,
 your best run on the new course as the ghost (none, usually), the address bar's link
@@ -966,7 +1021,7 @@ fn run_command(
                 before: Frame::of(course),
                 after,
             };
-            apply(editor, switch, edit, false);
+            apply(editor, switch, edit, true);
         }
         Command::Add(piece) => {
             let index = course.pieces.len();
@@ -1064,6 +1119,7 @@ fn panel(
     let ctx = contexts.ctx_mut()?;
     let course = switch.active().course.clone();
     let mut commands = Vec::new();
+    let mut fields = FieldUse::default();
     // A window anchored on the right rather than a panel: egui counts the pointer as
     // over a window, so a click on it never reaches a piece behind it (Bevy Beyond
     // Games, Vol 1 Ch 23).
@@ -1102,12 +1158,13 @@ fn panel(
 
             ui.label("Course");
             let mut frame = Frame::of(&course);
-            let changed = number(ui, "spawn x", &mut frame.spawn.0, 0.05)
+            let frame_use = number(ui, "spawn x", &mut frame.spawn.0, 0.05)
                 | number(ui, "spawn y", &mut frame.spawn.1, 0.05)
                 | number(ui, "finish x", &mut frame.finish_x, 0.1);
-            if changed {
+            if frame_use.changed {
                 commands.push(Command::Frame(frame));
             }
+            fields |= frame_use;
             ui.separator();
 
             ui.label("Pieces (click or drag them in the lane)");
@@ -1136,13 +1193,15 @@ fn panel(
                 ui.separator();
                 ui.label(format!("Piece {i}: {}", describe(piece)));
                 let mut edited = piece.clone();
-                if piece_fields(ui, &mut edited) {
+                let piece_use = piece_fields(ui, &mut edited);
+                if piece_use.changed {
                     commands.push(Command::Field(Change {
                         index: i,
                         before: piece.clone(),
                         after: edited,
                     }));
                 }
+                fields |= piece_use;
                 if ui.button("Delete (Del)").clicked() {
                     commands.push(Command::Remove(i));
                 }
@@ -1246,6 +1305,11 @@ fn panel(
             command => run_command(command, &mut editor, &mut switch, *mode, &mut next),
         }
     }
+    // A drag that ended, or a value typed and confirmed, is a whole edit: the next
+    // change of the same number is another undo.
+    if !fields.in_use {
+        editor.history.seal();
+    }
     Ok(())
 }
 ```
@@ -1268,26 +1332,60 @@ on the same 10 cm grid as a dragged one.
 The numbers are drag values, one function per kind of piece:
 
 ```rust
+/// What number fields did this frame: whether a value changed, and whether one is
+/// still being dragged or typed into. `|` combines the fields of a group.
+#[derive(Clone, Copy, Debug, Default)]
+struct FieldUse {
+    changed: bool,
+    in_use: bool,
+}
+
+impl From<egui::Response> for FieldUse {
+    fn from(response: egui::Response) -> FieldUse {
+        FieldUse {
+            changed: response.changed(),
+            in_use: response.dragged() || response.has_focus(),
+        }
+    }
+}
+
+impl BitOr for FieldUse {
+    type Output = FieldUse;
+
+    fn bitor(self, other: FieldUse) -> FieldUse {
+        FieldUse {
+            changed: self.changed || other.changed,
+            in_use: self.in_use || other.in_use,
+        }
+    }
+}
+
+impl BitOrAssign for FieldUse {
+    fn bitor_assign(&mut self, other: FieldUse) {
+        *self = *self | other;
+    }
+}
+
 /// A number field: dragging it changes it by `speed` per pixel.
-fn number(ui: &mut egui::Ui, label: &str, value: &mut f32, speed: f64) -> bool {
+fn number(ui: &mut egui::Ui, label: &str, value: &mut f32, speed: f64) -> FieldUse {
     ui.horizontal(|ui| {
         ui.label(label);
         ui.add(egui::DragValue::new(value).speed(speed).max_decimals(2))
-            .changed()
+            .into()
     })
     .inner
 }
 
-fn count(ui: &mut egui::Ui, label: &str, value: &mut u16) -> bool {
+fn count(ui: &mut egui::Ui, label: &str, value: &mut u16) -> FieldUse {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(egui::DragValue::new(value).range(1..=500)).changed()
+        ui.add(egui::DragValue::new(value).range(1..=500)).into()
     })
     .inner
 }
 
-/// The fields of one piece; `true` if any changed.
-fn piece_fields(ui: &mut egui::Ui, piece: &mut Piece) -> bool {
+/// The fields of one piece.
+fn piece_fields(ui: &mut egui::Ui, piece: &mut Piece) -> FieldUse {
     let m = 0.05;
     match piece {
         Piece::Ground { x0, x1, top }
@@ -1354,8 +1452,16 @@ fn piece_fields(ui: &mut egui::Ui, piece: &mut Piece) -> bool {
 }
 ```
 
-`|` rather than `||` between the fields is deliberate: `||` would stop drawing the
-fields after the first one that changed.
+Each field reports a `FieldUse`: whether its value changed, and whether it is still in
+use, dragged or holding the keyboard focus. `FieldUse` implements `BitOr`, so `|`
+combines the fields of a piece into one report, and `From<egui::Response>` makes it
+from the widget's answer. `|` rather than `||` is deliberate: `||` would stop drawing
+the fields after the first one that changed. The panel collects every field's report
+of the frame and calls `History::seal` when none is in use. egui's `Response` has a
+`|` of its own, but its `has_focus` only asks about the first widget's id, so it can't
+say whether any of them is focused. Two tests drive a real egui context with pointer
+and text events: a dragged number is in use until the button is released, and a
+number typed into stays in use until a click elsewhere.
 
 ### Keys
 
@@ -1740,7 +1846,7 @@ with `--screenshot` and `--shot-after`).
   picking backend blocks what is under it, and check `EguiWantsInput` before acting on
   keys.
 - **Undo per frame.** A number dragged in a panel is one edit to a person; merge the
-  edits of one field.
+  edits of one drag, and only of one: the next drag of the same number is another.
 - **Borrowing everything inside egui's closures.** Collect commands; run them after.
 - **Trusting a screenshot of an idle session.** Black frames from a session whose
   windows are not presented look like a rendering bug; check the session before the
@@ -1755,8 +1861,9 @@ with `--screenshot` and `--shot-after`).
   ray-plane intersection, snaps to 10 cm, moves only the view, and commits one edit when
   it ends.
 - Edits are diffs (`Edit`: pieces changed, a piece added or removed, the spawn and the
-  finish) with `apply` and `revert`; `History` is two stacks, and edits of one field are
-  merged. Every edit is validated by `cc-sim` and applied through `Switch::to`.
+  finish) with `apply` and `revert`; `History` is two stacks, and the edits of one drag
+  or one typed value are merged until the panel seals them. Every edit is validated
+  by `cc-sim` and applied through `Switch::to`.
 - The panel is an anchored egui window (egui 0.36 has no `SidePanel`) that collects
   commands and runs them afterward.
 - The live verdict is the solver plugin with `SolverSettings::EDIT`: weighted A*, 300,000

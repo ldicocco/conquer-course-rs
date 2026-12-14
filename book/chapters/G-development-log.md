@@ -761,5 +761,12 @@ record:
   `cc-cli run` gives; the ghost stops where its own replay stopped, the results say
   "Out of time", and films no longer need an end tick of their own. A headless test
   replays ten minutes of standing still on `flat`.
-- **Numbers:** 137 tests pass, Clippy reports nothing, the eight golden replays match,
+- **Undo of the panel's numbers.** Field edits of one piece merged into one undo for
+  as long as nothing else was edited, so two separate drags of the same number were
+  one undo; and the spawn and finish fields were not merged at all, one undo per frame
+  of a drag. Each field now reports whether it is still dragged or typed into
+  (`FieldUse`, combined with `|`), the panel seals the history when none is, and
+  `push_field` merges edits of the frame as it does those of a piece. Two tests drive
+  a bare egui context to check what a dragged and a typed number report.
+- **Numbers:** 142 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.
