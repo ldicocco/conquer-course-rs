@@ -3,7 +3,9 @@
 A partial equivalent of *ConquerCourse*, a browser game in which you run, jump and
 swing through a ninja-warrior course and every obstacle teaches the physics behind it
 (Han Qi, Level Up Coding, Nov 2026; see [References](#references)). This version is
-written in Rust, with Bevy 0.20 for the game.
+written in Rust, with Bevy 0.20 for the game. It is an independent work, written from
+the article alone: it is not affiliated with ConquerCourse or its author, and it
+contains none of the original's code or assets.
 
 The core of the original is one deterministic simulator that runs at a fixed 120 steps
 per second and always gives the same result for the same keys. It decides whether a
@@ -40,6 +42,8 @@ Cargo.toml            workspace (Rust 1.100, edition 2024)
 rust-toolchain.toml   pins Rust 1.100
 clippy.toml           bans f32::sin and the like (determinism; use libm)
 rustfmt.toml          max_width = 88 (code fits a printed page in the book)
+LICENSE-*             MIT and Apache-2.0 (code), CC BY-NC-SA 4.0 (the book)
+.github/workflows/    CI: format, clippy, every test, the golden replays on wasm32
 book/                 the book: src/ (Markdown), generated chapters and PDF
 tools/                build_book.py (the book), anchor.py (code anchors for it)
 assets/courses/       courses in RON
@@ -235,9 +239,19 @@ without overlapping one.
   <https://levelup.gitconnected.com/conquercourse-building-a-physics-and-computer-science-ninja-game-1b25ba567936>.
   It is not part of this repository; `references/` is ignored by git, for a local
   copy.
-- *Bevy Beyond Games* (three volumes, Bevy 0.20), in `../bevy-beyond-games`. PLAN.md
-  links each step to its chapters.
+- *Bevy Beyond Games*, a three-volume course on Bevy 0.20 by the same author. PLAN.md
+  and the book cite it by volume and chapter.
 
 ## License
 
-MIT OR Apache-2.0.
+- **Code** (`crates/`, `tools/`, `web/`, `assets/` and the workspace's configuration):
+  available under either the [MIT license](LICENSE-MIT) or the
+  [Apache License 2.0](LICENSE-APACHE), at your option.
+- **The book** (`book/`: text, diagrams, images and screenshots, and the generated
+  Markdown and PDF): licensed under [CC BY-NC-SA 4.0](LICENSE-CC-BY-NC-SA). Code
+  excerpts in the book come from the repository's sources and are also available
+  under the code license.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for
+inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual
+licensed as above, without any additional terms or conditions.

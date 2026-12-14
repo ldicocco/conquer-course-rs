@@ -4,6 +4,8 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+publish.workspace = true
 description = "The World Slicer: OpenStreetMap buildings along a line as a rooftop course the solver can clear"
 
 [dependencies]

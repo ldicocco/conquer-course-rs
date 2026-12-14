@@ -382,8 +382,10 @@ article "ConquerCourse: Building a Physics and Computer Science Ninja game" (Lev
 Coding, November 2026). This book and its code are an independent work and are not
 affiliated with that project.
 
-The code is available under the MIT license or the Apache License, Version 2.0, at
-your option.
+This book (its text, diagrams and images) is licensed under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0). The
+code, including the excerpts printed here, is available under the MIT license or the
+Apache License, Version 2.0, at your option.
 #v(1cm)
 ]
 """

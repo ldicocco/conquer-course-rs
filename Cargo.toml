@@ -30,6 +30,9 @@ default-members = [
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/ldicocco/conquer-course-rs"
+# Not meant for crates.io: the crates are one application, versioned together.
+publish = false
 
 # ANCHOR: dependencies
 [workspace.dependencies]

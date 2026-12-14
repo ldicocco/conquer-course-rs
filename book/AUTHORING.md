@@ -1,6 +1,6 @@
 # Authoring guide: *The Referee*
 
-The conventions follow *Bevy Beyond Games* (`../bevy-beyond-games/tools/AUTHORING.md`),
+The conventions follow the authoring guide of *Bevy Beyond Games* (by the same author),
 adapted to a single book about one project. Read [OUTLINE.md](OUTLINE.md) for the scope
 of every chapter.
 

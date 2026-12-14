@@ -4,6 +4,8 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+publish.workspace = true
 description = "Headless tools: print the primitives table, run and verify tapes, write golden files, benchmark"
 
 [dependencies]

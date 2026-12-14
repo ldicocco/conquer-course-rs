@@ -3,7 +3,7 @@
 A plan for a partial equivalent of *ConquerCourse* (Han Qi, Level Up Coding, Nov 2026;
 a local copy may be kept in `references/`, which git ignores), built in Rust with
 **Bevy 0.20.1** (the newest release on crates.io as of 2026-11-22), using *Bevy Beyond
-Games* (`../bevy-beyond-games`, three volumes, written for Bevy 0.20) as the reference
+Games* (three volumes by the same author, written for Bevy 0.20) as the reference
 text.
 
 **Status (2026-11-28):** all eleven steps are done (`crates/cc-sim`, `crates/cc-share`,

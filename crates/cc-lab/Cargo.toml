@@ -4,6 +4,8 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+publish.workspace = true
 description = "The Dojo's and the Labs' lessons, computed by the referee and the solver"
 
 [dependencies]

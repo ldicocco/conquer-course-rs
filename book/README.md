@@ -13,6 +13,9 @@ eleven steps (0–10) in 22 chapters and eight appendices.
 - **Build:** `python3 tools/build_book.py all` from the repository root (needs
   pandoc 3, Typst 0.13+ and Graphviz). Preview one chapter with
   `python3 tools/build_book.py pdf --only 04`.
+- **License:** [CC BY-NC-SA 4.0](../LICENSE-CC-BY-NC-SA) for the text, diagrams and
+  images; the code excerpts are also available under the code's license (MIT or
+  Apache-2.0).
 
 ## Contents
 
