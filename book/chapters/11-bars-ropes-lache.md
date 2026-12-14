@@ -997,6 +997,13 @@ ends the rollout as a success when the hold caught is at least `MIN_GAIN_M` (0.5
 ahead of where the rollout started:
 
 ```rust
+/// The autopilot on one course: the track, and the simulator steps spent so far,
+/// look-ahead included. Every step goes through [`Pilot::step`], which counts it.
+struct Pilot<'a> {
+    track: &'a Track,
+    steps: u64,
+}
+
 struct Rollout {
     /// Reached the goal and stayed on the ground, or caught a hold ahead.
     ok: bool,
@@ -1005,60 +1012,67 @@ struct Rollout {
     reach: f32,
 }
 
-/// Where a state is along the course: its feet, or the hold it hangs from.
-fn progress(track: &Track, s: &SimState) -> f32 {
-    match s.mode {
-        Mode::Hanging { hold, .. } => track.holds[usize::from(hold)].x,
-        _ => s.x,
+impl Pilot<'_> {
+    /// One tick of the referee, counted.
+    fn step(&mut self, s: &mut SimState, input: Input) {
+        step(self.track, s, input);
+        self.steps += 1;
     }
-}
 
-/// Apply `first` for one tick, then the base input. Does the run cover the look-ahead
-/// distance without falling or running into anything?
-fn rollout(track: &Track, s: &SimState, first: Input, steps: &mut u64) -> Rollout {
-    let goal = s.x + LOOKAHEAD_M;
-    let mut r = s.clone();
-    let mut input = first;
-    let mut settled = 0;
-    let start = progress(track, s);
-    let mut reach = start;
-    for _ in 0..MAX_ROLLOUT_TICKS {
-        step(track, &mut r, input);
-        *steps += 1;
-        if r.events.has(Events::BLOCKED | Events::HIT) {
-            return Rollout { ok: false, reach };
+    /// Where a state is along the course: its feet, or the hold it hangs from.
+    fn progress(&self, s: &SimState) -> f32 {
+        match s.mode {
+            Mode::Hanging { hold, .. } => self.track.holds[usize::from(hold)].x,
+            _ => s.x,
         }
-        if r.mode.is_grounded() {
-            reach = reach.max(r.x);
-        }
-        // Catching a hold ahead is progress enough: whether and when to let go of it
-        // is the next decision, taken from there. (One decision at a time; without
-        // this, a lache would need two in one rollout.)
-        if r.events.has(Events::GRABBED) && matches!(r.mode, Mode::Hanging { .. }) {
-            let x = progress(track, &r);
-            if x >= start + MIN_GAIN_M {
-                return Rollout { ok: true, reach: x };
+    }
+
+    /// Apply `first` for one tick, then the base input. Does the run cover the
+    /// look-ahead distance without falling or running into anything?
+    fn rollout(&mut self, s: &SimState, first: Input) -> Rollout {
+        let goal = s.x + LOOKAHEAD_M;
+        let mut r = s.clone();
+        let mut input = first;
+        let mut settled = 0;
+        let start = self.progress(s);
+        let mut reach = start;
+        for _ in 0..MAX_ROLLOUT_TICKS {
+            self.step(&mut r, input);
+            if r.events.has(Events::BLOCKED | Events::HIT) {
+                return Rollout { ok: false, reach };
             }
-        }
-        match r.mode {
-            Mode::Finished => {
-                return Rollout {
-                    ok: true,
-                    reach: f32::INFINITY,
-                };
+            if r.mode.is_grounded() {
+                reach = reach.max(r.x);
             }
-            Mode::Fallen => return Rollout { ok: false, reach },
-            _ if r.x >= goal && r.mode.is_grounded() => {
-                settled += 1;
-                if settled >= SETTLE_TICKS {
-                    return Rollout { ok: true, reach };
+            // Catching a hold ahead is progress enough: whether and when to let go of
+            // it is the next decision, taken from there. (One decision at a time;
+            // without this, a lache would need two in one rollout.)
+            if r.events.has(Events::GRABBED) && matches!(r.mode, Mode::Hanging { .. }) {
+                let x = self.progress(&r);
+                if x >= start + MIN_GAIN_M {
+                    return Rollout { ok: true, reach: x };
                 }
             }
-            _ => settled = 0,
+            match r.mode {
+                Mode::Finished => {
+                    return Rollout {
+                        ok: true,
+                        reach: f32::INFINITY,
+                    };
+                }
+                Mode::Fallen => return Rollout { ok: false, reach },
+                _ if r.x >= goal && r.mode.is_grounded() => {
+                    settled += 1;
+                    if settled >= SETTLE_TICKS {
+                        return Rollout { ok: true, reach };
+                    }
+                }
+                _ => settled = 0,
+            }
+            input = base_input(self.track, &r);
         }
-        input = base_input(track, &r);
+        Rollout { ok: false, reach }
     }
-    Rollout { ok: false, reach }
 }
 ```
 

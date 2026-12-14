@@ -370,7 +370,10 @@ body stood on the ground before the rollout ended. This is the version in
 ```
 
 (The `HIT` failure and the success on catching a hold ahead are Step 3's additions,
-Chapter 11.) A press is worth making only if its rollout succeeds *and* gets at least
+Chapter 11.) The rollouts are methods of a `Pilot`, which holds the track and the
+count of simulator steps the output below reports: every step, the run's own or a
+look-ahead's, goes through `Pilot::step`, so none can be left out of the count. A
+press is worth making only if its rollout succeeds *and* gets at least
 0.5 m farther on the ground than not pressing:
 
 ```rust

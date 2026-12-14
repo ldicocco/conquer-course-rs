@@ -796,5 +796,10 @@ record:
   and the CLI had to know which combinations happen. It is now a ratio and a
   `Verdict`: `Unmade(SliceError)`, `Cleared { course, ticks }` or
   `Stuck { course, farthest, expanded }`. The CLI's table is unchanged.
+- **The autopilot's `Pilot`.** `rollout`, `worth_it` and `progress` took the track
+  and a `&mut u64` of steps, and four places stepped the referee and counted by hand.
+  They are now methods of `Pilot { track, steps }`, whose `step` is the only one that
+  steps and counts. The autopilot's output on every course, the step counts included,
+  is byte for byte the same.
 - **Numbers:** 147 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

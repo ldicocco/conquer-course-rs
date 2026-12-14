@@ -717,16 +717,15 @@ The fix is one condition in the wait (`crates/cc-cli/src/autopilot.rs`):
 // and, for example, slides toward a gap only because slowing down
 // postpones the fall past the look-ahead.
 let mut later = s.clone();
-step(track, &mut later, base);
-steps += 1;
+pilot.step(&mut later, base);
 // Waiting must not itself fail: a hit (or a wall) on the tick waited
 // for is not undone by acting after it.
 let can_wait = s.vx.abs() >= MIN_WAIT_SPEED
     && !later.mode.is_final()
     && !later.events.has(Events::BLOCKED | Events::HIT)
-    && choice.input(base_input(track, &later), &later).is_some_and(
-        |c| worth_it(track, &later, c, &base_run, &mut steps),
-    );
+    && choice
+        .input(base_input(track, &later), &later)
+        .is_some_and(|c| pilot.worth_it(&later, c, &base_run));
 if !can_wait {
     chosen = candidate;
 }
