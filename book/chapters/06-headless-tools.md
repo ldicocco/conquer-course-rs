@@ -115,8 +115,7 @@ enum Command {
     },
     /// Print a lesson of the Dojo or the Labs as a table (Step 7).
     Lab {
-        /// jump, swing, energy, search, timing or determinism.
-        lesson: String,
+        lesson: Lesson,
         /// The course, for search and timing (default: gaps).
         #[arg(long, default_value = "gaps")]
         course: String,
@@ -138,10 +137,10 @@ enum Command {
         overpass: PathBuf,
         /// Start of the line: LAT,LON.
         #[arg(long, allow_hyphen_values = true)]
-        from: String,
+        from: cc_slice::LatLon,
         /// End of the line: LAT,LON.
         #[arg(long, allow_hyphen_values = true)]
-        to: String,
+        to: cc_slice::LatLon,
         /// The course's name (it carries the map data's attribution).
         #[arg(long, default_value = cc_slice::CREDIT)]
         name: String,
@@ -152,6 +151,17 @@ enum Command {
         #[arg(long, default_value_t = 300_000)]
         max_nodes: usize,
     },
+}
+
+/// The lessons `cc-cli lab` prints.
+#[derive(Clone, Copy, ValueEnum)]
+enum Lesson {
+    Jump,
+    Swing,
+    Energy,
+    Search,
+    Timing,
+    Determinism,
 }
 
 #[derive(Subcommand)]

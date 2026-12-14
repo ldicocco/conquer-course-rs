@@ -216,6 +216,12 @@ pub fn jump_apex(&self) -> f32 {
     self.jump_speed * self.jump_speed / (2.0 * self.gravity)
 }
 
+/// Time in the air of a jump that lands at its take-off height, s (continuous
+/// formula).
+pub fn jump_airtime(&self) -> f32 {
+    2.0 * self.jump_speed / self.gravity
+}
+
 /// Height of a drop that lands exactly at `hard_landing_speed`, m.
 pub fn safe_drop_height(&self) -> f32 {
     self.hard_landing_speed * self.hard_landing_speed / (2.0 * self.gravity)
@@ -954,7 +960,8 @@ pub fn fingerprint(&self) -> u64 {
         .f32(self.finish_x)
         .f32(self.kill_y);
     self.params.hash_into(&mut h);
-    h.u32(self.pieces.len() as u32);
+    // `validate` keeps a course far below 2^32 pieces.
+    h.u32(u32::try_from(self.pieces.len()).unwrap_or(u32::MAX));
     for piece in &self.pieces {
         match *piece {
             Piece::Ground { x0, x1, top } => h.u8(0).f32(x0).f32(x1).f32(top),

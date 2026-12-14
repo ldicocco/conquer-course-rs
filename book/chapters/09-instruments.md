@@ -122,8 +122,7 @@ struct Prediction {
 /// Step a copy of the run ahead, holding `held` (after `first` for one tick).
 fn predict(track: &Track, start: &SimState, first: Input, held: Input) -> Prediction {
     let mut s = start.clone();
-    let h = track.params.body_height * 0.5;
-    let mut path = vec![Vec3::new(s.x, s.y + h, Z)];
+    let mut path = vec![Vec3::new(s.x, s.y + s.height(track) * 0.5, Z)];
     let mut landings = Vec::new();
     let mut ok = true;
     let inputs = std::iter::once(first).chain(std::iter::repeat(held));
@@ -183,7 +182,7 @@ for l in keep.landings {
 let can_jump =
     s.mode == Mode::Running || (s.mode == Mode::Airborne && s.coyote > 0);
 let other = if s.mode.is_attached() {
-    Some(held.without(Input::GRAB_L | Input::GRAB_R))
+    Some(held.without(Input::GRABS))
 } else if can_jump && !held.has(Input::JUMP) {
     Some(held | Input::JUMP)
 } else {
@@ -346,10 +345,7 @@ fn update_hud(
     // How far a jump started now would carry, by the formula (the debug view shows the
     // simulator's answer).
     let reach = if s.mode == Mode::Running {
-        format!(
-            "  a jump now carries ~{:.1} m",
-            speed * 2.0 * p.jump_speed / p.gravity
-        )
+        format!("  a jump now carries ~{:.1} m", speed * p.jump_airtime())
     } else {
         String::new()
     };
@@ -562,14 +558,14 @@ struct Args {
     edit: bool,
     /// With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`).
     #[arg(long, requires = "edit")]
-    edit_run: Option<String>,
+    edit_run: Option<EditorStart>,
     /// Take the screenshot this many seconds after the start, instead of at a tick.
     #[arg(long)]
     shot_after: Option<f32>,
     /// Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or
     /// determinism (Step 7).
     #[arg(long)]
-    lab: Option<String>,
+    lab: Option<Tab>,
     /// Follow the runner this many times closer than usual (e.g. 3 for a close-up
     /// of the character).
     #[arg(long, default_value_t = 1.0)]
@@ -583,10 +579,10 @@ struct Args {
     server: Option<String>,
     /// Time of day: morning, noon, golden or dusk (Step 10; T cycles them).
     #[arg(long, default_value = "noon")]
-    time_of_day: String,
+    time_of_day: TimeOfDay,
     /// Start beside the lane (`side`) or in first person (`first`; C switches).
     #[arg(long, default_value = "side")]
-    camera: String,
+    camera: CameraMode,
     /// Film the --tape into this directory: one PNG per frame, rendered offscreen
     /// with a fixed clock (Step 10).
     #[arg(long, requires = "tape")]
@@ -757,11 +753,19 @@ pub struct CaptureSettings {
     pub hide_ui: bool,
 }
 
+/// Where the screenshot is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Shot {
+    #[default]
+    Waiting,
+    /// Due: taken this many frames from now.
+    In(u32),
+    Taken,
+}
+
 #[derive(Resource, Default)]
 struct CaptureState {
-    shot_taken: bool,
-    /// Frames left before the screenshot, once it is due.
-    shot_in: Option<u32>,
+    shot: Shot,
     /// Frames left before exiting, so the screenshot has time to reach the disk.
     exit_in: Option<u32>,
 }
@@ -852,7 +856,7 @@ fn take_screenshot(
     let Some(path) = &settings.screenshot else {
         return;
     };
-    if state.shot_taken {
+    if state.shot == Shot::Taken {
         return;
     }
     // At the shot tick, or at the end of the run: a run that ends before the shot
@@ -867,11 +871,11 @@ fn take_screenshot(
                     .is_some_and(|tick| run.current.tick >= tick)
         }
     };
-    if due && state.shot_in.is_none() {
-        state.shot_in = Some(settings.shot_wait);
+    if due && state.shot == Shot::Waiting {
+        state.shot = Shot::In(settings.shot_wait);
     }
-    match &mut state.shot_in {
-        Some(0) => {
+    match state.shot {
+        Shot::In(0) => {
             commands
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk(path.clone()));
@@ -880,11 +884,11 @@ fn take_screenshot(
                 run.current.tick,
                 path.display()
             );
-            state.shot_taken = true;
+            state.shot = Shot::Taken;
             state.exit_in = Some(30);
         }
-        Some(frames) => *frames -= 1,
-        None => {}
+        Shot::In(frames) => state.shot = Shot::In(frames - 1),
+        Shot::Waiting | Shot::Taken => {}
     }
 }
 ```
@@ -905,9 +909,9 @@ which takes the shot N frames after it is due: the menu never ticks, so a shot o
 is due at tick 0, before anything is drawn, and the results appear a frame after the
 run ends.
 
-The frames are counted by matching on `&mut state.shot_in`: `Some(0)` is the frame to
-take the shot, `Some(frames)` binds a `&mut u32` that is decremented in place, and
-`None` means the shot is not due yet. Taking it also arms the exit, 30 frames later,
+The shot is a small state machine, `Shot`: `Waiting` until it is due, then
+`In(frames)`, counted down once a frame, and `Taken` once `In(0)` has spawned the
+screenshot. Taking it also arms the exit, 30 frames later,
 whether or not `--exit-on-end` was given: `--screenshot` means "take this picture, then
 exit".
 
@@ -1035,7 +1039,7 @@ Chapter 15.
    *Hint:* `TextFont { font: FontSource::Handle(asset_server.load(...)), .. }`, as
    *Bevy Beyond Games* does for its examples; the font must have the glyphs.
 4. Add `--shot-every N` to take a screenshot every N ticks, with numbered file names.
-   *Hint:* replace `shot_taken` with the next due tick, and only arm the exit countdown
+   *Hint:* replace the `Shot` state with the next due tick, and only arm the exit countdown
    after the run ends.
 5. Make the capture plugin write the summary as RON next to the tape, so a script can
    compare it with a golden file without parsing the printed line.

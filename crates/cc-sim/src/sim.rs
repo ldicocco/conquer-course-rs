@@ -1064,7 +1064,8 @@ mod tests {
         let t = flat();
         let mut s = SimState::spawn(&t);
         step(&t, &mut s, Input::JUMP);
-        // Falling at about 4 m/s: 0.15 m above the ground is about 4 ticks before landing.
+        // Falling at about 4 m/s: 0.15 m above the ground is about 4 ticks before
+        // landing.
         while s.vy > 0.0 || s.y > 0.15 {
             step(&t, &mut s, Input::NONE);
         }

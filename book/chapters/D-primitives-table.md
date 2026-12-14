@@ -29,7 +29,7 @@ are coded.
 
 35 implemented, 0 planned, 28 not applicable.
 
-**Run**
+### Run
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
@@ -43,7 +43,7 @@ are coded.
 | Trampoline | Implemented |  | the bed is not ground: running onto it starts a low bounce at bounce_min_speed |
 | Cannonball | Implemented |  | a ball that hits the body knocks it back at knockback_speed into a stumble; each ball hits once |
 
-**Jump**
+### Jump
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
@@ -57,7 +57,7 @@ are coded.
 | Trampoline | Implemented | W/↑/Space | the bed returns restitution × impact speed; a jump pressed on contact adds jump_speed (at most bounce_max_speed) |
 | Cannonball | Implemented | W/↑/Space | jump over a ball fired low enough that its top is below the apex |
 
-**Slide**
+### Slide
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
@@ -71,7 +71,7 @@ are coded.
 | Trampoline | NotApplicable |  | the bed gives under the body; there is nothing firm to slide on |
 | Cannonball | Implemented | S/↓ while running | slide under a ball fired above slide_height |
 
-**Brace**
+### Brace
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
@@ -85,7 +85,7 @@ are coded.
 | Trampoline | Implemented | hold S/↓ | holding DOWN on contact absorbs the bounce: you stand on the bed |
 | Cannonball | NotApplicable |  | a ball is not a landing surface |
 
-**LedgeGrab**
+### LedgeGrab
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
@@ -99,7 +99,7 @@ are coded.
 | Trampoline | NotApplicable |  | a bed has no edge to hang from |
 | Cannonball | NotApplicable |  | a flying ball can't be held |
 
-**Swing**
+### Swing
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|
@@ -113,7 +113,7 @@ are coded.
 | Trampoline | NotApplicable |  | nothing to hang from |
 | Cannonball | NotApplicable |  | nothing to hang from |
 
-**Release**
+### Release
 
 | Obstacle | Status | Keys | Rule |
 |---|---|---|---|

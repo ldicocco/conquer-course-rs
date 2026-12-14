@@ -589,6 +589,12 @@ pub fn jump_apex(&self) -> f32 {
     self.jump_speed * self.jump_speed / (2.0 * self.gravity)
 }
 
+/// Time in the air of a jump that lands at its take-off height, s (continuous
+/// formula).
+pub fn jump_airtime(&self) -> f32 {
+    2.0 * self.jump_speed / self.gravity
+}
+
 /// Height of a drop that lands exactly at `hard_landing_speed`, m.
 pub fn safe_drop_height(&self) -> f32 {
     self.hard_landing_speed * self.hard_landing_speed / (2.0 * self.gravity)

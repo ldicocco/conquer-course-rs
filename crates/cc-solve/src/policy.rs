@@ -92,36 +92,43 @@ pub fn over_bed(track: &Track, s: &SimState) -> bool {
 /// A decision the policy can take instead of its base input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Choice {
-    /// Press a button on top of the base input.
-    Press(Input),
+    /// Press JUMP on top of the base input.
+    Jump,
+    /// Press DOWN: a slide on the ground, a brace above a trampoline.
+    Slide,
+    /// Press E: take a hold or a ledge in reach.
+    Grab,
     /// Let go of every hold.
     Release,
 }
 
 impl Choice {
     /// In the order they are tried.
-    pub const ALL: [Choice; 4] = [
-        Choice::Press(Input::JUMP),
-        Choice::Press(Input::DOWN),
-        Choice::Press(Input::GRAB_R),
-        Choice::Release,
-    ];
+    pub const ALL: [Choice; 4] =
+        [Choice::Jump, Choice::Slide, Choice::Grab, Choice::Release];
+
+    /// The button this choice presses; a release presses none.
+    pub const fn button(self) -> Option<Input> {
+        match self {
+            Choice::Jump => Some(Input::JUMP),
+            Choice::Slide => Some(Input::DOWN),
+            Choice::Grab => Some(Input::GRAB_R),
+            Choice::Release => None,
+        }
+    }
 
     /// The input that takes this decision in state `s`, if it does anything there.
     pub fn input(self, base: Input, s: &SimState) -> Option<Input> {
-        match self {
+        match self.button() {
             // Only a fresh press does anything.
-            Choice::Press(button) => {
+            Some(button) => {
                 let input = base | button;
                 input
                     .pressed_since(s.prev_input)
                     .has(button)
                     .then_some(input)
             }
-            Choice::Release => s
-                .mode
-                .is_attached()
-                .then(|| base.without(Input::GRAB_L | Input::GRAB_R)),
+            None => s.mode.is_attached().then(|| base.without(Input::GRABS)),
         }
     }
 }
@@ -142,18 +149,18 @@ impl Choice {
         let falling_on_bed =
             s.mode == Mode::Airborne && s.vy < 0.0 && over_bed(track, s);
         match self {
-            Choice::Press(Input::JUMP) => {
+            Choice::Jump => {
                 s.mode.is_grounded()
                     || (s.mode == Mode::Airborne && s.coyote > 0)
                     || falling_on_bed
             }
-            Choice::Press(Input::DOWN) => {
+            Choice::Slide => {
                 (s.mode == Mode::Running
                     && s.vx.abs() >= track.params.slide_min_speed
                     && something_to_slide_under(track, s))
                     || falling_on_bed
             }
-            Choice::Press(_) => {
+            Choice::Grab => {
                 matches!(s.mode, Mode::Airborne | Mode::WallRun)
                     && (hold_in_reach(track, s).is_some()
                         || ledge_in_reach(track, s).is_some())
@@ -165,9 +172,9 @@ impl Choice {
     /// A short name, and the key a player presses for it (for the drum lane).
     pub fn label(self) -> (&'static str, &'static str) {
         match self {
-            Choice::Press(Input::JUMP) => ("jump", "W"),
-            Choice::Press(Input::DOWN) => ("slide", "S"),
-            Choice::Press(_) => ("grab", "E"),
+            Choice::Jump => ("jump", "W"),
+            Choice::Slide => ("slide", "S"),
+            Choice::Grab => ("grab", "E"),
             Choice::Release => ("let go", "-E"),
         }
     }

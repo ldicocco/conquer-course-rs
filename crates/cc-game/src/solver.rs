@@ -2,10 +2,10 @@
 //! its fastest route becomes the drum lane and, until you have a run of your own, the
 //! ghost.
 //!
-//! A search can take a second or two (the cannons course: about 1.7 s natively). Natively
-//! it runs on Bevy's `AsyncComputeTaskPool`, on another thread; in a browser there are
-//! no threads, so the same job is advanced a slice at a time, a node budget per frame.
-//! Either way the frame never waits for the solver.
+//! A search can take a second or two (the cannons course: about 1.7 s natively).
+//! Natively it runs on Bevy's `AsyncComputeTaskPool`, on another thread; in a browser
+//! there are no threads, so the same job is advanced a slice at a time, a node budget
+//! per frame. Either way the frame never waits for the solver.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,6 +38,13 @@ pub enum Verdict {
     },
     /// No route: the farthest the search got, m.
     NoRoute { farthest: f32, stats: Stats },
+}
+
+impl Verdict {
+    /// Whether the job is done: solved, or no route.
+    pub fn is_final(&self) -> bool {
+        matches!(self, Verdict::Solved { .. } | Verdict::NoRoute { .. })
+    }
 }
 
 /// How far each window is measured each way: half a second.
@@ -132,10 +139,6 @@ impl Job {
             }
         }
     }
-
-    pub fn finished(verdict: &Verdict) -> bool {
-        matches!(verdict, Verdict::Solved { .. } | Verdict::NoRoute { .. })
-    }
 }
 // ANCHOR_END: job
 
@@ -211,7 +214,7 @@ fn start_job(
             let task = AsyncComputeTaskPool::get().spawn(async move {
                 loop {
                     let verdict = job.advance(10_000);
-                    if Job::finished(&verdict) {
+                    if verdict.is_final() {
                         return verdict;
                     }
                     if let Verdict::Searching { expanded } = verdict {
@@ -240,7 +243,7 @@ fn advance_job(
                 return;
             };
             *verdict = job.advance(budget);
-            Job::finished(&verdict)
+            verdict.is_final()
         }
         Running::Background(task, expanded) => match check_ready(task) {
             Some(found) => {
@@ -274,9 +277,9 @@ fn ideal_ghost(
     if !verdict.is_changed() || ghost.0.is_some() {
         return;
     }
-    let route = match &*verdict {
-        Verdict::Measuring { route, .. } | Verdict::Solved { route, .. } => route,
-        _ => return,
+    let (Verdict::Measuring { route, .. } | Verdict::Solved { route, .. }) = &*verdict
+    else {
+        return;
     };
     if let Ok(ideal) =
         GhostRun::new(&active.track, route.tape.clone(), GhostOrigin::Ideal)

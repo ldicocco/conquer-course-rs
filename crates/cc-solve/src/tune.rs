@@ -729,10 +729,17 @@ struct Polish {
     nodes: usize,
     /// Pieces whose change to try undoing, the largest change last (popped first).
     undo: Vec<usize>,
-    /// Pieces and axes (0: along, 1: up) still to shrink.
-    shrink: Vec<(usize, u8)>,
+    /// Pieces and axes still to shrink.
+    shrink: Vec<(usize, Axis)>,
     shrinking: bool,
     trial: Option<(Evaluation, Course)>,
+}
+
+/// A direction a piece moves in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Axis {
+    Along,
+    Up,
 }
 
 impl Polish {
@@ -763,23 +770,25 @@ impl Polish {
             self.shrinking = true;
             self.shrink = changes(&self.base, &self.best)
                 .iter()
-                .flat_map(|c| [(c.index, 0), (c.index, 1)])
+                .flat_map(|c| [(c.index, Axis::Along), (c.index, Axis::Up)])
                 .collect();
         }
         while let Some(&(index, axis)) = self.shrink.last() {
             let (before, now) = (&self.base.pieces[index], &self.best.pieces[index]);
             let (a, b) = (anchor(before), anchor(now));
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let d = if axis == 0 { dx } else { dy };
+            let d = match axis {
+                Axis::Along => dx,
+                Axis::Up => dy,
+            };
             if d.abs() < 0.049 {
                 self.shrink.pop();
                 continue;
             }
             let smaller = d - 0.05 * d.signum();
-            let (tx, ty) = if axis == 0 {
-                (smaller, dy)
-            } else {
-                (dx, smaller)
+            let (tx, ty) = match axis {
+                Axis::Along => (smaller, dy),
+                Axis::Up => (dx, smaller),
             };
             let mut shrunk = self.best.clone();
             shrunk.pieces[index] = nudge(before, tx, ty);

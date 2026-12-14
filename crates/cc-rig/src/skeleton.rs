@@ -54,7 +54,7 @@ impl Bone {
         Bone::FootR,
     ];
 
-    /// Position in [`Bone::ALL`].
+    /// Position in [`Bone::ALL`] (checked at compile time below).
     pub const fn index(self) -> usize {
         self as usize
     }
@@ -122,6 +122,20 @@ impl Bone {
         !matches!(self, Bone::GripL | Bone::GripR)
     }
 }
+
+// `ALL` lists the joints in declaration order, so `index` is a position in it, and
+// every parent comes before its children, as `Pose::place` needs.
+const _: () = {
+    let mut i = 0;
+    while i < Bone::COUNT {
+        let bone = Bone::ALL[i];
+        assert!(bone.index() == i);
+        if let Some(parent) = bone.parent() {
+            assert!(parent.index() < i);
+        }
+        i += 1;
+    }
+};
 // ANCHOR_END: bone
 
 // ANCHOR: arm

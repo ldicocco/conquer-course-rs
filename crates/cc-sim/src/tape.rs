@@ -90,6 +90,13 @@ impl Tape {
     }
     // ANCHOR_END: check
 
+    /// Drop the changes at or after `end`: a replay that ends at tick `end` never
+    /// reads them (the last step is tick `end - 1`). The first change always stays.
+    pub fn truncate(&mut self, end: u32) {
+        let kept = self.changes.partition_point(|&(tick, _)| tick < end);
+        self.changes.truncate(kept.max(1));
+    }
+
     /// Number of presses of any button (rising edges): a rough measure of how busy a
     /// run is.
     pub fn presses(&self) -> usize {
@@ -236,6 +243,19 @@ pub fn replay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncating_keeps_what_a_replay_reads() {
+        let mut tape = Tape {
+            course: 0,
+            changes: vec![(0, Input::RIGHT), (5, Input::JUMP), (9, Input::NONE)],
+        };
+        tape.truncate(9);
+        assert_eq!(tape.changes, [(0, Input::RIGHT), (5, Input::JUMP)]);
+        tape.truncate(0);
+        assert_eq!(tape.changes, [(0, Input::RIGHT)]);
+        assert_eq!(tape.check(), Ok(()));
+    }
 
     #[test]
     fn a_second_record_in_one_tick_never_repeats_an_input() {

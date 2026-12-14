@@ -11,11 +11,13 @@
 //! GET  /api/quota/{name}            -> Quota          "N of M left today"
 //! ```
 //!
-//! A refusal is an HTTP error status with a [`Refusal`] body. Runs and courses travel
-//! in this crate's link encodings ([`crate::encode_tape`], [`crate::encode_course`]),
-//! so a ranked run is a link's tape and a board row can be raced like a link. Numbers
-//! that can exceed 2^53 (hashes, fingerprints) are hex text: a browser reads every
-//! JSON number as an `f64`.
+//! A refusal by the server is an HTTP error status with a [`Refusal`] body (a request
+//! that is not even readable, such as bad JSON or an unknown `period`, gets axum's
+//! plain-text answer instead). Runs and courses travel in this crate's link encodings
+//! ([`crate::encode_tape`], [`crate::encode_course`]), so a ranked run is a link's
+//! tape and a board row can be raced like a link. Numbers that can exceed 2^53
+//! (hashes, fingerprints) are hex text: a browser reads every JSON number as an
+//! `f64`.
 
 use std::fmt;
 
@@ -102,7 +104,8 @@ pub struct CourseInfo {
     pub id: String,
     /// [`crate::encode_course`].
     pub course: String,
-    /// `None` once the author's name has expired.
+    /// The author's name. The sweep never removes an author, so this is `None` only
+    /// if a player was deleted by hand (the schema sets it to NULL then).
     pub author: Option<String>,
     /// Listed once a player other than its author has finished it.
     pub listed: bool,

@@ -939,36 +939,43 @@ because the solver decides with the same choices; Chapter 14):
 /// A decision the policy can take instead of its base input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Choice {
-    /// Press a button on top of the base input.
-    Press(Input),
+    /// Press JUMP on top of the base input.
+    Jump,
+    /// Press DOWN: a slide on the ground, a brace above a trampoline.
+    Slide,
+    /// Press E: take a hold or a ledge in reach.
+    Grab,
     /// Let go of every hold.
     Release,
 }
 
 impl Choice {
     /// In the order they are tried.
-    pub const ALL: [Choice; 4] = [
-        Choice::Press(Input::JUMP),
-        Choice::Press(Input::DOWN),
-        Choice::Press(Input::GRAB_R),
-        Choice::Release,
-    ];
+    pub const ALL: [Choice; 4] =
+        [Choice::Jump, Choice::Slide, Choice::Grab, Choice::Release];
+
+    /// The button this choice presses; a release presses none.
+    pub const fn button(self) -> Option<Input> {
+        match self {
+            Choice::Jump => Some(Input::JUMP),
+            Choice::Slide => Some(Input::DOWN),
+            Choice::Grab => Some(Input::GRAB_R),
+            Choice::Release => None,
+        }
+    }
 
     /// The input that takes this decision in state `s`, if it does anything there.
     pub fn input(self, base: Input, s: &SimState) -> Option<Input> {
-        match self {
+        match self.button() {
             // Only a fresh press does anything.
-            Choice::Press(button) => {
+            Some(button) => {
                 let input = base | button;
                 input
                     .pressed_since(s.prev_input)
                     .has(button)
                     .then_some(input)
             }
-            Choice::Release => s
-                .mode
-                .is_attached()
-                .then(|| base.without(Input::GRAB_L | Input::GRAB_R)),
+            None => s.mode.is_attached().then(|| base.without(Input::GRABS)),
         }
     }
 }
@@ -1184,8 +1191,7 @@ fn swing_ropes(
         Mode::Hanging { hold, angle, .. } if hold == rope => Some(angle),
         _ => None,
     };
-    let ghost = ghost.0.as_ref().map(|g| [&g.prev, &g.current]);
-    let pairs = [Some([&run.prev, &run.current]), ghost];
+    let pairs = [Who::Runner, Who::Ghost].map(|who| states(who, &run, &ghost));
     for (mut rope, mut transform) in &mut ropes {
         let swing = pairs.iter().flatten().find_map(|[p, c]| {
             held(c.mode, rope.hold).map(|now| (held(p.mode, rope.hold), now))

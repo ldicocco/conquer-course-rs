@@ -437,7 +437,7 @@ pub struct GhostRun {
 }
 
 /// A ghost never runs longer than this: 10 minutes.
-const GHOST_MAX_TICKS: u32 = 10 * 60 * TICK_HZ;
+pub const MAX_REPLAY_TICKS: u32 = 10 * 60 * TICK_HZ;
 
 impl GhostRun {
     /// Replay `tape` on `track` once, to check it and learn its result.
@@ -446,7 +446,7 @@ impl GhostRun {
         tape: Tape,
         origin: GhostOrigin,
     ) -> Result<Self, WrongCourse> {
-        let (_, summary) = replay(track, &tape, GHOST_MAX_TICKS)?;
+        let (_, summary) = replay(track, &tape, MAX_REPLAY_TICKS)?;
         let spawn = SimState::spawn(track);
         Ok(GhostRun {
             tape,
@@ -716,7 +716,10 @@ fn keep_records(
         let previous = records.best.as_ref().map(|(_, best)| best.ticks);
         if previous.is_none_or(|best| summary.ticks < best) {
             records.best = Some((run.tape.clone(), *summary));
-            records.new_best = Some(previous);
+            records.new_best = Some(
+                previous
+                    .map_or(NewBest::First, |previous| NewBest::Faster { previous }),
+            );
             settings
                 .store
                 .save(active.track.fingerprint, &cc_share::encode_tape(&run.tape));
@@ -1087,25 +1090,30 @@ pub fn valid_name(name: &str) -> bool {
         })
 }
 
-impl Link {
-    /// The query string, starting with `?`.
-    pub fn to_query(&self) -> String {
-        let mut query = match &self.course {
-            CourseRef::Named(name) => format!("?course={name}"),
-            CourseRef::Inline(course) => format!("?custom={}", encode_course(course)),
-        };
-        if let Some(tape) = &self.tape {
-            query += "&tape=";
-            query += &encode_tape(tape);
+/// The query string, starting with `?`.
+impl fmt::Display for Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.course {
+            CourseRef::Named(name) => write!(f, "?course={name}")?,
+            CourseRef::Inline(course) => {
+                write!(f, "?custom={}", encode_course(course))?
+            }
         }
-        query
+        if let Some(tape) = &self.tape {
+            write!(f, "&tape={}", encode_tape(tape))?;
+        }
+        Ok(())
     }
+}
 
-    /// Parse a whole URL or just its query string (with or without `?`). Unknown keys
-    /// are ignored. An inline course is validated and the tape is checked; a named
-    /// course can only be checked against its tape once the caller has loaded it
-    /// (see [`Link::check_course`]).
-    pub fn parse(url: &str) -> Result<Link, LinkError> {
+/// A whole URL or just its query string (with or without `?`). Unknown keys are
+/// ignored. An inline course is validated and the tape is checked; a named course can
+/// only be checked against its tape once the caller has loaded it (see
+/// [`Link::check_course`]).
+impl FromStr for Link {
+    type Err = LinkError;
+
+    fn from_str(url: &str) -> Result<Link, LinkError> {
         let query = url.split_once('?').map_or(url, |(_, q)| q);
         let query = query.split_once('#').map_or(query, |(q, _)| q);
         let mut course = None;
@@ -1140,7 +1148,9 @@ impl Link {
         }
         Ok(link)
     }
+}
 
+impl Link {
     /// The tape, if any, must have been recorded on `course`.
     pub fn check_course(&self, course: &Course) -> Result<(), LinkError> {
         match &self.tape {
@@ -1260,7 +1270,7 @@ decode, load the course, replay, and believe only the referee.
 /// What a server would do with a submitted run: decode, load, replay, and believe
 /// only the referee.
 fn check_link(url: &str) -> Result<ExitCode> {
-    let link = Link::parse(url)?;
+    let link: Link = url.parse()?;
     let (label, course) = match &link.course {
         CourseRef::Named(name) => {
             let path = courses_dir().join(format!("{name}.course.ron"));
@@ -1337,7 +1347,7 @@ fn golden_runs_survive_a_link() {
                 course: course_ref,
                 tape: Some(golden.tape.clone()),
             };
-            let back = Link::parse(&link.to_query()).unwrap();
+            let back = link.to_string().parse::<Link>().unwrap();
             let carried = match &back.course {
                 CourseRef::Named(_) => course.clone(),
                 CourseRef::Inline(inline) => inline.clone(),
@@ -1402,14 +1412,23 @@ pub fn builtin_name(course: &Course) -> Option<&'static str> {
     builtin_by_fingerprint(course.fingerprint()).map(|(name, _)| name)
 }
 
-/// The built-in course with this fingerprint, and its name.
+/// The built-in course with this fingerprint, and its name. The server asks for every
+/// run it ranks, so the fingerprints are computed once.
 pub fn builtin_by_fingerprint(
     fingerprint: u64,
 ) -> Option<(&'static str, &'static Course)> {
+    static FINGERPRINTS: OnceLock<Vec<u64>> = OnceLock::new();
+    let fingerprints = FINGERPRINTS.get_or_init(|| {
+        builtin_courses()
+            .iter()
+            .map(|(_, c)| c.fingerprint())
+            .collect()
+    });
     builtin_courses()
         .iter()
-        .find(|(_, c)| c.fingerprint() == fingerprint)
-        .map(|(name, course)| (*name, course))
+        .zip(fingerprints)
+        .find(|&(_, &f)| f == fingerprint)
+        .map(|((name, course), _)| (*name, course))
 }
 
 /// The built-in course with this name.
@@ -1482,14 +1501,12 @@ fn web_launch() -> Launch {
         },
         capture: CaptureSettings::default(),
         debug: true,
-        edit: match edit {
-            Some("=easier") => EditorStart::Easier,
-            Some("=fix") => EditorStart::Fix,
-            _ => EditorStart::Nothing,
-        },
+        edit: edit
+            .and_then(|helper| helper.strip_prefix('=')?.parse().ok())
+            .unwrap_or_default(),
         start_editing: edit.is_some(),
         // `&lab=search` opens the Dojo and Labs on a tab.
-        lab: param("lab=").and_then(Tab::named),
+        lab: param("lab=").and_then(|tab| tab.parse().ok()),
         zoom: 1.0,
         // `&server=` names a leaderboard server; otherwise the page's own origin,
         // where `cc-server --web` serves the game and the API together.
@@ -1498,9 +1515,11 @@ fn web_launch() -> Launch {
             .or_else(store::page_origin),
         // `&time=dusk` and `&camera=first` (Step 10).
         time: param("time=")
-            .and_then(TimeOfDay::named)
+            .and_then(|time| time.parse().ok())
             .unwrap_or_default(),
-        camera: param("camera=").and_then(camera_named).unwrap_or_default(),
+        camera: param("camera=")
+            .and_then(|camera| camera.parse().ok())
+            .unwrap_or_default(),
         film: None,
     }
 }
@@ -1541,9 +1560,9 @@ struct Launch {
 /// built-in one (or, natively, the file in assets/courses/); the tape must have been
 /// recorded on it, and the referee replays it before it may race.
 fn open_link(text: &str) -> Result<(Course, Option<GhostRun>)> {
-    let link = Link::parse(text).map_err(|e| format!("link: {e}"))?;
+    let link: Link = text.parse().map_err(|e| format!("link: {e}"))?;
     let course = match &link.course {
-        CourseRef::Named(name) => cc_game::load_course(name)?,
+        CourseRef::Named(name) => cc_game::load_named_course(name)?,
         CourseRef::Inline(course) => course.clone(),
     };
     link.check_course(&course)
@@ -1882,7 +1901,7 @@ the strongest evidence in this chapter that one referee judges everywhere.
    game doesn't load), and measure the gzipped module before and after.
    *Hint:* set `default-features = false` on `bevy` and add back what the build asks
    for; the native build uses the same features unless you split them.
-4. Write a fuzz-style test for `Link::parse`: random strings over the base64url
+4. Write a fuzz-style test for `Link`'s `FromStr`: random strings over the base64url
    alphabet plus `?&=`, which must never panic and, when they parse, must give a tape
    that passes `Tape::check`.
    *Hint:* a seeded SplitMix64, like Chapter 12's cannons, makes the test

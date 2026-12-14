@@ -94,6 +94,32 @@ impl fmt::Display for LoadError {
 // The message already includes the cause, so `source` stays `None`.
 impl Error for LoadError {}
 
+/// A name that is not one of a fixed few (a tab, a time of day, a camera, an editor
+/// helper), from the command line or the page's query string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownName {
+    pub name: String,
+    /// The names there are, e.g. `side or first`.
+    pub expected: &'static str,
+}
+
+impl UnknownName {
+    pub fn new(name: &str, expected: &'static str) -> UnknownName {
+        UnknownName {
+            name: name.to_owned(),
+            expected,
+        }
+    }
+}
+
+impl fmt::Display for UnknownName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: expected {}", self.name, self.expected)
+    }
+}
+
+impl Error for UnknownName {}
+
 /// For `map_err`: an error from reading or parsing the file at `path`.
 fn at<E: Into<Box<dyn Error + Send + Sync>>>(
     path: &Path,
@@ -102,23 +128,32 @@ fn at<E: Into<Box<dyn Error + Send + Sync>>>(
 }
 
 // ANCHOR: loaders
-/// Load a course by name (`training`) or path, and validate it. Natively, a name is
-/// read from `assets/courses/` when the file is there, so an edited course plays
-/// without a rebuild; otherwise (and always in the browser) it is the built-in copy.
+/// Load a course by name (`training`) or path, and validate it. A name that is not
+/// a file is looked up by [`load_named_course`].
 pub fn load_course(name: &str) -> Result<Course, LoadError> {
-    let direct = PathBuf::from(name);
-    let path = if direct.is_file() {
-        direct
-    } else {
-        courses_dir().join(format!("{name}.course.ron"))
-    };
+    let direct = Path::new(name);
+    if cfg!(target_arch = "wasm32") || !direct.is_file() {
+        return load_named_course(name);
+    }
+    read_course(direct)
+}
+
+/// Load a course by name only, never as a path (a link names its course). Natively, it
+/// is read from `assets/courses/` when the file is there, so an edited course plays
+/// without a rebuild; otherwise (and always in the browser) it is the built-in copy.
+pub fn load_named_course(name: &str) -> Result<Course, LoadError> {
+    let path = courses_dir().join(format!("{name}.course.ron"));
     if cfg!(target_arch = "wasm32") || !path.is_file() {
         return builtin_course(name)
             .cloned()
             .ok_or_else(|| LoadError::NoCourse(name.to_owned()));
     }
-    let text = std::fs::read_to_string(&path).map_err(at(&path))?;
-    Course::parse_with(&text, ron::from_str).map_err(at(&path))
+    read_course(&path)
+}
+
+fn read_course(path: &Path) -> Result<Course, LoadError> {
+    let text = std::fs::read_to_string(path).map_err(at(path))?;
+    Course::parse_with(&text, ron::from_str).map_err(at(path))
 }
 // ANCHOR_END: loaders
 

@@ -20,6 +20,7 @@ pub mod api;
 pub mod builtin;
 
 use std::fmt;
+use std::str::FromStr;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -235,25 +236,30 @@ pub fn valid_name(name: &str) -> bool {
         })
 }
 
-impl Link {
-    /// The query string, starting with `?`.
-    pub fn to_query(&self) -> String {
-        let mut query = match &self.course {
-            CourseRef::Named(name) => format!("?course={name}"),
-            CourseRef::Inline(course) => format!("?custom={}", encode_course(course)),
-        };
-        if let Some(tape) = &self.tape {
-            query += "&tape=";
-            query += &encode_tape(tape);
+/// The query string, starting with `?`.
+impl fmt::Display for Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.course {
+            CourseRef::Named(name) => write!(f, "?course={name}")?,
+            CourseRef::Inline(course) => {
+                write!(f, "?custom={}", encode_course(course))?
+            }
         }
-        query
+        if let Some(tape) = &self.tape {
+            write!(f, "&tape={}", encode_tape(tape))?;
+        }
+        Ok(())
     }
+}
 
-    /// Parse a whole URL or just its query string (with or without `?`). Unknown keys
-    /// are ignored. An inline course is validated and the tape is checked; a named
-    /// course can only be checked against its tape once the caller has loaded it
-    /// (see [`Link::check_course`]).
-    pub fn parse(url: &str) -> Result<Link, LinkError> {
+/// A whole URL or just its query string (with or without `?`). Unknown keys are
+/// ignored. An inline course is validated and the tape is checked; a named course can
+/// only be checked against its tape once the caller has loaded it (see
+/// [`Link::check_course`]).
+impl FromStr for Link {
+    type Err = LinkError;
+
+    fn from_str(url: &str) -> Result<Link, LinkError> {
         let query = url.split_once('?').map_or(url, |(_, q)| q);
         let query = query.split_once('#').map_or(query, |(q, _)| q);
         let mut course = None;
@@ -288,7 +294,9 @@ impl Link {
         }
         Ok(link)
     }
+}
 
+impl Link {
     /// The tape, if any, must have been recorded on `course`.
     pub fn check_course(&self, course: &Course) -> Result<(), LinkError> {
         match &self.tape {
@@ -422,13 +430,16 @@ mod tests {
                 tape: None,
             },
         ] {
-            let url = format!("https://example.org/play/{}#top", link.to_query());
-            assert_eq!(Link::parse(&url), Ok(link));
+            let url = format!("https://example.org/play/{}#top", link);
+            assert_eq!(url.parse::<Link>(), Ok(link));
         }
         // A name is a file stem, never a path.
-        assert_eq!(Link::parse("?course=../../secret"), Err(LinkError::BadName));
+        assert_eq!(
+            "?course=../../secret".parse::<Link>(),
+            Err(LinkError::BadName)
+        );
         let no_course = format!("?tape={}", encode_tape(&tape));
-        assert_eq!(Link::parse(&no_course), Err(LinkError::NoCourse));
+        assert_eq!(no_course.parse::<Link>(), Err(LinkError::NoCourse));
         // An inline course and a tape from another course do not go together.
         let other = Tape {
             course: 1,
@@ -440,7 +451,7 @@ mod tests {
             encode_tape(&other)
         );
         assert!(matches!(
-            Link::parse(&query),
+            query.parse::<Link>(),
             Err(LinkError::WrongCourse { .. })
         ));
     }

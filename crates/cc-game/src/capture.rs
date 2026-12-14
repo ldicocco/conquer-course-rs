@@ -33,11 +33,19 @@ pub struct CaptureSettings {
     pub hide_ui: bool,
 }
 
+/// Where the screenshot is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Shot {
+    #[default]
+    Waiting,
+    /// Due: taken this many frames from now.
+    In(u32),
+    Taken,
+}
+
 #[derive(Resource, Default)]
 struct CaptureState {
-    shot_taken: bool,
-    /// Frames left before the screenshot, once it is due.
-    shot_in: Option<u32>,
+    shot: Shot,
     /// Frames left before exiting, so the screenshot has time to reach the disk.
     exit_in: Option<u32>,
 }
@@ -118,7 +126,7 @@ fn take_screenshot(
     let Some(path) = &settings.screenshot else {
         return;
     };
-    if state.shot_taken {
+    if state.shot == Shot::Taken {
         return;
     }
     // At the shot tick, or at the end of the run: a run that ends before the shot
@@ -133,11 +141,11 @@ fn take_screenshot(
                     .is_some_and(|tick| run.current.tick >= tick)
         }
     };
-    if due && state.shot_in.is_none() {
-        state.shot_in = Some(settings.shot_wait);
+    if due && state.shot == Shot::Waiting {
+        state.shot = Shot::In(settings.shot_wait);
     }
-    match &mut state.shot_in {
-        Some(0) => {
+    match state.shot {
+        Shot::In(0) => {
             commands
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk(path.clone()));
@@ -146,11 +154,11 @@ fn take_screenshot(
                 run.current.tick,
                 path.display()
             );
-            state.shot_taken = true;
+            state.shot = Shot::Taken;
             state.exit_in = Some(30);
         }
-        Some(frames) => *frames -= 1,
-        None => {}
+        Shot::In(frames) => state.shot = Shot::In(frames - 1),
+        Shot::Waiting | Shot::Taken => {}
     }
 }
 // ANCHOR_END: take_screenshot

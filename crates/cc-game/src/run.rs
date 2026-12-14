@@ -115,7 +115,7 @@ pub struct GhostRun {
 }
 
 /// A ghost never runs longer than this: 10 minutes.
-const GHOST_MAX_TICKS: u32 = 10 * 60 * TICK_HZ;
+pub const MAX_REPLAY_TICKS: u32 = 10 * 60 * TICK_HZ;
 
 impl GhostRun {
     /// Replay `tape` on `track` once, to check it and learn its result.
@@ -124,7 +124,7 @@ impl GhostRun {
         tape: Tape,
         origin: GhostOrigin,
     ) -> Result<Self, WrongCourse> {
-        let (_, summary) = replay(track, &tape, GHOST_MAX_TICKS)?;
+        let (_, summary) = replay(track, &tape, MAX_REPLAY_TICKS)?;
         let spawn = SimState::spawn(track);
         Ok(GhostRun {
             tape,

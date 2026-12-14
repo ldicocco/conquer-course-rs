@@ -78,7 +78,7 @@ impl Edit {
                 course.pieces.remove(*index);
             }
             Edit::Remove { index, piece } => {
-                course.pieces.insert(*index, piece.clone())
+                course.pieces.insert(*index, piece.clone());
             }
             Edit::Frame { before, .. } => before.set(course),
         }
@@ -92,6 +92,8 @@ impl Edit {
 pub struct History {
     done: Vec<Edit>,
     undone: Vec<Edit>,
+    /// The piece whose field edits the last edit is collecting, if it is one.
+    merging: Option<usize>,
 }
 
 impl History {
@@ -99,21 +101,25 @@ impl History {
     pub fn push(&mut self, edit: Edit) {
         self.done.push(edit);
         self.undone.clear();
+        self.merging = None;
     }
 
     /// Record an edit of one piece's fields, merged with the previous edit if that was
     /// of the same piece's fields: dragging a number in the panel makes one edit per
-    /// frame, and one undo should take back the whole drag.
+    /// frame, and one undo should take back the whole drag. A drag of the piece in
+    /// the lane, or a fix, is its own edit.
     pub fn push_field(&mut self, change: Change) {
-        if let Some(Edit::Pieces(last)) = self.done.last_mut()
+        let index = change.index;
+        if self.merging == Some(index)
+            && let Some(Edit::Pieces(last)) = self.done.last_mut()
             && let [only] = last.as_mut_slice()
-            && only.index == change.index
         {
             only.after = change.after;
             self.undone.clear();
             return;
         }
         self.push(Edit::Pieces(vec![change]));
+        self.merging = Some(index);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -131,6 +137,7 @@ impl History {
         };
         edit.revert(course);
         self.undone.push(edit);
+        self.merging = None;
         true
     }
 
@@ -141,6 +148,7 @@ impl History {
         };
         edit.apply(course);
         self.done.push(edit);
+        self.merging = None;
         true
     }
 }
@@ -157,7 +165,7 @@ mod tests {
             spawn: (1.0, 0.0),
             finish_x: 30.0,
             kill_y: -6.0,
-            params: Default::default(),
+            params: cc_sim::Params::EARTH,
             pieces: vec![
                 Piece::Ground {
                     x0: 0.0,
@@ -244,5 +252,29 @@ mod tests {
         assert!(history.undo(&mut c));
         assert_eq!(c, course());
         assert!(!history.can_undo());
+    }
+    #[test]
+    fn a_field_edit_after_a_drag_is_its_own_undo() {
+        let mut c = course();
+        let mut history = History::default();
+        let start = c.pieces[1].clone();
+        let dragged = cc_solve::nudge(&start, 0.5, 0.0);
+        c.pieces[1] = dragged.clone();
+        history.push(Edit::Pieces(vec![Change {
+            index: 1,
+            before: start,
+            after: dragged.clone(),
+        }]));
+        let typed = cc_solve::nudge(&dragged, 0.0, 0.2);
+        c.pieces[1] = typed.clone();
+        history.push_field(Change {
+            index: 1,
+            before: dragged.clone(),
+            after: typed,
+        });
+        assert!(history.undo(&mut c));
+        assert_eq!(c.pieces[1], dragged);
+        assert!(history.undo(&mut c));
+        assert_eq!(c, course());
     }
 }

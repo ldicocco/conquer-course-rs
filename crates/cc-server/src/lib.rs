@@ -32,7 +32,7 @@ use cc_share::{LinkError, decode_course, decode_tape};
 use cc_sim::{Course, Outcome, RunSummary, seconds};
 use sha2::{Digest, Sha256};
 
-use crate::db::{Db, NewRun, StoredCourse, StoredRun, Swept};
+use crate::db::{Action, Db, NewRun, StoredCourse, StoredRun, Swept};
 use crate::policy::{DAY, Policy, day, week};
 use crate::referee::{Claim, judge_course, judge_run};
 
@@ -168,26 +168,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The player whose token this is.
+fn by_token(db: &Db, token: &str, now: i64) -> Result<db::Player, Refused> {
+    db.player_by_token(&sha256_hex(token), now)?
+        .ok_or(Refused::UnknownPlayer)
+}
+
 fn random_u64() -> Result<u64, Refused> {
     getrandom::u64().map_err(|e| Refused::Internal(format!("no randomness: {e}")))
 }
 
-/// What a player's daily limits count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action {
-    Run,
-    Course,
-}
-
 impl Action {
-    /// The action as the quota table stores it.
-    fn key(self) -> &'static str {
-        match self {
-            Action::Run => "run",
-            Action::Course => "course",
-        }
-    }
-
     /// The limit, as a refusal names it.
     fn what(self) -> &'static str {
         match self {
@@ -270,15 +261,10 @@ impl Service {
     }
     // ANCHOR_END: new_player
 
-    fn player(&self, db: &Db, token: &str, now: i64) -> Result<db::Player, Refused> {
-        db.player_by_token(&sha256_hex(token), now)?
-            .ok_or(Refused::UnknownPlayer)
-    }
-
     /// How many more times `player` may do `action` today.
     fn left(&self, db: &Db, player: i64, action: Action) -> Result<Left, Refused> {
         let of = action.per_day(&self.policy);
-        let used = db.used(day(self.now()), player, action.key())?;
+        let used = db.used(day(self.now()), player, action)?;
         Ok(Left {
             left: of.saturating_sub(used),
             of,
@@ -314,24 +300,28 @@ impl Service {
     pub fn submit_run(&self, sub: &RunSubmission) -> Result<RunAccepted, Refused> {
         let player = {
             let db = self.db();
-            let player = self.player(&db, &sub.token, self.now())?;
+            let player = by_token(&db, &sub.token, self.now())?;
             self.check_left(&db, player.id, Action::Run)?;
             player
         };
-        let tape = decode_tape(&sub.tape).map_err(Refused::BadTape)?;
+        let mut tape = decode_tape(&sub.tape).map_err(Refused::BadTape)?;
         let course = self.course_by_fingerprint(tape.course)?;
         let claim = Claim {
             ticks: sub.ticks,
             hash: parse_hex64(&sub.hash).ok_or(Refused::BadHash)?,
         };
         let summary = judge_run(&course, &tape, claim, self.policy.max_ticks)?;
+        // Kept as this server encodes it, without the changes after the finish that
+        // the replay never read: a row holds the run, nothing a client added.
+        tape.truncate(summary.ticks);
+        let stored = cc_share::encode_tape(&tape);
 
         let now = self.now();
         let id = course_id(tape.course);
         let mut db = self.db();
         let previous = db.best(&id, player.id)?;
         self.check_left(&db, player.id, Action::Run)?;
-        record(&mut db, &id, player.id, &summary, &sub.tape, now)?;
+        record(&mut db, &id, player.id, &summary, &stored, now)?;
         let best = db.best(&id, player.id)?.unwrap_or(summary.ticks);
         let rank = db.rank(&id, player.id)?.unwrap_or(0);
         let runs_left = self.left(&db, player.id, Action::Run)?;
@@ -355,25 +345,28 @@ impl Service {
     ) -> Result<CourseAccepted, Refused> {
         let player = {
             let db = self.db();
-            let player = self.player(&db, &sub.token, self.now())?;
+            let player = by_token(&db, &sub.token, self.now())?;
             self.check_left(&db, player.id, Action::Course)?;
             player
         };
-        let (course, _, summary) = judge_course(&sub.course, &sub.proof, &self.policy)?;
+        let (course, mut proof, summary) =
+            judge_course(&sub.course, &sub.proof, &self.policy)?;
         let id = course_id(course.fingerprint());
         if builtin_by_fingerprint(course.fingerprint()).is_some() {
             return Err(Refused::AlreadyShared(id));
         }
         // Stored as this server encodes it, whatever the client's encoder did.
         let data = cc_share::encode_course(&course);
+        proof.truncate(summary.ticks);
+        let proof = cc_share::encode_tape(&proof);
         let now = self.now();
         let mut db = self.db();
         self.check_left(&db, player.id, Action::Course)?;
         // The course and its count are written together, like a run and its count.
         let added = db.in_transaction(|db| {
-            let added = db.add_course(&id, &data, &sub.proof, player.id, now)?;
+            let added = db.add_course(&id, &data, &proof, player.id, now)?;
             if added {
-                db.count(day(now), player.id, Action::Course.key())?;
+                db.count(day(now), player.id, Action::Course)?;
             }
             Ok(added)
         })?;
@@ -547,7 +540,7 @@ fn record(
         tape,
     };
     db.in_transaction(|db| {
-        db.count(day(now), player, Action::Run.key())?;
+        db.count(day(now), player, Action::Run)?;
         db.record_run(&run, now)
     })?;
     Ok(())

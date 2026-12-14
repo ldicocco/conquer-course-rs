@@ -23,7 +23,7 @@ use cc_share::{CourseRef, Link};
 use cc_sim::primitives::{Move, ObstacleKind, Status, TABLE, cell};
 use cc_sim::{Course, Golden, Outcome, SimState, Tape, Track, replay, seconds, step};
 use cc_solve::{Limits, Strategy, difficulty, timing_windows};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 /// Longest run any tool simulates: 10 minutes.
 const MAX_TICKS: u32 = 10 * 60 * cc_sim::TICK_HZ;
@@ -119,8 +119,7 @@ enum Command {
     },
     /// Print a lesson of the Dojo or the Labs as a table (Step 7).
     Lab {
-        /// jump, swing, energy, search, timing or determinism.
-        lesson: String,
+        lesson: Lesson,
         /// The course, for search and timing (default: gaps).
         #[arg(long, default_value = "gaps")]
         course: String,
@@ -142,10 +141,10 @@ enum Command {
         overpass: PathBuf,
         /// Start of the line: LAT,LON.
         #[arg(long, allow_hyphen_values = true)]
-        from: String,
+        from: cc_slice::LatLon,
         /// End of the line: LAT,LON.
         #[arg(long, allow_hyphen_values = true)]
-        to: String,
+        to: cc_slice::LatLon,
         /// The course's name (it carries the map data's attribution).
         #[arg(long, default_value = cc_slice::CREDIT)]
         name: String,
@@ -156,6 +155,17 @@ enum Command {
         #[arg(long, default_value_t = 300_000)]
         max_nodes: usize,
     },
+}
+
+/// The lessons `cc-cli lab` prints.
+#[derive(Clone, Copy, ValueEnum)]
+enum Lesson {
+    Jump,
+    Swing,
+    Energy,
+    Search,
+    Timing,
+    Determinism,
 }
 
 #[derive(Subcommand)]
@@ -308,7 +318,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             return solve(&course, strategy, windows, out.as_deref(), max_nodes);
         }
         Command::Easier { course, out } => make_easier(&course, out.as_deref())?,
-        Command::Lab { lesson, course } => lab(&lesson, &course)?,
+        Command::Lab { lesson, course } => lab(lesson, &course)?,
         Command::Fix { course, seed, out } => {
             return fix(&course, seed, out.as_deref());
         }
@@ -331,7 +341,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             name,
             out,
             max_nodes,
-        } => return slice(&overpass, &from, &to, &name, out.as_deref(), max_nodes),
+        } => return slice(&overpass, from, to, &name, out.as_deref(), max_nodes),
         Command::Bench { course, runs } => {
             // ANCHOR: bench
             let track = Track::new(&load_course(&course)?);
@@ -432,10 +442,10 @@ fn solve(
 // ANCHOR_END: solve
 
 // ANCHOR: lab
-fn lab(lesson: &str, name: &str) -> Result<()> {
+fn lab(lesson: Lesson, name: &str) -> Result<()> {
     use cc_lab::{dojo, labs};
     match lesson {
-        "jump" => {
+        Lesson::Jump => {
             for speed in [3.0, 7.0] {
                 let jump = dojo::jump(speed);
                 let (a, r) = dojo::errors(&jump.referee, speed);
@@ -456,7 +466,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 }
             }
         }
-        "swing" => {
+        Lesson::Swing => {
             println!("amplitude  referee  small angle    exact   (s; rope grip 3 m)");
             for i in 1..=9 {
                 let s = dojo::swing(0.15 * i as f32, 3.0);
@@ -469,7 +479,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 );
             }
         }
-        "energy" => {
+        Lesson::Energy => {
             let energy = dojo::bounce(3.0, 0.8, 4.0);
             println!(
                 "    t   kinetic  potential    total   \
@@ -485,7 +495,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 );
             }
         }
-        "search" => {
+        Lesson::Search => {
             for a in labs::compare(&load_course(name)?, 2_000_000, 0) {
                 println!(
                     "{:<22} {:>8} expanded, route {}",
@@ -496,7 +506,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 );
             }
         }
-        "timing" => {
+        Lesson::Timing => {
             let track = Track::new(&load_course(name)?);
             let (cc_solve::Status::Solved(route), _) =
                 cc_solve::solve(&track, Strategy::QUICK, Limits::default())
@@ -522,7 +532,7 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 println!("{offset:>+4} {cells}");
             }
         }
-        "determinism" => {
+        Lesson::Determinism => {
             let track = Track::new(&load_course("training")?);
             let golden = load_tape(&golden_dir().join("training.golden.ron"))?;
             let same = labs::diverge(&track, &golden, &golden, MAX_TICKS);
@@ -550,7 +560,6 @@ fn lab(lesson: &str, name: &str) -> Result<()> {
                 );
             }
         }
-        other => return Err(format!("no lesson {other}").into()),
     }
     Ok(())
 }
@@ -578,10 +587,7 @@ fn print_changes(changes: &[cc_solve::Change]) {
         println!(
             "  piece {:>2} {:<10} ({:.2}, {:.2}) -> ({:.2}, {:.2})  moved {:.2} m",
             c.index,
-            format!("{:?}", c.before)
-                .split([' ', '{'])
-                .next()
-                .unwrap_or(""),
+            c.before.name(),
             a.0,
             a.1,
             b.0,
@@ -703,7 +709,7 @@ fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Resul
         course: course_ref,
         tape,
     };
-    let url = format!("{base}{}", link.to_query());
+    let url = format!("{base}{link}");
     println!("link    {} characters\n{url}", url.len());
     Ok(())
 }
@@ -713,7 +719,7 @@ fn make_link(name: &str, tape: Option<&Path>, inline: bool, base: &str) -> Resul
 /// What a server would do with a submitted run: decode, load, replay, and believe
 /// only the referee.
 fn check_link(url: &str) -> Result<ExitCode> {
-    let link = Link::parse(url)?;
+    let link: Link = url.parse()?;
     let (label, course) = match &link.course {
         CourseRef::Named(name) => {
             let path = courses_dir().join(format!("{name}.course.ron"));
@@ -899,7 +905,7 @@ fn print_params(markdown: bool) {
         bounce_max_speed "m/s",
         knockback_speed "m/s",
     ];
-    let airtime = 2.0 * p.jump_speed / g;
+    let airtime = p.jump_airtime();
     // A buffer counted in ticks, in milliseconds.
     let ms = |ticks: u8| {
         format!("{:.0}", f32::from(ticks) * 1000.0 / cc_sim::TICK_HZ as f32)
@@ -1111,21 +1117,10 @@ fn golden(write: bool) -> Result<ExitCode> {
 // ANCHOR_END: golden_cmd
 
 // ANCHOR: slice
-/// `LAT,LON` as a point.
-fn lat_lon(text: &str) -> Result<cc_slice::LatLon> {
-    let (lat, lon) = text
-        .split_once(',')
-        .ok_or_else(|| format!("{text}: LAT,LON"))?;
-    Ok(cc_slice::LatLon {
-        lat: lat.trim().parse()?,
-        lon: lon.trim().parse()?,
-    })
-}
-
 fn slice(
     overpass: &Path,
-    from: &str,
-    to: &str,
+    from: cc_slice::LatLon,
+    to: cc_slice::LatLon,
     name: &str,
     out: Option<&Path>,
     max_nodes: usize,
@@ -1134,7 +1129,6 @@ fn slice(
     let json = std::fs::read_to_string(overpass)
         .map_err(|e| format!("{}: {e}", overpass.display()))?;
     let buildings = cc_slice::read_overpass(&json)?;
-    let (from, to) = (lat_lon(from)?, lat_lon(to)?);
     let (roofs, length) = cc_slice::profile(&buildings, from, to)?;
     let count = |h: HeightFrom| buildings.iter().filter(|b| b.height_from == h).count();
     println!(

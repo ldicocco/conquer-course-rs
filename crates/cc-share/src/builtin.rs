@@ -45,14 +45,23 @@ pub fn builtin_name(course: &Course) -> Option<&'static str> {
     builtin_by_fingerprint(course.fingerprint()).map(|(name, _)| name)
 }
 
-/// The built-in course with this fingerprint, and its name.
+/// The built-in course with this fingerprint, and its name. The server asks for every
+/// run it ranks, so the fingerprints are computed once.
 pub fn builtin_by_fingerprint(
     fingerprint: u64,
 ) -> Option<(&'static str, &'static Course)> {
+    static FINGERPRINTS: OnceLock<Vec<u64>> = OnceLock::new();
+    let fingerprints = FINGERPRINTS.get_or_init(|| {
+        builtin_courses()
+            .iter()
+            .map(|(_, c)| c.fingerprint())
+            .collect()
+    });
     builtin_courses()
         .iter()
-        .find(|(_, c)| c.fingerprint() == fingerprint)
-        .map(|(name, course)| (*name, course))
+        .zip(fingerprints)
+        .find(|&(_, &f)| f == fingerprint)
+        .map(|((name, course), _)| (*name, course))
 }
 
 /// The built-in course with this name.

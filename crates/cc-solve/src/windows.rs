@@ -9,6 +9,8 @@
 //! Its width is how precise a player has to be; the narrowest window of a route is its
 //! hardest moment.
 
+use std::ops::RangeInclusive;
+
 use cc_sim::{Mode, Track};
 
 use crate::plan::{Plan, Press, run_plan, state_at};
@@ -29,12 +31,17 @@ impl Window {
     pub fn width(&self) -> u32 {
         self.early + self.late + 1
     }
+
+    /// The ticks the press may fall on.
+    pub fn ticks(&self) -> RangeInclusive<u32> {
+        self.press.tick.saturating_sub(self.early)..=self.press.tick + self.late
+    }
 }
 
 /// Each probe's search may expand this many nodes; past it, the moved press counts as
 /// a miss. A miss is the safe answer: a window is never shown wider than it is. At
-/// 4,000 nodes, misses made some windows 1 tick wide that are about 90 wide; from 100,000
-/// to 1,000,000 no window of the eight courses changes.
+/// 4,000 nodes, misses made some windows 1 tick wide that are about 90 wide; from
+/// 100,000 to 1,000,000 no window of the eight courses changes.
 const PROBE_NODES: usize = 100_000;
 
 /// A moved press must still let the run finish within this many ticks of the route:

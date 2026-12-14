@@ -31,12 +31,14 @@ use cc_game::character::CharacterPlugin;
 use cc_game::debug::{DebugPlugin, DebugView};
 use cc_game::drum::DrumPlugin;
 use cc_game::editor::{EditorPlugin, EditorStart};
-use cc_game::film::{FilmPlugin, FilmSettings, default_script};
+use cc_game::film::{FilmPlugin, FilmSettings, Shot, default_script};
 use cc_game::flow::{FlowPlugin, FlowSettings};
 use cc_game::hud::HudPlugin;
 use cc_game::keyboard::KeyboardPlugin;
 use cc_game::lab::{LabPlugin, Tab};
-use cc_game::run::{Ghost, GhostOrigin, GhostRun, InputSource, Phase, RunPlugin};
+use cc_game::run::{
+    Ghost, GhostOrigin, GhostRun, InputSource, MAX_REPLAY_TICKS, Phase, RunPlugin,
+};
 use cc_game::sky::{SkyPlugin, TimeOfDay};
 use cc_game::solver::{SolveMode, SolverPlugin};
 use cc_game::store::{self, Store};
@@ -94,14 +96,14 @@ struct Args {
     edit: bool,
     /// With --edit: start "make it easier" (`easier`) or "suggest fixes" (`fix`).
     #[arg(long, requires = "edit")]
-    edit_run: Option<String>,
+    edit_run: Option<EditorStart>,
     /// Take the screenshot this many seconds after the start, instead of at a tick.
     #[arg(long)]
     shot_after: Option<f32>,
     /// Open the Dojo and Labs on a tab: jump, swing, energy, search, timing or
     /// determinism (Step 7).
     #[arg(long)]
-    lab: Option<String>,
+    lab: Option<Tab>,
     /// Follow the runner this many times closer than usual (e.g. 3 for a close-up
     /// of the character).
     #[arg(long, default_value_t = 1.0)]
@@ -115,10 +117,10 @@ struct Args {
     server: Option<String>,
     /// Time of day: morning, noon, golden or dusk (Step 10; T cycles them).
     #[arg(long, default_value = "noon")]
-    time_of_day: String,
+    time_of_day: TimeOfDay,
     /// Start beside the lane (`side`) or in first person (`first`; C switches).
     #[arg(long, default_value = "side")]
-    camera: String,
+    camera: CameraMode,
     /// Film the --tape into this directory: one PNG per frame, rendered offscreen
     /// with a fixed clock (Step 10).
     #[arg(long, requires = "tape")]
@@ -162,9 +164,9 @@ struct Launch {
 /// built-in one (or, natively, the file in assets/courses/); the tape must have been
 /// recorded on it, and the referee replays it before it may race.
 fn open_link(text: &str) -> Result<(Course, Option<GhostRun>)> {
-    let link = Link::parse(text).map_err(|e| format!("link: {e}"))?;
+    let link: Link = text.parse().map_err(|e| format!("link: {e}"))?;
     let course = match &link.course {
-        CourseRef::Named(name) => cc_game::load_course(name)?,
+        CourseRef::Named(name) => cc_game::load_named_course(name)?,
         CourseRef::Inline(course) => course.clone(),
     };
     link.check_course(&course)
@@ -235,42 +237,21 @@ fn native_launch(args: Args) -> Result<Launch> {
             hide_ui: args.no_ui,
         },
         debug: !args.no_debug,
-        edit: match args.edit_run.as_deref() {
-            Some("easier") => EditorStart::Easier,
-            Some("fix") => EditorStart::Fix,
-            Some(other) => {
-                return Err(format!("--edit-run: easier or fix, not {other}").into());
-            }
-            None => EditorStart::Nothing,
-        },
+        edit: args.edit_run.unwrap_or_default(),
         start_editing: args.edit,
-        lab: args
-            .lab
-            .as_deref()
-            .map(|name| Tab::named(name).ok_or_else(|| format!("--lab: no tab {name}")))
-            .transpose()?,
+        lab: args.lab,
         zoom: args.zoom,
-        time: TimeOfDay::named(&args.time_of_day)
-            .ok_or_else(|| format!("--time-of-day: no time {}", args.time_of_day))?,
-        camera: camera_named(&args.camera)
-            .ok_or_else(|| format!("--camera: side or first, not {}", args.camera))?,
+        time: args.time_of_day,
+        camera: args.camera,
         film,
         server: args.server,
     })
 }
 // ANCHOR_END: native_launch
 
-fn camera_named(name: &str) -> Option<CameraMode> {
-    match name {
-        "side" => Some(CameraMode::Side),
-        "first" => Some(CameraMode::FirstPerson),
-        _ => None,
-    }
-}
-
 // ANCHOR: film_settings
 /// The film's settings: its shot list from a file, or one made for the run's
-/// length, which the referee gives by replaying the tape.
+/// length, and where the run ends, which the referee gives by replaying the tape.
 fn film_settings(
     args: &Args,
     dir: &Path,
@@ -281,20 +262,20 @@ fn film_settings(
         .size
         .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|&(w, h)| w > 0 && h > 0)
         .ok_or_else(|| format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
-    let script = match &args.shots {
+    // A tape that neither finishes nor falls ends when the replay runs out of time.
+    let end_tick = cc_sim::replay(track, tape, MAX_REPLAY_TICKS)?.1.ticks;
+    let mut script: Vec<Shot> = match &args.shots {
         Some(path) => {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
-        None => {
-            let ticks = cc_sim::replay(track, tape, 10 * 60 * cc_sim::TICK_HZ)?
-                .1
-                .ticks;
-            default_script(ticks)
-        }
+        None => default_script(end_tick),
     };
+    // `direct` reads the shots in order of their ticks.
+    script.sort_by_key(|shot| shot.tick);
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(FilmSettings {
         dir: dir.to_path_buf(),
@@ -302,6 +283,7 @@ fn film_settings(
         width,
         height,
         script,
+        end_tick,
     })
 }
 // ANCHOR_END: film_settings
@@ -338,14 +320,12 @@ fn web_launch() -> Launch {
         },
         capture: CaptureSettings::default(),
         debug: true,
-        edit: match edit {
-            Some("=easier") => EditorStart::Easier,
-            Some("=fix") => EditorStart::Fix,
-            _ => EditorStart::Nothing,
-        },
+        edit: edit
+            .and_then(|helper| helper.strip_prefix('=')?.parse().ok())
+            .unwrap_or_default(),
         start_editing: edit.is_some(),
         // `&lab=search` opens the Dojo and Labs on a tab.
-        lab: param("lab=").and_then(Tab::named),
+        lab: param("lab=").and_then(|tab| tab.parse().ok()),
         zoom: 1.0,
         // `&server=` names a leaderboard server; otherwise the page's own origin,
         // where `cc-server --web` serves the game and the API together.
@@ -354,9 +334,11 @@ fn web_launch() -> Launch {
             .or_else(store::page_origin),
         // `&time=dusk` and `&camera=first` (Step 10).
         time: param("time=")
-            .and_then(TimeOfDay::named)
+            .and_then(|time| time.parse().ok())
             .unwrap_or_default(),
-        camera: param("camera=").and_then(camera_named).unwrap_or_default(),
+        camera: param("camera=")
+            .and_then(|camera| camera.parse().ok())
+            .unwrap_or_default(),
         film: None,
     }
 }

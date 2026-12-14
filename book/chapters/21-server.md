@@ -444,24 +444,28 @@ Ranking a run is the longest of them, and its order is the point:
 pub fn submit_run(&self, sub: &RunSubmission) -> Result<RunAccepted, Refused> {
     let player = {
         let db = self.db();
-        let player = self.player(&db, &sub.token, self.now())?;
+        let player = by_token(&db, &sub.token, self.now())?;
         self.check_left(&db, player.id, Action::Run)?;
         player
     };
-    let tape = decode_tape(&sub.tape).map_err(Refused::BadTape)?;
+    let mut tape = decode_tape(&sub.tape).map_err(Refused::BadTape)?;
     let course = self.course_by_fingerprint(tape.course)?;
     let claim = Claim {
         ticks: sub.ticks,
         hash: parse_hex64(&sub.hash).ok_or(Refused::BadHash)?,
     };
     let summary = judge_run(&course, &tape, claim, self.policy.max_ticks)?;
+    // Kept as this server encodes it, without the changes after the finish that
+    // the replay never read: a row holds the run, nothing a client added.
+    tape.truncate(summary.ticks);
+    let stored = cc_share::encode_tape(&tape);
 
     let now = self.now();
     let id = course_id(tape.course);
     let mut db = self.db();
     let previous = db.best(&id, player.id)?;
     self.check_left(&db, player.id, Action::Run)?;
-    record(&mut db, &id, player.id, &summary, &sub.tape, now)?;
+    record(&mut db, &id, player.id, &summary, &stored, now)?;
     let best = db.best(&id, player.id)?.unwrap_or(summary.ticks);
     let rank = db.rank(&id, player.id)?.unwrap_or(0);
     let runs_left = self.left(&db, player.id, Action::Run)?;
@@ -653,7 +657,7 @@ table:
 
 ```rust
 /// How many times `player` did `action` on `day`.
-pub fn used(&self, day: i64, player: i64, action: &str) -> Result<u32> {
+pub fn used(&self, day: i64, player: i64, action: Action) -> Result<u32> {
     let used = self
         .conn
         .query_row(
@@ -666,7 +670,7 @@ pub fn used(&self, day: i64, player: i64, action: &str) -> Result<u32> {
 }
 
 /// Count one more `action` for `player` on `day`.
-pub fn count(&self, day: i64, player: i64, action: &str) -> Result<()> {
+pub fn count(&self, day: i64, player: i64, action: Action) -> Result<()> {
     self.conn.execute(
         "INSERT INTO quota (day, player, action, used) VALUES (?1, ?2, ?3, 1)
          ON CONFLICT DO UPDATE SET used = used + 1",
@@ -766,7 +770,7 @@ first. SQL's window functions say exactly that:
 
 ```rust
 /// Each player's best run on a course (in `week`, or all time), fastest first; a
-/// tie goes to the run submitted first.
+/// tie goes to the run submitted first (the run's id orders the same second).
 pub fn board(
     &self,
     course: &str,
@@ -775,14 +779,14 @@ pub fn board(
 ) -> Result<Vec<BoardRow>> {
     let mut stmt = self.conn.prepare_cached(
         "SELECT name, ticks, tape FROM (
-             SELECT p.name, r.ticks, r.tape, r.submitted,
+             SELECT p.name, r.ticks, r.tape, r.submitted, r.id,
                     ROW_NUMBER() OVER (
-                        PARTITION BY r.player ORDER BY r.ticks, r.submitted
+                        PARTITION BY r.player ORDER BY r.ticks, r.submitted, r.id
                     ) AS n
              FROM runs r JOIN players p ON p.id = r.player
              WHERE r.course = ?1 AND (?2 IS NULL OR r.week = ?2)
          )
-         WHERE n = 1 ORDER BY ticks, submitted LIMIT ?3",
+         WHERE n = 1 ORDER BY ticks, submitted, id LIMIT ?3",
     )?;
     let rows = stmt.query_map(params![course, week, limit], |row| {
         Ok(BoardRow {
@@ -799,11 +803,12 @@ pub fn rank(&self, course: &str, player: i64) -> Result<Option<u32>> {
     self.conn
         .query_row(
             "SELECT rank FROM (
-                 SELECT player, ROW_NUMBER() OVER (ORDER BY ticks, submitted) AS rank
+                 SELECT player,
+                        ROW_NUMBER() OVER (ORDER BY ticks, submitted, id) AS rank
                  FROM (
-                     SELECT player, ticks, submitted,
+                     SELECT player, ticks, submitted, id,
                             ROW_NUMBER() OVER (
-                                PARTITION BY player ORDER BY ticks, submitted
+                                PARTITION BY player ORDER BY ticks, submitted, id
                             ) AS n
                      FROM runs WHERE course = ?1
                  )
@@ -841,57 +846,59 @@ players have finished is a keeper and stays. Runs and players are bounded too:
 ///   the weekly boards restart, the all-time board keeps everyone's best;
 /// - a player with no runs and no courses goes after `idle_player_days`.
 pub fn sweep(&mut self, now: i64, policy: &Policy) -> Result<Swept> {
-    let tx = self.conn.transaction()?;
-    let counters = tx.execute(
-        "DELETE FROM quota WHERE day < ?1",
-        params![crate::policy::day(now)],
-    )?;
-    tx.execute(
-        "CREATE TEMP TABLE expired AS
-         SELECT id FROM courses c
-         WHERE (SELECT COUNT(DISTINCT player) FROM runs WHERE course = c.id) < ?1
-           AND last_played < ?2 - CASE listed WHEN 1 THEN ?4 ELSE ?3 END",
-        params![
-            policy.keeper_players,
-            now,
-            policy.unlisted_days * DAY,
-            policy.listed_days * DAY
-        ],
-    )?;
-    let mut runs = tx.execute(
-        "DELETE FROM runs WHERE course IN (SELECT id FROM expired)",
-        [],
-    )?;
-    let courses = tx.execute(
-        "DELETE FROM courses WHERE id IN (SELECT id FROM expired)",
-        [],
-    )?;
-    tx.execute("DROP TABLE expired", [])?;
-    runs += tx.execute(
-        "DELETE FROM runs WHERE week < ?1 AND id NOT IN (
-             SELECT id FROM (
-                 SELECT id, ROW_NUMBER() OVER (
-                     PARTITION BY course, player ORDER BY ticks, submitted
-                 ) AS n
-                 FROM runs
-             )
-             WHERE n = 1
-         )",
-        params![crate::policy::week(now)],
-    )?;
-    let players = tx.execute(
-        "DELETE FROM players
-         WHERE last_seen < ?1
-           AND id NOT IN (SELECT player FROM runs)
-           AND id NOT IN (SELECT author FROM courses WHERE author IS NOT NULL)",
-        params![now - policy.idle_player_days * DAY],
-    )?;
-    tx.commit()?;
-    Ok(Swept {
-        courses,
-        runs,
-        players,
-        counters,
+    self.in_transaction(|db| {
+        let conn = &db.conn;
+        let counters = conn.execute(
+            "DELETE FROM quota WHERE day < ?1",
+            params![crate::policy::day(now)],
+        )?;
+        conn.execute(
+            "CREATE TEMP TABLE expired AS
+             SELECT id FROM courses c
+             WHERE (SELECT COUNT(DISTINCT player) FROM runs
+                    WHERE course = c.id) < ?1
+               AND last_played < ?2 - CASE listed WHEN 1 THEN ?4 ELSE ?3 END",
+            params![
+                policy.keeper_players,
+                now,
+                policy.unlisted_days * DAY,
+                policy.listed_days * DAY
+            ],
+        )?;
+        let mut runs = conn.execute(
+            "DELETE FROM runs WHERE course IN (SELECT id FROM expired)",
+            [],
+        )?;
+        let courses = conn.execute(
+            "DELETE FROM courses WHERE id IN (SELECT id FROM expired)",
+            [],
+        )?;
+        conn.execute("DROP TABLE expired", [])?;
+        runs += conn.execute(
+            "DELETE FROM runs WHERE week < ?1 AND id NOT IN (
+                 SELECT id FROM (
+                     SELECT id, ROW_NUMBER() OVER (
+                         PARTITION BY course, player ORDER BY ticks, submitted, id
+                     ) AS n
+                     FROM runs
+                 )
+                 WHERE n = 1
+             )",
+            params![crate::policy::week(now)],
+        )?;
+        let players = conn.execute(
+            "DELETE FROM players
+             WHERE last_seen < ?1
+               AND id NOT IN (SELECT player FROM runs)
+               AND id NOT IN (SELECT author FROM courses WHERE author IS NOT NULL)",
+            params![now - policy.idle_player_days * DAY],
+        )?;
+        Ok(Swept {
+            courses,
+            runs,
+            players,
+            counters,
+        })
     })
 }
 ```
@@ -1310,12 +1317,18 @@ enum Then {
 }
 
 impl Inbox {
+    /// The replies, even if a panic poisoned the lock: a `Vec` of replies stays
+    /// usable.
+    fn replies(&self) -> MutexGuard<'_, Vec<Reply>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn push(&self, reply: Reply) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).push(reply);
+        self.replies().push(reply);
     }
 
     fn take(&self) -> Vec<Reply> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()))
+        std::mem::take(&mut *self.replies())
     }
 
     /// Send `request`; its answer, read as `T` or as a refusal, goes into the inbox

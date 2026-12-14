@@ -661,8 +661,10 @@ pub fn wall_run_speed_needed(&self, height: f32, jump: bool) -> Option<f32> {
     let rise = (height - self.overhead_reach()).max(0.0);
     let vy = if jump { self.jump_speed } else { 0.0 };
     let up2 = 2.0 * self.gravity * rise - vy * vy;
-    let v = up2.max(0.0).sqrt() / self.wall_run_factor;
-    (v <= self.run_speed).then_some(v.max(self.wall_run_min_speed))
+    // A course may set wall_run_min_speed above run_speed: then nothing reaches.
+    let v =
+        (up2.max(0.0).sqrt() / self.wall_run_factor).max(self.wall_run_min_speed);
+    (v <= self.run_speed).then_some(v)
 }
 ```
 

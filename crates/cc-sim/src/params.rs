@@ -138,6 +138,12 @@ impl Params {
         self.jump_speed * self.jump_speed / (2.0 * self.gravity)
     }
 
+    /// Time in the air of a jump that lands at its take-off height, s (continuous
+    /// formula).
+    pub fn jump_airtime(&self) -> f32 {
+        2.0 * self.jump_speed / self.gravity
+    }
+
     /// Height of a drop that lands exactly at `hard_landing_speed`, m.
     pub fn safe_drop_height(&self) -> f32 {
         self.hard_landing_speed * self.hard_landing_speed / (2.0 * self.gravity)
@@ -166,8 +172,10 @@ impl Params {
         let rise = (height - self.overhead_reach()).max(0.0);
         let vy = if jump { self.jump_speed } else { 0.0 };
         let up2 = 2.0 * self.gravity * rise - vy * vy;
-        let v = up2.max(0.0).sqrt() / self.wall_run_factor;
-        (v <= self.run_speed).then_some(v.max(self.wall_run_min_speed))
+        // A course may set wall_run_min_speed above run_speed: then nothing reaches.
+        let v =
+            (up2.max(0.0).sqrt() / self.wall_run_factor).max(self.wall_run_min_speed);
+        (v <= self.run_speed).then_some(v)
     }
     // ANCHOR_END: wall_run_rise
 
@@ -312,6 +320,19 @@ impl Default for Params {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_wall_run_below_its_minimum_speed() {
+        let p = Params::EARTH;
+        let lip = p.overhead_reach() + 0.5;
+        let v = p.wall_run_speed_needed(lip, false).unwrap();
+        assert!((p.wall_run_min_speed..=p.run_speed).contains(&v), "{v}");
+        let slow = Params {
+            wall_run_min_speed: p.run_speed + 1.0,
+            ..p
+        };
+        assert_eq!(slow.wall_run_speed_needed(lip, false), None);
+    }
 
     #[test]
     // ANCHOR: plausible

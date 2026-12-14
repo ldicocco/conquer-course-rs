@@ -523,6 +523,19 @@ pub enum CameraMode {
     FirstPerson,
 }
 
+/// `side` or `first`, for `--camera` and `&camera=`.
+impl std::str::FromStr for CameraMode {
+    type Err = crate::UnknownName;
+
+    fn from_str(name: &str) -> Result<CameraMode, crate::UnknownName> {
+        match name {
+            "side" => Ok(CameraMode::Side),
+            "first" => Ok(CameraMode::FirstPerson),
+            _ => Err(crate::UnknownName::new(name, "side or first")),
+        }
+    }
+}
+
 fn toggle_camera(actions: Query<&ActionState<Action>>, mut mode: ResMut<CameraMode>) {
     if let Ok(actions) = actions.single()
         && actions.just_pressed(&Action::Camera)
@@ -597,8 +610,7 @@ fn swing_ropes(
         Mode::Hanging { hold, angle, .. } if hold == rope => Some(angle),
         _ => None,
     };
-    let ghost = ghost.0.as_ref().map(|g| [&g.prev, &g.current]);
-    let pairs = [Some([&run.prev, &run.current]), ghost];
+    let pairs = [Who::Runner, Who::Ghost].map(|who| states(who, &run, &ghost));
     for (mut rope, mut transform) in &mut ropes {
         let swing = pairs.iter().flatten().find_map(|[p, c]| {
             held(c.mode, rope.hold).map(|now| (held(p.mode, rope.hold), now))

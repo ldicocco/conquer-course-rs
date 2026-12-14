@@ -69,6 +69,20 @@ pub enum Piece {
 // ANCHOR_END: piece
 
 impl Piece {
+    /// The variant's name, as a course file writes it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Piece::Ground { .. } => "Ground",
+            Piece::Wall { .. } => "Wall",
+            Piece::LowBeam { .. } => "LowBeam",
+            Piece::WarpedWall { .. } => "WarpedWall",
+            Piece::Bars { .. } => "Bars",
+            Piece::Rope { .. } => "Rope",
+            Piece::Trampoline { .. } => "Trampoline",
+            Piece::Cannon { .. } => "Cannon",
+        }
+    }
+
     pub fn kind(&self) -> ObstacleKind {
         match self {
             Piece::Ground { .. } => ObstacleKind::Ground,
@@ -329,7 +343,8 @@ impl Course {
             .f32(self.finish_x)
             .f32(self.kill_y);
         self.params.hash_into(&mut h);
-        h.u32(self.pieces.len() as u32);
+        // `validate` keeps a course far below 2^32 pieces.
+        h.u32(u32::try_from(self.pieces.len()).unwrap_or(u32::MAX));
         for piece in &self.pieces {
             match *piece {
                 Piece::Ground { x0, x1, top } => h.u8(0).f32(x0).f32(x1).f32(top),
@@ -631,21 +646,22 @@ fn cannons(course: &Course) -> Vec<Cannon> {
                 speed,
                 every_ticks,
                 range,
-            } => Some((x, y, radius, speed, every_ticks, range)),
-            _ => None,
-        })
-        .zip(0u64..)
-        .map(
-            |((x, y, radius, speed, every_ticks, range), index)| Cannon {
+            } => Some(Cannon {
                 x,
                 y,
                 radius,
                 speed,
                 every_ticks: u32::from(every_ticks),
                 lifetime_ticks: (range / speed * TICK_HZ as f32).ceil() as u32,
-                seed: splitmix64(course.seed ^ splitmix64(index)),
-            },
-        )
+                seed: 0,
+            }),
+            _ => None,
+        })
+        .zip(0u64..)
+        .map(|(cannon, index)| Cannon {
+            seed: splitmix64(course.seed ^ splitmix64(index)),
+            ..cannon
+        })
         .collect()
 }
 

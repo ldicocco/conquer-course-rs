@@ -139,7 +139,7 @@ pub fn read_overpass(json: &str) -> Result<Vec<Building>, SliceError> {
                 if let Some(h) = e.tags.get("height").and_then(|h| meters(h)) {
                     (h, HeightFrom::Height)
                 } else if let Some(n) =
-                    e.tags.get("building:levels").and_then(|l| meters(l))
+                    e.tags.get("building:levels").and_then(|l| levels(l))
                 {
                     (n * LEVEL, HeightFrom::Levels)
                 } else {
@@ -166,6 +166,12 @@ fn meters(text: &str) -> Option<f64> {
         };
     let value: f64 = number.trim().parse().ok()?;
     let value = if feet { value * 0.3048 } else { value };
+    (value.is_finite() && value > 0.0).then_some(value)
+}
+
+/// A count of storeys: a plain positive number, with no unit.
+fn levels(text: &str) -> Option<f64> {
+    let value: f64 = text.trim().parse().ok()?;
     (value.is_finite() && value > 0.0).then_some(value)
 }
 ```
@@ -346,8 +352,11 @@ const SHORTEST_ROOF: f32 = 0.3;
 /// The skyline at `scale` (0.25 is 1:4) as a course. The run starts on the first roof
 /// long enough to stand on, whose top is height 0; the street is a gap whose kill
 /// plane lies 4 m below the lowest roof. Positions are rounded to centimeters, so a
-/// file is short and the same everywhere.
+/// file is short and the same everywhere. The course is validated.
 pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceError> {
+    if roofs.is_empty() {
+        return Err(SliceError::NoRoof);
+    }
     let cm = |v: f64| ((v * scale * 100.0).round() / 100.0) as f32;
     let start = roofs
         .iter()
@@ -366,13 +375,14 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
         })
         .filter(|&(x0, x1, _)| x1 - x0 >= SHORTEST_ROOF)
         .collect();
+    // The start roof is always kept: START_ROOM is longer than SHORTEST_ROOF.
     let (Some(&(_, end, _)), Some(lowest)) = (
         kept.last(),
         kept.iter().map(|&(_, _, top)| top).min_by(f32::total_cmp),
     ) else {
-        return Err(SliceError::NoRoof);
+        return Err(SliceError::NoStart);
     };
-    Ok(Course {
+    let course = Course {
         name: name.to_string(),
         seed: 0,
         spawn: (1.0, 0.0),
@@ -383,7 +393,9 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
             .into_iter()
             .map(|(x0, x1, top)| Piece::Ground { x0, x1, top })
             .collect(),
-    })
+    };
+    course.validate()?;
+    Ok(course)
 }
 ```
 
@@ -457,7 +469,7 @@ pub fn slice(roofs: &[Roof], name: &str, max_nodes: usize) -> Vec<Attempt> {
         .map(|&(ratio, scale)| {
             let course = course(roofs, scale, name);
             let (cleared, farthest, expanded) = match &course {
-                Ok(c) if c.validate().is_ok() => {
+                Ok(c) => {
                     let limits = Limits {
                         max_nodes,
                         ..Limits::default()
@@ -470,7 +482,7 @@ pub fn slice(roofs: &[Roof], name: &str, max_nodes: usize) -> Vec<Attempt> {
                     };
                     (cleared, stats.farthest, stats.expanded)
                 }
-                _ => (None, 0.0, 0),
+                Err(_) => (None, 0.0, 0),
             };
             Attempt {
                 ratio,
@@ -656,17 +668,6 @@ impl TimeOfDay {
         }
     }
 
-    /// `morning`, `noon`, `golden` (or `golden-hour`), `dusk`.
-    pub fn named(name: &str) -> Option<TimeOfDay> {
-        match name {
-            "morning" => Some(TimeOfDay::Morning),
-            "noon" => Some(TimeOfDay::Noon),
-            "golden" | "golden-hour" => Some(TimeOfDay::GoldenHour),
-            "dusk" => Some(TimeOfDay::Dusk),
-            _ => None,
-        }
-    }
-
     /// The one after this in [`TimeOfDay::ALL`], back to the first after the last.
     fn next(self) -> TimeOfDay {
         match self {
@@ -674,6 +675,21 @@ impl TimeOfDay {
             TimeOfDay::Noon => TimeOfDay::GoldenHour,
             TimeOfDay::GoldenHour => TimeOfDay::Dusk,
             TimeOfDay::Dusk => TimeOfDay::Morning,
+        }
+    }
+}
+
+/// `morning`, `noon`, `golden` (or `golden-hour`), `dusk`.
+impl FromStr for TimeOfDay {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<TimeOfDay, UnknownName> {
+        match name {
+            "morning" => Ok(TimeOfDay::Morning),
+            "noon" => Ok(TimeOfDay::Noon),
+            "golden" | "golden-hour" => Ok(TimeOfDay::GoldenHour),
+            "dusk" => Ok(TimeOfDay::Dusk),
+            _ => Err(UnknownName::new(name, "morning, noon, golden or dusk")),
         }
     }
 }
@@ -746,6 +762,19 @@ pub enum CameraMode {
     #[default]
     Side,
     FirstPerson,
+}
+
+/// `side` or `first`, for `--camera` and `&camera=`.
+impl std::str::FromStr for CameraMode {
+    type Err = crate::UnknownName;
+
+    fn from_str(name: &str) -> Result<CameraMode, crate::UnknownName> {
+        match name {
+            "side" => Ok(CameraMode::Side),
+            "first" => Ok(CameraMode::FirstPerson),
+            _ => Err(crate::UnknownName::new(name, "side or first")),
+        }
+    }
 }
 
 fn toggle_camera(actions: Query<&ActionState<Action>>, mut mode: ResMut<CameraMode>) {
@@ -931,7 +960,7 @@ screenshots' observers have counted every file written before it exits:
 
 ```rust
 /// Warm up, start the run, then save every frame until a second after the run
-/// ends; exit once every file is written.
+/// ends (or reaches the replay's end tick); exit once every file is written.
 fn shoot(
     mut commands: Commands,
     mut film: ResMut<Film>,
@@ -949,7 +978,8 @@ fn shoot(
         }
         return;
     }
-    if run.summary.is_some() && film.ended.is_none() {
+    let over = run.summary.is_some() || run.current.tick >= film.settings.end_tick;
+    if over && film.ended.is_none() {
         film.ended = Some(film.asked);
     }
     let hold = film.settings.fps;
@@ -1000,12 +1030,19 @@ pub struct Shot {
     pub time: Option<TimeOfDay>,
 }
 
+/// What a shot list asks of the camera at one tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Framing {
+    pub zoom: f32,
+    /// The view to cut to; `None` keeps the current one.
+    pub view: Option<CameraMode>,
+    /// The time of day to cut to; `None` keeps the current one.
+    pub time: Option<TimeOfDay>,
+}
+
 /// The camera at `tick`: the zoom eased between the shots around it, the latest view
 /// and time of day at or before it.
-pub fn direct(
-    script: &[Shot],
-    tick: u32,
-) -> (f32, Option<CameraMode>, Option<TimeOfDay>) {
+pub fn direct(script: &[Shot], tick: u32) -> Framing {
     let zooms = script.iter().filter_map(|s| Some((s.tick, s.zoom?)));
     let before = zooms.clone().rfind(|&(t, _)| t <= tick);
     let after = zooms.clone().find(|&(t, _)| t > tick);
@@ -1020,7 +1057,7 @@ pub fn direct(
     let past = || script.iter().rev().filter(|s| s.tick <= tick);
     let view = past().find_map(|s| s.view);
     let time = past().find_map(|s| s.time);
-    (zoom, view, time)
+    Framing { zoom, view, time }
 }
 
 /// A shot list for a run of `ticks`: wide at the start, following, then close for
@@ -1054,7 +1091,7 @@ referee gives by replaying the tape before the app starts. The tape is the one
 
 ```rust
 /// The film's settings: its shot list from a file, or one made for the run's
-/// length, which the referee gives by replaying the tape.
+/// length, and where the run ends, which the referee gives by replaying the tape.
 fn film_settings(
     args: &Args,
     dir: &Path,
@@ -1065,20 +1102,20 @@ fn film_settings(
         .size
         .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|&(w, h)| w > 0 && h > 0)
         .ok_or_else(|| format!("--size: WIDTHxHEIGHT, not {}", args.size))?;
-    let script = match &args.shots {
+    // A tape that neither finishes nor falls ends when the replay runs out of time.
+    let end_tick = cc_sim::replay(track, tape, MAX_REPLAY_TICKS)?.1.ticks;
+    let mut script: Vec<Shot> = match &args.shots {
         Some(path) => {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
         }
-        None => {
-            let ticks = cc_sim::replay(track, tape, 10 * 60 * cc_sim::TICK_HZ)?
-                .1
-                .ticks;
-            default_script(ticks)
-        }
+        None => default_script(end_tick),
     };
+    // `direct` reads the shots in order of their ticks.
+    script.sort_by_key(|shot| shot.tick);
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(FilmSettings {
         dir: dir.to_path_buf(),
@@ -1086,6 +1123,7 @@ fn film_settings(
         width,
         height,
         script,
+        end_tick,
     })
 }
 ```

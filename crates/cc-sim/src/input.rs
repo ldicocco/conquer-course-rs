@@ -30,6 +30,8 @@ impl Input {
     /// Right hand (E): monkey bars, ledges, rope (Step 3).
     pub const GRAB_R: Input = Input(1 << 5);
     // ANCHOR_END: buttons
+    /// Both hands' keys.
+    pub const GRABS: Input = Input::GRAB_L.with(Input::GRAB_R);
     /// Every button there is. A mask with other bits set did not come from a keyboard
     /// (Step 4: tapes from links are checked against it).
     pub const ALL: Input = Input((1 << 6) - 1);
@@ -46,6 +48,11 @@ impl Input {
     // ANCHOR: has_with
     pub const fn has(self, buttons: Input) -> bool {
         self.0 & buttons.0 == buttons.0 && buttons.0 != 0
+    }
+
+    /// Is any of `buttons` held?
+    pub const fn intersects(self, buttons: Input) -> bool {
+        self.0 & buttons.0 != 0
     }
 
     /// `self | buttons`, usable in `const` items (trait operators are not `const`).
@@ -110,13 +117,17 @@ impl fmt::Debug for Input {
         if *self == Input::NONE {
             return f.write_str("NONE");
         }
-        let mut names = Input::NAMES
-            .iter()
-            .filter(|&&(button, _)| self.has(button))
-            .map(|&(_, name)| name);
-        if let Some(first) = names.next() {
-            f.write_str(first)?;
-            names.try_for_each(|name| write!(f, "|{name}"))?;
+        // Bits no key sets (a tape from outside, before `Tape::check`) show as hex.
+        let mut sep = "";
+        for &(button, name) in &Input::NAMES {
+            if self.has(button) {
+                write!(f, "{sep}{name}")?;
+                sep = "|";
+            }
+        }
+        let unknown = self.without(Input::ALL);
+        if unknown != Input::NONE {
+            write!(f, "{sep}{:#x}", unknown.0)?;
         }
         Ok(())
     }
@@ -136,6 +147,7 @@ mod tests {
         assert_eq!((Input::LEFT | Input::RIGHT).direction(), 0);
         assert_eq!(Input::LEFT.direction(), -1);
         assert_eq!(format!("{now:?}"), "RIGHT|JUMP");
+        assert_eq!(format!("{:?}", Input(0x41)), "LEFT|0x40");
     }
     // ANCHOR_END: input_test
 }

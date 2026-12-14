@@ -20,8 +20,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::str::FromStr;
 
-use cc_sim::{Course, Params, Piece, Track};
+use cc_sim::{Course, CourseError, Params, Piece, Track};
 use cc_solve::{Limits, Status, Strategy};
 use serde::Deserialize;
 
@@ -80,26 +81,57 @@ pub const DEFAULT_HEIGHT: f64 = 9.0;
 #[derive(Debug, Clone, PartialEq)]
 pub enum SliceError {
     Json(String),
+    /// Not `LAT,LON` in degrees, within -90..=90 and -180..=180.
+    BadPoint(String),
     /// The line is shorter than a meter.
     ShortLine,
     /// No roof under the line.
     NoRoof,
     /// The first roof is too short to stand on at this scale.
     NoStart,
+    /// The course made fails validation.
+    Invalid(CourseError),
 }
 
 impl fmt::Display for SliceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SliceError::Json(e) => write!(f, "not an Overpass answer: {e}"),
+            SliceError::BadPoint(text) => {
+                write!(f, "{text}: not LAT,LON in degrees")
+            }
             SliceError::ShortLine => write!(f, "the line is shorter than a meter"),
             SliceError::NoRoof => write!(f, "no building under the line"),
             SliceError::NoStart => write!(f, "no roof long enough to start on"),
+            SliceError::Invalid(e) => write!(f, "not a valid course: {e}"),
         }
     }
 }
 
 impl std::error::Error for SliceError {}
+
+impl From<CourseError> for SliceError {
+    fn from(e: CourseError) -> Self {
+        SliceError::Invalid(e)
+    }
+}
+
+/// `LAT,LON` in degrees, as the command line writes a point.
+impl FromStr for LatLon {
+    type Err = SliceError;
+
+    fn from_str(text: &str) -> Result<LatLon, SliceError> {
+        let bad = || SliceError::BadPoint(text.to_string());
+        let (lat, lon) = text.split_once(',').ok_or_else(bad)?;
+        let point = LatLon {
+            lat: lat.trim().parse().map_err(|_| bad())?,
+            lon: lon.trim().parse().map_err(|_| bad())?,
+        };
+        let on_earth = (-90.0..=90.0).contains(&point.lat)
+            && (-180.0..=180.0).contains(&point.lon);
+        if on_earth { Ok(point) } else { Err(bad()) }
+    }
+}
 
 // ANCHOR: read
 /// The buildings of an Overpass answer: every way tagged `building` with a closed
@@ -118,7 +150,7 @@ pub fn read_overpass(json: &str) -> Result<Vec<Building>, SliceError> {
                 if let Some(h) = e.tags.get("height").and_then(|h| meters(h)) {
                     (h, HeightFrom::Height)
                 } else if let Some(n) =
-                    e.tags.get("building:levels").and_then(|l| meters(l))
+                    e.tags.get("building:levels").and_then(|l| levels(l))
                 {
                     (n * LEVEL, HeightFrom::Levels)
                 } else {
@@ -145,6 +177,12 @@ fn meters(text: &str) -> Option<f64> {
         };
     let value: f64 = number.trim().parse().ok()?;
     let value = if feet { value * 0.3048 } else { value };
+    (value.is_finite() && value > 0.0).then_some(value)
+}
+
+/// A count of storeys: a plain positive number, with no unit.
+fn levels(text: &str) -> Option<f64> {
+    let value: f64 = text.trim().parse().ok()?;
     (value.is_finite() && value > 0.0).then_some(value)
 }
 // ANCHOR_END: read
@@ -258,8 +296,11 @@ const SHORTEST_ROOF: f32 = 0.3;
 /// The skyline at `scale` (0.25 is 1:4) as a course. The run starts on the first roof
 /// long enough to stand on, whose top is height 0; the street is a gap whose kill
 /// plane lies 4 m below the lowest roof. Positions are rounded to centimeters, so a
-/// file is short and the same everywhere.
+/// file is short and the same everywhere. The course is validated.
 pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceError> {
+    if roofs.is_empty() {
+        return Err(SliceError::NoRoof);
+    }
     let cm = |v: f64| ((v * scale * 100.0).round() / 100.0) as f32;
     let start = roofs
         .iter()
@@ -278,13 +319,14 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
         })
         .filter(|&(x0, x1, _)| x1 - x0 >= SHORTEST_ROOF)
         .collect();
+    // The start roof is always kept: START_ROOM is longer than SHORTEST_ROOF.
     let (Some(&(_, end, _)), Some(lowest)) = (
         kept.last(),
         kept.iter().map(|&(_, _, top)| top).min_by(f32::total_cmp),
     ) else {
-        return Err(SliceError::NoRoof);
+        return Err(SliceError::NoStart);
     };
-    Ok(Course {
+    let course = Course {
         name: name.to_string(),
         seed: 0,
         spawn: (1.0, 0.0),
@@ -295,7 +337,9 @@ pub fn course(roofs: &[Roof], scale: f64, name: &str) -> Result<Course, SliceErr
             .into_iter()
             .map(|(x0, x1, top)| Piece::Ground { x0, x1, top })
             .collect(),
-    })
+    };
+    course.validate()?;
+    Ok(course)
 }
 // ANCHOR_END: course
 
@@ -332,7 +376,7 @@ pub fn slice(roofs: &[Roof], name: &str, max_nodes: usize) -> Vec<Attempt> {
         .map(|&(ratio, scale)| {
             let course = course(roofs, scale, name);
             let (cleared, farthest, expanded) = match &course {
-                Ok(c) if c.validate().is_ok() => {
+                Ok(c) => {
                     let limits = Limits {
                         max_nodes,
                         ..Limits::default()
@@ -345,7 +389,7 @@ pub fn slice(roofs: &[Roof], name: &str, max_nodes: usize) -> Vec<Attempt> {
                     };
                     (cleared, stats.farthest, stats.expanded)
                 }
-                _ => (None, 0.0, 0),
+                Err(_) => (None, 0.0, 0),
             };
             Attempt {
                 ratio,

@@ -422,7 +422,8 @@ impl Cannon {
     pub fn fire_tick(&self, k: u32) -> u32 {
         let spread = u64::from(self.every_ticks / 2 + 1);
         let delay = splitmix64(self.seed.wrapping_add(u64::from(k))) % spread;
-        k * self.every_ticks + delay as u32
+        let delay = u32::try_from(delay).expect("the delay is below every_ticks");
+        k * self.every_ticks + delay
     }
 
     /// Where ball `k` is at `tick`, if it is in flight.
@@ -454,8 +455,9 @@ pub fn balls(track: &Track, tick: u32) -> impl Iterator<Item = Ball> {
         .flat_map(move |(index, c)| {
             // Ball k is fired no earlier than k periods in and lives lifetime_ticks, so
             // only a few values of k can be in flight now.
-            let first =
-                tick.saturating_sub(c.lifetime_ticks + c.every_ticks) / c.every_ticks;
+            // A course may make lifetime_ticks huge (a far range, a slow ball).
+            let span = c.lifetime_ticks.saturating_add(c.every_ticks);
+            let first = tick.saturating_sub(span) / c.every_ticks;
             let last = tick / c.every_ticks;
             (first..=last).filter_map(move |k| c.ball(index, k, tick))
         })

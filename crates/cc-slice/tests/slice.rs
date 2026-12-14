@@ -115,3 +115,18 @@ fn the_solver_picks_the_largest_clearable_scale() {
     assert_eq!(summary.outcome, Outcome::Finished);
 }
 // ANCHOR_END: slice_test
+
+#[test]
+fn points_parse_from_the_command_line() {
+    let at = |lat, lon| LatLon { lat, lon };
+    assert_eq!("48.85,2.29".parse(), Ok(at(48.85, 2.29)));
+    assert_eq!(" -33.9 , 151.2 ".parse(), Ok(at(-33.9, 151.2)));
+    for bad in ["48.85", "a,b", "91,0", "0,181", "nan,0", "1,2,3"] {
+        assert!(bad.parse::<LatLon>().is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn no_roof_under_the_line_is_said_so() {
+    assert_eq!(course(&[], 1.0, "empty"), Err(cc_slice::SliceError::NoRoof));
+}

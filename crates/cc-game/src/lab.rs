@@ -5,15 +5,19 @@
 //! searches and many replays, so they run as `Work`, off the frame. Every number comes
 //! from `cc_lab`, which computes it with `cc-sim` and `cc-solve`.
 
+use std::str::FromStr;
+use std::sync::LazyLock;
+
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use cc_lab::dojo::{self, Energy, Jump, Swing};
 use cc_lab::labs::{self, Attempt, Divergence, TimingMap, TimingSearch};
-use cc_sim::{Course, Golden, Input, Track};
+use cc_sim::{Course, Golden, Input, Tape, Track};
 use cc_solve::{Limits, Search, Status, Strategy};
 use egui_plot::{Legend, Line, Plot, PlotPoints, Points};
 
-use crate::run::{ActiveCourse, Phase};
+use crate::UnknownName;
+use crate::run::{ActiveCourse, MAX_REPLAY_TICKS, Phase};
 use crate::solver::SolveMode;
 use crate::work::Work;
 
@@ -71,18 +75,22 @@ impl Default for Lab {
 }
 // ANCHOR_END: state
 
-impl Tab {
-    /// The tab named `name` (`jump`, `swing`, `energy`, `search`, `timing`,
-    /// `determinism`), for `--lab` and `&lab=`.
-    pub fn named(name: &str) -> Option<Tab> {
-        Some(match name {
+/// A tab by its name, for `--lab` and `&lab=`.
+impl FromStr for Tab {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<Tab, UnknownName> {
+        Ok(match name {
             "jump" => Tab::Jump,
             "swing" => Tab::Swing,
             "energy" => Tab::Energy,
             "search" => Tab::Search,
             "timing" => Tab::Timing,
             "determinism" => Tab::Determinism,
-            _ => return None,
+            _ => {
+                let expected = "jump, swing, energy, search, timing or determinism";
+                return Err(UnknownName::new(name, expected));
+            }
         })
     }
 }
@@ -91,14 +99,16 @@ impl Tab {
 /// any.
 pub struct LabPlugin(pub Tab);
 
+/// The tab of the first visit; later visits open on the tab that was left.
 #[derive(Resource)]
-struct OpenOn(Tab);
+struct OpenOn(Option<Tab>);
 
 impl Plugin for LabPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lab>()
-            .insert_resource(OpenOn(self.0))
+            .insert_resource(OpenOn(Some(self.0)))
             .add_systems(OnEnter(Phase::Lab), open)
+            .add_systems(Update, forget)
             .add_systems(Update, (keys, poll).run_if(in_state(Phase::Lab)))
             .add_systems(EguiPrimaryContextPass, window.run_if(in_state(Phase::Lab)));
     }
@@ -111,8 +121,11 @@ fn open(
     active: Res<ActiveCourse>,
     mode: Res<SolveMode>,
 ) {
-    lab.tab = on.0;
-    match on.0 {
+    let Some(tab) = on.0.take() else {
+        return;
+    };
+    lab.tab = tab;
+    match tab {
         Tab::Search if lab.attempts.is_empty() => {
             start_compare(&mut lab, &active.course, *mode)
         }
@@ -121,8 +134,18 @@ fn open(
         }
         _ => {}
     }
-    // Later visits open on the tab that was left.
-    on.0 = lab.tab;
+}
+
+/// The Labs' results belong to the course they were computed on: a new course drops
+/// them, and the work still running for the old one.
+fn forget(active: Res<ActiveCourse>, mut lab: ResMut<Lab>) {
+    if !active.is_changed() || active.is_added() {
+        return;
+    }
+    lab.search = Work::Idle;
+    lab.attempts.clear();
+    lab.timing = Work::Idle;
+    lab.map = None;
 }
 
 fn keys(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<Phase>>) {
@@ -225,14 +248,16 @@ fn jump_tab(ui: &mut egui::Ui, lab: &mut Lab) {
         .show(ui, |plot| {
             plot.line(line(
                 "parabola",
-                jump.parabola.iter().map(|&(_, x, y)| (x, y)),
+                jump.parabola.iter().map(|point| (point.x, point.y)),
             ));
             for (hz, flight) in &jump.steps {
                 if *hz == 30 {
-                    plot.line(line("30 Hz", flight.iter().map(|&(_, x, y)| (x, y))));
+                    let points = flight.iter().map(|point| (point.x, point.y));
+                    plot.line(line("30 Hz", points));
                 }
             }
-            let referee = plot_points(jump.referee.iter().map(|&(_, x, y)| (x, y)));
+            let referee =
+                plot_points(jump.referee.iter().map(|point| (point.x, point.y)));
             plot.points(Points::new("referee", referee).radius(1.5));
         });
 }
@@ -461,6 +486,17 @@ fn paint_map(ui: &mut egui::Ui, map: &TimingMap) {
 // ANCHOR_END: paint_map
 
 // ANCHOR: determinism_tab
+/// The golden training run and its course, both compiled in: the tape was recorded on
+/// exactly this course (a file in `assets/courses/` may have been edited since).
+static GOLDEN: LazyLock<(Track, Tape)> = LazyLock::new(|| {
+    let golden: Golden = ron::from_str(include_str!(
+        "../../cc-sim/tests/golden/training.golden.ron"
+    ))
+    .expect("the golden file parses");
+    let course = crate::builtin_course("training").expect("training is built in");
+    (Track::new(course), golden.tape)
+});
+
 /// The buttons the determinism lab can flip.
 const FLIPS: [(&str, Input); 3] = [
     ("JUMP", Input::JUMP),
@@ -481,15 +517,10 @@ fn determinism_tab(ui: &mut egui::Ui, lab: &mut Lab) {
         }
     });
     if changed || lab.divergence.is_none() {
-        let golden: Golden = ron::from_str(include_str!(
-            "../../cc-sim/tests/golden/training.golden.ron"
-        ))
-        .expect("the golden file parses");
-        let course = crate::load_course("training").expect("training is built in");
-        let track = Track::new(&course);
+        let (track, golden) = &*GOLDEN;
         let (name, button) = FLIPS[lab.flip_button];
-        let flipped = labs::flip(&golden.tape, lab.flip_tick, button);
-        let d = labs::diverge(&track, &golden.tape, &flipped, 72_000);
+        let flipped = labs::flip(golden, lab.flip_tick, button);
+        let d = labs::diverge(track, golden, &flipped, MAX_REPLAY_TICKS);
         let what = format!("{name} flipped on tick {}", lab.flip_tick);
         lab.divergence = Some((what, d));
     }

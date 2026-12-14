@@ -133,11 +133,33 @@ struct Accessor {
     component_type: u32,
     count: usize,
     #[serde(rename = "type")]
-    kind: &'static str,
+    kind: Kind,
     #[serde(skip_serializing_if = "Option::is_none")]
     min: Option<Vec<f32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max: Option<Vec<f32>>,
+}
+
+/// What one element of an accessor is: written as `SCALAR`, `VEC3`, ...
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+enum Kind {
+    Scalar,
+    Vec3,
+    Vec4,
+    Mat4,
+}
+
+impl Kind {
+    /// Numbers per element.
+    const fn width(self) -> usize {
+        match self {
+            Kind::Scalar => 1,
+            Kind::Vec3 => 3,
+            Kind::Vec4 => 4,
+            Kind::Mat4 => 16,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -176,7 +198,7 @@ impl Bin {
     /// 4 bytes. Returns the accessor's index.
     fn push(
         &mut self,
-        kind: &'static str,
+        kind: Kind,
         component_type: u32,
         count: usize,
         data: &[u8],
@@ -201,15 +223,15 @@ impl Bin {
         self.accessors.len() - 1
     }
 
-    fn floats(&mut self, kind: &'static str, width: usize, data: &[f32]) -> usize {
+    fn floats(&mut self, kind: Kind, data: &[f32]) -> usize {
         let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
-        self.push(kind, FLOAT, data.len() / width, &bytes, None)
+        self.push(kind, FLOAT, data.len() / kind.width(), &bytes, None)
     }
 
     /// Vertex positions, with the bounds glTF requires.
     fn positions(&mut self, data: &[Vec3]) -> usize {
-        let flat: Vec<f32> = data.iter().flat_map(|v| v.to_array()).collect();
-        let i = self.floats("VEC3", 3, &flat);
+        let flat: Vec<f32> = data.iter().flat_map(Vec3::to_array).collect();
+        let i = self.floats(Kind::Vec3, &flat);
         let (lo, hi) = data.iter().fold(
             (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
             |(lo, hi), &v| (lo.min(v), hi.max(v)),
@@ -220,37 +242,21 @@ impl Bin {
         i
     }
 
-    fn vertex_floats(
-        &mut self,
-        kind: &'static str,
-        width: usize,
-        data: &[f32],
-    ) -> usize {
-        let i = self.floats(kind, width, data);
+    fn vertex_floats(&mut self, kind: Kind, data: &[f32]) -> usize {
+        let i = self.floats(kind, data);
         self.views[self.accessors[i].buffer_view].target = Some(ARRAY_BUFFER);
         i
     }
 
-    fn shorts(
-        &mut self,
-        kind: &'static str,
-        width: usize,
-        data: &[u16],
-        target: u32,
-    ) -> usize {
+    fn shorts(&mut self, kind: Kind, data: &[u16], target: u32) -> usize {
         let bytes: Vec<u8> = data.iter().flat_map(|s| s.to_le_bytes()).collect();
-        self.push(
-            kind,
-            UNSIGNED_SHORT,
-            data.len() / width,
-            &bytes,
-            Some(target),
-        )
+        let count = data.len() / kind.width();
+        self.push(kind, UNSIGNED_SHORT, count, &bytes, Some(target))
     }
 
     /// Key times, with the bounds glTF requires of an animation's input.
     fn times(&mut self, data: &[f32]) -> usize {
-        let i = self.floats("SCALAR", 1, data);
+        let i = self.floats(Kind::Scalar, data);
         self.accessors[i].min = Some(vec![data[0]]);
         self.accessors[i].max = Some(vec![data[data.len() - 1]]);
         i
@@ -327,7 +333,7 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
             }
             let weights = [1.0, 0.0, 0.0, 0.0].repeat(all.positions.len());
             let normals: Vec<f32> =
-                all.normals.iter().flat_map(|n| n.to_array()).collect();
+                all.normals.iter().flat_map(Vec3::to_array).collect();
             let indices: Vec<u16> = all
                 .indices
                 .iter()
@@ -336,11 +342,11 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
             Primitive {
                 attributes: Attributes {
                     position: bin.positions(&all.positions),
-                    normal: bin.vertex_floats("VEC3", 3, &normals),
-                    joints_0: bin.shorts("VEC4", 4, &joints, ARRAY_BUFFER),
-                    weights_0: bin.vertex_floats("VEC4", 4, &weights),
+                    normal: bin.vertex_floats(Kind::Vec3, &normals),
+                    joints_0: bin.shorts(Kind::Vec4, &joints, ARRAY_BUFFER),
+                    weights_0: bin.vertex_floats(Kind::Vec4, &weights),
                 },
-                indices: bin.shorts("SCALAR", 1, &indices, ELEMENT_ARRAY_BUFFER),
+                indices: bin.shorts(Kind::Scalar, &indices, ELEMENT_ARRAY_BUFFER),
                 material,
             }
         })
@@ -376,7 +382,7 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
         .collect();
     let skin = Skin {
         name: "Runner",
-        inverse_bind_matrices: bin.floats("MAT4", 16, &inverse_binds),
+        inverse_bind_matrices: bin.floats(Kind::Mat4, &inverse_binds),
         skeleton: node_of(Bone::Hips),
         joints: Bone::ALL.map(node_of).to_vec(),
     };
@@ -396,7 +402,7 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
                     keys.iter().flat_map(|k| quat(k.rotation(bone))).collect();
                 samplers.push(Sampler {
                     input,
-                    output: bin.floats("VEC4", 4, &turns),
+                    output: bin.floats(Kind::Vec4, &turns),
                     interpolation: "LINEAR",
                 });
                 channels.push(Channel {
@@ -414,7 +420,7 @@ pub fn write(skeleton: &Skeleton) -> Vec<u8> {
                 .collect();
             samplers.push(Sampler {
                 input,
-                output: bin.floats("VEC3", 3, &hips),
+                output: bin.floats(Kind::Vec3, &hips),
                 interpolation: "LINEAR",
             });
             channels.push(Channel {

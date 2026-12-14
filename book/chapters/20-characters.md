@@ -302,6 +302,11 @@ impl Key {
         }
     }
 
+    /// The same pose at `at`.
+    fn at(&self, at: f32) -> Key {
+        Key { at, ..self.clone() }
+    }
+
     /// The local rotation of `bone` in this key (identity if it is not turned).
     pub fn rotation(&self, bone: Bone) -> Quat {
         self.turns
@@ -683,7 +688,7 @@ let primitives = Paint::ALL
         }
         let weights = [1.0, 0.0, 0.0, 0.0].repeat(all.positions.len());
         let normals: Vec<f32> =
-            all.normals.iter().flat_map(|n| n.to_array()).collect();
+            all.normals.iter().flat_map(Vec3::to_array).collect();
         let indices: Vec<u16> = all
             .indices
             .iter()
@@ -692,11 +697,11 @@ let primitives = Paint::ALL
         Primitive {
             attributes: Attributes {
                 position: bin.positions(&all.positions),
-                normal: bin.vertex_floats("VEC3", 3, &normals),
-                joints_0: bin.shorts("VEC4", 4, &joints, ARRAY_BUFFER),
-                weights_0: bin.vertex_floats("VEC4", 4, &weights),
+                normal: bin.vertex_floats(Kind::Vec3, &normals),
+                joints_0: bin.shorts(Kind::Vec4, &joints, ARRAY_BUFFER),
+                weights_0: bin.vertex_floats(Kind::Vec4, &weights),
             },
-            indices: bin.shorts("SCALAR", 1, &indices, ELEMENT_ARRAY_BUFFER),
+            indices: bin.shorts(Kind::Scalar, &indices, ELEMENT_ARRAY_BUFFER),
             material,
         }
     })
@@ -729,7 +734,7 @@ let inverse_binds: Vec<f32> = Bone::ALL
     .collect();
 let skin = Skin {
     name: "Runner",
-    inverse_bind_matrices: bin.floats("MAT4", 16, &inverse_binds),
+    inverse_bind_matrices: bin.floats(Kind::Mat4, &inverse_binds),
     skeleton: node_of(Bone::Hips),
     joints: Bone::ALL.map(node_of).to_vec(),
 };
@@ -753,7 +758,7 @@ let animations: Vec<Animation> = Clip::ALL
                 keys.iter().flat_map(|k| quat(k.rotation(bone))).collect();
             samplers.push(Sampler {
                 input,
-                output: bin.floats("VEC4", 4, &turns),
+                output: bin.floats(Kind::Vec4, &turns),
                 interpolation: "LINEAR",
             });
             channels.push(Channel {
@@ -771,7 +776,7 @@ let animations: Vec<Animation> = Clip::ALL
             .collect();
         samplers.push(Sampler {
             input,
-            output: bin.floats("VEC3", 3, &hips),
+            output: bin.floats(Kind::Vec3, &hips),
             interpolation: "LINEAR",
         });
         channels.push(Channel {

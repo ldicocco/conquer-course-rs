@@ -766,7 +766,7 @@ the strongest evidence in this chapter that one referee judges everywhere.
    game doesn't load), and measure the gzipped module before and after.
    *Hint:* set `default-features = false` on `bevy` and add back what the build asks
    for; the native build uses the same features unless you split them.
-4. Write a fuzz-style test for `Link::parse`: random strings over the base64url
+4. Write a fuzz-style test for `Link`'s `FromStr`: random strings over the base64url
    alphabet plus `?&=`, which must never panic and, when they parse, must give a tape
    that passes `Tape::check`.
    *Hint:* a seeded SplitMix64, like Chapter 12's cannons, makes the test

@@ -1,5 +1,7 @@
 //! The Labs (Step 7): computer-science lessons on the referee and the solver.
 
+use std::collections::VecDeque;
+
 use cc_sim::{Course, Input, SimState, Tape, Track, step};
 use cc_solve::{Limits, Plan, Search, Stats, Status, Strategy, run_plan};
 
@@ -22,7 +24,8 @@ pub struct Comparison {
     track: Track,
     max_nodes: usize,
     sample: usize,
-    pending: Vec<Strategy>,
+    /// The strategies still to run, in order.
+    pending: VecDeque<Strategy>,
     current: Option<(Strategy, Search)>,
     done: Vec<Attempt>,
 }
@@ -33,7 +36,11 @@ impl Comparison {
             track: Track::new(course),
             max_nodes,
             sample,
-            pending: vec![Strategy::AStar, Strategy::QUICK, Strategy::Greedy],
+            pending: VecDeque::from([
+                Strategy::Greedy,
+                Strategy::QUICK,
+                Strategy::AStar,
+            ]),
             current: None,
             done: Vec::new(),
         }
@@ -43,7 +50,7 @@ impl Comparison {
         let mut left = budget;
         while left > 0 {
             let Some((strategy, search)) = &mut self.current else {
-                let Some(strategy) = self.pending.pop() else {
+                let Some(strategy) = self.pending.pop_front() else {
                     break;
                 };
                 let limits = Limits {

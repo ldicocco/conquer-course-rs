@@ -51,8 +51,7 @@ struct Prediction {
 /// Step a copy of the run ahead, holding `held` (after `first` for one tick).
 fn predict(track: &Track, start: &SimState, first: Input, held: Input) -> Prediction {
     let mut s = start.clone();
-    let h = track.params.body_height * 0.5;
-    let mut path = vec![Vec3::new(s.x, s.y + h, Z)];
+    let mut path = vec![Vec3::new(s.x, s.y + s.height(track) * 0.5, Z)];
     let mut landings = Vec::new();
     let mut ok = true;
     let inputs = std::iter::once(first).chain(std::iter::repeat(held));
@@ -155,7 +154,7 @@ fn draw_debug(
     let can_jump =
         s.mode == Mode::Running || (s.mode == Mode::Airborne && s.coyote > 0);
     let other = if s.mode.is_attached() {
-        Some(held.without(Input::GRAB_L | Input::GRAB_R))
+        Some(held.without(Input::GRABS))
     } else if can_jump && !held.has(Input::JUMP) {
         Some(held | Input::JUMP)
     } else {

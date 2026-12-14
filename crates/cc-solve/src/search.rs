@@ -180,7 +180,7 @@ fn q(v: f32, step: f32) -> i32 {
 /// `with_tick`: courses with cannons, where where-you-are does not decide what
 /// happens next without when-you-are (the balls are a formula of the tick).
 fn key(s: &SimState, with_tick: bool) -> Key {
-    let hand = |h: cc_sim::Hand| i32::try_from(h.index()).unwrap_or(0);
+    let hand = |h: cc_sim::Hand| i32::from(h == cc_sim::Hand::Right);
     let mode = match s.mode {
         Mode::Running => [0, 0, 0, 0, 0, 0],
         Mode::Airborne => [1, 0, 0, 0, 0, 0],
@@ -463,7 +463,7 @@ impl Search {
                 self.status = Status::NoRoute;
                 break;
             };
-            let node = &self.nodes[entry.node as usize];
+            let node = self.node(entry.node);
             let state = &node.state;
             // A state reached again, cheaper, after this entry was queued: skip it.
             let k = self.key(state, node.presses);
@@ -502,7 +502,7 @@ impl Search {
     /// the state after the window.
     fn expand(&mut self, parent: u32) {
         self.stats.expanded += 1;
-        let node = &self.nodes[parent as usize];
+        let node = self.node(parent);
         let mut s = node.state.clone();
         let presses = node.presses;
         for _ in 0..WINDOW {
@@ -544,6 +544,12 @@ impl Search {
     }
     // ANCHOR_END: expand
 
+    /// A node by its id (ids are `u32`, so an entry of the open list stays small).
+    fn node(&self, id: u32) -> &Node {
+        // A `u32` always fits a `usize` on the targets the game builds for.
+        &self.nodes[id as usize]
+    }
+
     /// The duplicate check's key. With a script, where in the script a state is
     /// matters as much as the state: the same place with fewer presses used is not
     /// "cheaper", it is somewhere else.
@@ -572,7 +578,7 @@ impl Search {
         let mut presses = Vec::new();
         let mut i = node;
         while i != 0 {
-            let n = &self.nodes[i as usize];
+            let n = self.node(i);
             presses.extend(n.press);
             i = n.parent;
         }
@@ -581,7 +587,7 @@ impl Search {
             presses: [self.prefix.as_slice(), &presses].concat(),
         };
         let (end, tape) = run_plan(&self.track, &plan, self.limits.max_ticks);
-        debug_assert_eq!(end, self.nodes[node as usize].state);
+        debug_assert_eq!(end, self.node(node).state);
         Solution {
             ticks: end.tick,
             plan,

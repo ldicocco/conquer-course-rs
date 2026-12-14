@@ -148,36 +148,43 @@ slide, grab, let go.
 /// A decision the policy can take instead of its base input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Choice {
-    /// Press a button on top of the base input.
-    Press(Input),
+    /// Press JUMP on top of the base input.
+    Jump,
+    /// Press DOWN: a slide on the ground, a brace above a trampoline.
+    Slide,
+    /// Press E: take a hold or a ledge in reach.
+    Grab,
     /// Let go of every hold.
     Release,
 }
 
 impl Choice {
     /// In the order they are tried.
-    pub const ALL: [Choice; 4] = [
-        Choice::Press(Input::JUMP),
-        Choice::Press(Input::DOWN),
-        Choice::Press(Input::GRAB_R),
-        Choice::Release,
-    ];
+    pub const ALL: [Choice; 4] =
+        [Choice::Jump, Choice::Slide, Choice::Grab, Choice::Release];
+
+    /// The button this choice presses; a release presses none.
+    pub const fn button(self) -> Option<Input> {
+        match self {
+            Choice::Jump => Some(Input::JUMP),
+            Choice::Slide => Some(Input::DOWN),
+            Choice::Grab => Some(Input::GRAB_R),
+            Choice::Release => None,
+        }
+    }
 
     /// The input that takes this decision in state `s`, if it does anything there.
     pub fn input(self, base: Input, s: &SimState) -> Option<Input> {
-        match self {
+        match self.button() {
             // Only a fresh press does anything.
-            Choice::Press(button) => {
+            Some(button) => {
                 let input = base | button;
                 input
                     .pressed_since(s.prev_input)
                     .has(button)
                     .then_some(input)
             }
-            Choice::Release => s
-                .mode
-                .is_attached()
-                .then(|| base.without(Input::GRAB_L | Input::GRAB_R)),
+            None => s.mode.is_attached().then(|| base.without(Input::GRABS)),
         }
     }
 }
@@ -243,7 +250,7 @@ state at the end of the window makes one more child, the *pass*.
 /// the state after the window.
 fn expand(&mut self, parent: u32) {
     self.stats.expanded += 1;
-    let node = &self.nodes[parent as usize];
+    let node = self.node(parent);
     let mut s = node.state.clone();
     let presses = node.presses;
     for _ in 0..WINDOW {
@@ -311,18 +318,18 @@ impl Choice {
         let falling_on_bed =
             s.mode == Mode::Airborne && s.vy < 0.0 && over_bed(track, s);
         match self {
-            Choice::Press(Input::JUMP) => {
+            Choice::Jump => {
                 s.mode.is_grounded()
                     || (s.mode == Mode::Airborne && s.coyote > 0)
                     || falling_on_bed
             }
-            Choice::Press(Input::DOWN) => {
+            Choice::Slide => {
                 (s.mode == Mode::Running
                     && s.vx.abs() >= track.params.slide_min_speed
                     && something_to_slide_under(track, s))
                     || falling_on_bed
             }
-            Choice::Press(_) => {
+            Choice::Grab => {
                 matches!(s.mode, Mode::Airborne | Mode::WallRun)
                     && (hold_in_reach(track, s).is_some()
                         || ledge_in_reach(track, s).is_some())
@@ -334,9 +341,9 @@ impl Choice {
     /// A short name, and the key a player presses for it (for the drum lane).
     pub fn label(self) -> (&'static str, &'static str) {
         match self {
-            Choice::Press(Input::JUMP) => ("jump", "W"),
-            Choice::Press(Input::DOWN) => ("slide", "S"),
-            Choice::Press(_) => ("grab", "E"),
+            Choice::Jump => ("jump", "W"),
+            Choice::Slide => ("slide", "S"),
+            Choice::Grab => ("grab", "E"),
             Choice::Release => ("let go", "-E"),
         }
     }
@@ -378,7 +385,7 @@ fn q(v: f32, step: f32) -> i32 {
 /// `with_tick`: courses with cannons, where where-you-are does not decide what
 /// happens next without when-you-are (the balls are a formula of the tick).
 fn key(s: &SimState, with_tick: bool) -> Key {
-    let hand = |h: cc_sim::Hand| i32::try_from(h.index()).unwrap_or(0);
+    let hand = |h: cc_sim::Hand| i32::from(h == cc_sim::Hand::Right);
     let mode = match s.mode {
         Mode::Running => [0, 0, 0, 0, 0, 0],
         Mode::Airborne => [1, 0, 0, 0, 0, 0],
@@ -1182,7 +1189,7 @@ fn solution(&self, node: u32) -> Solution {
     let mut presses = Vec::new();
     let mut i = node;
     while i != 0 {
-        let n = &self.nodes[i as usize];
+        let n = self.node(i);
         presses.extend(n.press);
         i = n.parent;
     }
@@ -1191,7 +1198,7 @@ fn solution(&self, node: u32) -> Solution {
         presses: [self.prefix.as_slice(), &presses].concat(),
     };
     let (end, tape) = run_plan(&self.track, &plan, self.limits.max_ticks);
-    debug_assert_eq!(end, self.nodes[node as usize].state);
+    debug_assert_eq!(end, self.node(node).state);
     Solution {
         ticks: end.tick,
         plan,
@@ -1221,7 +1228,7 @@ pub fn run(&mut self, budget: usize) -> &Status {
             self.status = Status::NoRoute;
             break;
         };
-        let node = &self.nodes[entry.node as usize];
+        let node = self.node(entry.node);
         let state = &node.state;
         // A state reached again, cheaper, after this entry was queued: skip it.
         let k = self.key(state, node.presses);
@@ -1373,10 +1380,6 @@ impl Job {
             }
         }
     }
-
-    pub fn finished(verdict: &Verdict) -> bool {
-        matches!(verdict, Verdict::Solved { .. } | Verdict::NoRoute { .. })
-    }
 }
 ```
 
@@ -1461,7 +1464,7 @@ fn start_job(
             let task = AsyncComputeTaskPool::get().spawn(async move {
                 loop {
                     let verdict = job.advance(10_000);
-                    if Job::finished(&verdict) {
+                    if verdict.is_final() {
                         return verdict;
                     }
                     if let Verdict::Searching { expanded } = verdict {
@@ -1493,7 +1496,7 @@ fn advance_job(
                 return;
             };
             *verdict = job.advance(budget);
-            Job::finished(&verdict)
+            verdict.is_final()
         }
         Running::Background(task, expanded) => match check_ready(task) {
             Some(found) => {
@@ -1587,9 +1590,9 @@ fn ideal_ghost(
     if !verdict.is_changed() || ghost.0.is_some() {
         return;
     }
-    let route = match &*verdict {
-        Verdict::Measuring { route, .. } | Verdict::Solved { route, .. } => route,
-        _ => return,
+    let (Verdict::Measuring { route, .. } | Verdict::Solved { route, .. }) = &*verdict
+    else {
+        return;
     };
     if let Ok(ideal) =
         GhostRun::new(&active.track, route.tape.clone(), GhostOrigin::Ideal)

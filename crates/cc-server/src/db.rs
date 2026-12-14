@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use rusqlite::types::{ToSql, ToSqlOutput};
 use rusqlite::{
     Connection, OptionalExtension, Transaction, TransactionBehavior, params,
 };
@@ -57,6 +58,23 @@ CREATE TABLE IF NOT EXISTS quota (
 
 pub type Result<T> = rusqlite::Result<T>;
 
+/// What a player's daily limits count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Run,
+    Course,
+}
+
+/// The action as the quota table stores it.
+impl ToSql for Action {
+    fn to_sql(&self) -> Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::from(match self {
+            Action::Run => "run",
+            Action::Course => "course",
+        }))
+    }
+}
+
 /// A player, as the server knows one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Player {
@@ -71,7 +89,6 @@ pub struct StoredCourse {
     pub data: String,
     pub proof: String,
     pub author: Option<String>,
-    pub author_id: Option<i64>,
     pub created: i64,
     pub last_played: i64,
     pub listed: bool,
@@ -182,7 +199,7 @@ impl Db {
 
     // ANCHOR: quota
     /// How many times `player` did `action` on `day`.
-    pub fn used(&self, day: i64, player: i64, action: &str) -> Result<u32> {
+    pub fn used(&self, day: i64, player: i64, action: Action) -> Result<u32> {
         let used = self
             .conn
             .query_row(
@@ -195,7 +212,7 @@ impl Db {
     }
 
     /// Count one more `action` for `player` on `day`.
-    pub fn count(&self, day: i64, player: i64, action: &str) -> Result<()> {
+    pub fn count(&self, day: i64, player: i64, action: Action) -> Result<()> {
         self.conn.execute(
             "INSERT INTO quota (day, player, action, used) VALUES (?1, ?2, ?3, 1)
              ON CONFLICT DO UPDATE SET used = used + 1",
@@ -282,7 +299,7 @@ impl Db {
 
     // ANCHOR: board
     /// Each player's best run on a course (in `week`, or all time), fastest first; a
-    /// tie goes to the run submitted first.
+    /// tie goes to the run submitted first (the run's id orders the same second).
     pub fn board(
         &self,
         course: &str,
@@ -291,14 +308,14 @@ impl Db {
     ) -> Result<Vec<BoardRow>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT name, ticks, tape FROM (
-                 SELECT p.name, r.ticks, r.tape, r.submitted,
+                 SELECT p.name, r.ticks, r.tape, r.submitted, r.id,
                         ROW_NUMBER() OVER (
-                            PARTITION BY r.player ORDER BY r.ticks, r.submitted
+                            PARTITION BY r.player ORDER BY r.ticks, r.submitted, r.id
                         ) AS n
                  FROM runs r JOIN players p ON p.id = r.player
                  WHERE r.course = ?1 AND (?2 IS NULL OR r.week = ?2)
              )
-             WHERE n = 1 ORDER BY ticks, submitted LIMIT ?3",
+             WHERE n = 1 ORDER BY ticks, submitted, id LIMIT ?3",
         )?;
         let rows = stmt.query_map(params![course, week, limit], |row| {
             Ok(BoardRow {
@@ -315,11 +332,12 @@ impl Db {
         self.conn
             .query_row(
                 "SELECT rank FROM (
-                     SELECT player, ROW_NUMBER() OVER (ORDER BY ticks, submitted) AS rank
+                     SELECT player,
+                            ROW_NUMBER() OVER (ORDER BY ticks, submitted, id) AS rank
                      FROM (
-                         SELECT player, ticks, submitted,
+                         SELECT player, ticks, submitted, id,
                                 ROW_NUMBER() OVER (
-                                    PARTITION BY player ORDER BY ticks, submitted
+                                    PARTITION BY player ORDER BY ticks, submitted, id
                                 ) AS n
                          FROM runs WHERE course = ?1
                      )
@@ -360,57 +378,59 @@ impl Db {
     ///   the weekly boards restart, the all-time board keeps everyone's best;
     /// - a player with no runs and no courses goes after `idle_player_days`.
     pub fn sweep(&mut self, now: i64, policy: &Policy) -> Result<Swept> {
-        let tx = self.conn.transaction()?;
-        let counters = tx.execute(
-            "DELETE FROM quota WHERE day < ?1",
-            params![crate::policy::day(now)],
-        )?;
-        tx.execute(
-            "CREATE TEMP TABLE expired AS
-             SELECT id FROM courses c
-             WHERE (SELECT COUNT(DISTINCT player) FROM runs WHERE course = c.id) < ?1
-               AND last_played < ?2 - CASE listed WHEN 1 THEN ?4 ELSE ?3 END",
-            params![
-                policy.keeper_players,
-                now,
-                policy.unlisted_days * DAY,
-                policy.listed_days * DAY
-            ],
-        )?;
-        let mut runs = tx.execute(
-            "DELETE FROM runs WHERE course IN (SELECT id FROM expired)",
-            [],
-        )?;
-        let courses = tx.execute(
-            "DELETE FROM courses WHERE id IN (SELECT id FROM expired)",
-            [],
-        )?;
-        tx.execute("DROP TABLE expired", [])?;
-        runs += tx.execute(
-            "DELETE FROM runs WHERE week < ?1 AND id NOT IN (
-                 SELECT id FROM (
-                     SELECT id, ROW_NUMBER() OVER (
-                         PARTITION BY course, player ORDER BY ticks, submitted
-                     ) AS n
-                     FROM runs
-                 )
-                 WHERE n = 1
-             )",
-            params![crate::policy::week(now)],
-        )?;
-        let players = tx.execute(
-            "DELETE FROM players
-             WHERE last_seen < ?1
-               AND id NOT IN (SELECT player FROM runs)
-               AND id NOT IN (SELECT author FROM courses WHERE author IS NOT NULL)",
-            params![now - policy.idle_player_days * DAY],
-        )?;
-        tx.commit()?;
-        Ok(Swept {
-            courses,
-            runs,
-            players,
-            counters,
+        self.in_transaction(|db| {
+            let conn = &db.conn;
+            let counters = conn.execute(
+                "DELETE FROM quota WHERE day < ?1",
+                params![crate::policy::day(now)],
+            )?;
+            conn.execute(
+                "CREATE TEMP TABLE expired AS
+                 SELECT id FROM courses c
+                 WHERE (SELECT COUNT(DISTINCT player) FROM runs
+                        WHERE course = c.id) < ?1
+                   AND last_played < ?2 - CASE listed WHEN 1 THEN ?4 ELSE ?3 END",
+                params![
+                    policy.keeper_players,
+                    now,
+                    policy.unlisted_days * DAY,
+                    policy.listed_days * DAY
+                ],
+            )?;
+            let mut runs = conn.execute(
+                "DELETE FROM runs WHERE course IN (SELECT id FROM expired)",
+                [],
+            )?;
+            let courses = conn.execute(
+                "DELETE FROM courses WHERE id IN (SELECT id FROM expired)",
+                [],
+            )?;
+            conn.execute("DROP TABLE expired", [])?;
+            runs += conn.execute(
+                "DELETE FROM runs WHERE week < ?1 AND id NOT IN (
+                     SELECT id FROM (
+                         SELECT id, ROW_NUMBER() OVER (
+                             PARTITION BY course, player ORDER BY ticks, submitted, id
+                         ) AS n
+                         FROM runs
+                     )
+                     WHERE n = 1
+                 )",
+                params![crate::policy::week(now)],
+            )?;
+            let players = conn.execute(
+                "DELETE FROM players
+                 WHERE last_seen < ?1
+                   AND id NOT IN (SELECT player FROM runs)
+                   AND id NOT IN (SELECT author FROM courses WHERE author IS NOT NULL)",
+                params![now - policy.idle_player_days * DAY],
+            )?;
+            Ok(Swept {
+                courses,
+                runs,
+                players,
+                counters,
+            })
         })
     }
     // ANCHOR_END: sweep
@@ -427,7 +447,7 @@ pub struct NewRun<'a> {
 }
 
 const COURSE_SELECT: &str = "
-    SELECT c.id, c.data, c.proof, p.name, c.author, c.created, c.last_played, c.listed,
+    SELECT c.id, c.data, c.proof, p.name, c.created, c.last_played, c.listed,
            (SELECT COUNT(DISTINCT player) FROM runs WHERE course = c.id) AS players,
            (SELECT MIN(ticks) FROM runs WHERE course = c.id)
     FROM courses c LEFT JOIN players p ON p.id = c.author";
@@ -445,11 +465,10 @@ fn course_from_row(row: &rusqlite::Row<'_>) -> Result<StoredCourse> {
         data: row.get(1)?,
         proof: row.get(2)?,
         author: row.get(3)?,
-        author_id: row.get(4)?,
-        created: row.get(5)?,
-        last_played: row.get(6)?,
-        listed: row.get(7)?,
-        players: row.get(8)?,
-        best_ticks: row.get(9)?,
+        created: row.get(4)?,
+        last_played: row.get(5)?,
+        listed: row.get(6)?,
+        players: row.get(7)?,
+        best_ticks: row.get(8)?,
     })
 }

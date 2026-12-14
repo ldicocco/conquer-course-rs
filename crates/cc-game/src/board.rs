@@ -7,7 +7,7 @@
 //! answers come back on another thread or in a promise; a system takes them from an
 //! inbox once per frame, so nothing here blocks a frame.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -107,12 +107,18 @@ enum Then {
 }
 
 impl Inbox {
+    /// The replies, even if a panic poisoned the lock: a `Vec` of replies stays
+    /// usable.
+    fn replies(&self) -> MutexGuard<'_, Vec<Reply>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn push(&self, reply: Reply) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).push(reply);
+        self.replies().push(reply);
     }
 
     fn take(&self) -> Vec<Reply> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()))
+        std::mem::take(&mut *self.replies())
     }
 
     /// Send `request`; its answer, read as `T` or as a refusal, goes into the inbox

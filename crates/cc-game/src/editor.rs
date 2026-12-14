@@ -44,6 +44,19 @@ pub enum EditorStart {
     Fix,
 }
 
+/// `easier` or `fix`, for `--edit-run` and `&edit=`.
+impl std::str::FromStr for EditorStart {
+    type Err = crate::UnknownName;
+
+    fn from_str(name: &str) -> Result<EditorStart, crate::UnknownName> {
+        match name {
+            "easier" => Ok(EditorStart::Easier),
+            "fix" => Ok(EditorStart::Fix),
+            _ => Err(crate::UnknownName::new(name, "easier or fix")),
+        }
+    }
+}
+
 /// The editor's state.
 #[derive(Resource, Default)]
 pub struct Editor {
@@ -625,17 +638,7 @@ fn new_piece(make: MakePiece, x: f32) -> Piece {
 /// The kind of a piece, and where it is, in a few words.
 fn describe(piece: &Piece) -> String {
     let (x0, x1) = cc_solve::tune::extent(piece);
-    let kind = match piece {
-        Piece::Ground { .. } => "Ground",
-        Piece::Wall { .. } => "Wall",
-        Piece::LowBeam { .. } => "LowBeam",
-        Piece::WarpedWall { .. } => "WarpedWall",
-        Piece::Bars { .. } => "Bars",
-        Piece::Rope { .. } => "Rope",
-        Piece::Trampoline { .. } => "Trampoline",
-        Piece::Cannon { .. } => "Cannon",
-    };
-    format!("{kind} {x0:.1}..{x1:.1} m")
+    format!("{} {x0:.1}..{x1:.1} m", piece.name())
 }
 
 // ANCHOR: fields

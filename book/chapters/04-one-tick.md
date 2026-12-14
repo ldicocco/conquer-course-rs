@@ -261,6 +261,11 @@ pub const fn has(self, buttons: Input) -> bool {
     self.0 & buttons.0 == buttons.0 && buttons.0 != 0
 }
 
+/// Is any of `buttons` held?
+pub const fn intersects(self, buttons: Input) -> bool {
+    self.0 & buttons.0 != 0
+}
+
 /// `self | buttons`, usable in `const` items (trait operators are not `const`).
 pub const fn with(self, buttons: Input) -> Input {
     Input(self.0 | buttons.0)
@@ -327,6 +332,7 @@ fn edges_and_direction() {
     assert_eq!((Input::LEFT | Input::RIGHT).direction(), 0);
     assert_eq!(Input::LEFT.direction(), -1);
     assert_eq!(format!("{now:?}"), "RIGHT|JUMP");
+    assert_eq!(format!("{:?}", Input(0x41)), "LEFT|0x40");
 }
 ```
 
@@ -547,7 +553,8 @@ fn jump_buffer_and_coyote() {
     let t = flat();
     let mut s = SimState::spawn(&t);
     step(&t, &mut s, Input::JUMP);
-    // Falling at about 4 m/s: 0.15 m above the ground is about 4 ticks before landing.
+    // Falling at about 4 m/s: 0.15 m above the ground is about 4 ticks before
+    // landing.
     while s.vy > 0.0 || s.y > 0.15 {
         step(&t, &mut s, Input::NONE);
     }

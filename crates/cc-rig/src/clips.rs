@@ -74,6 +74,15 @@ impl Clip {
         }
     }
 }
+
+// `ALL` lists the clips in declaration order: `index` is a position in it.
+const _: () = {
+    let mut i = 0;
+    while i < Clip::COUNT {
+        assert!(Clip::ALL[i].index() == i);
+        i += 1;
+    }
+};
 // ANCHOR_END: clip
 
 // ANCHOR: key
@@ -135,6 +144,11 @@ impl Key {
         }
     }
 
+    /// The same pose at `at`.
+    fn at(&self, at: f32) -> Key {
+        Key { at, ..self.clone() }
+    }
+
     /// The local rotation of `bone` in this key (identity if it is not turned).
     pub fn rotation(&self, bone: Bone) -> Quat {
         self.turns
@@ -161,10 +175,7 @@ pub fn euler([x, y, z]: [f32; 3]) -> Quat {
 
 /// A pose held for the whole clip.
 fn hold(pose: Key) -> Vec<Key> {
-    let end = Key {
-        at: 1.0,
-        ..pose.clone()
-    };
+    let end = pose.at(1.0);
     vec![pose, end]
 }
 
@@ -172,10 +183,7 @@ fn hold(pose: Key) -> Vec<Key> {
 /// start again.
 fn cycle(half: Vec<Key>) -> Vec<Key> {
     let second: Vec<Key> = half.iter().map(|k| k.mirrored(k.at + 0.5)).collect();
-    let end = Key {
-        at: 1.0,
-        ..half[0].clone()
-    };
+    let end = half[0].at(1.0);
     half.into_iter().chain(second).chain([end]).collect()
 }
 
@@ -212,10 +220,7 @@ impl Clip {
                     .z(ThighR, 3.0)
                     .z(ShinR, -6.0)
                     .z(FootR, 3.0);
-                let end = Key {
-                    at: 1.0,
-                    ..rest.clone()
-                };
+                let end = rest.at(1.0);
                 vec![rest, breath, end]
             }
             // ANCHOR: run
@@ -367,10 +372,7 @@ impl Clip {
                     .z(ForearmL, 10.0)
                     .arm(UpperArmR, 20.0, 0.0)
                     .z(ForearmR, 10.0);
-                let end = Key {
-                    at: 1.0,
-                    ..down.clone()
-                };
+                let end = down.at(1.0);
                 vec![
                     key(0.0)
                         .hips(0.0, -0.17)

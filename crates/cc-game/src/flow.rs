@@ -37,9 +37,17 @@ pub struct FlowSettings {
 #[derive(Resource, Default)]
 pub struct Records {
     pub best: Option<(Tape, RunSummary)>,
-    /// What the run that just ended did to the record: `Some(previous best)` if it
-    /// set a new one (`None` inside when there was none before).
-    pub new_best: Option<Option<u32>>,
+    /// The record the run that just ended set, if it set one.
+    pub new_best: Option<NewBest>,
+}
+
+/// A record set by a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewBest {
+    /// The first finish on this course.
+    First,
+    /// Faster than the best before, `previous` ticks.
+    Faster { previous: u32 },
 }
 
 /// The countdown before a run: three beats.
@@ -150,7 +158,7 @@ fn share_link(active: &ActiveCourse, tape: Option<&Tape>) -> Link {
 /// The address bar (in a browser) holds the course and the ghost's run.
 pub(crate) fn publish(active: &ActiveCourse, ghost: &Ghost) {
     let tape = ghost.0.as_ref().map(|g| &g.tape);
-    store::show_in_address_bar(&share_link(active, tape).to_query());
+    store::show_in_address_bar(&share_link(active, tape).to_string());
 }
 
 // ANCHOR: load_records
@@ -307,8 +315,8 @@ fn phase_keys(
 
 fn print_link(settings: &FlowSettings, active: &ActiveCourse, ghost: &Ghost) {
     let tape = ghost.0.as_ref().map(|g| &g.tape);
-    let query = share_link(active, tape).to_query();
-    println!("share link: {}{query}", settings.share_base);
+    let link = share_link(active, tape);
+    println!("share link: {}{link}", settings.share_base);
 }
 
 fn count_down(
@@ -343,7 +351,10 @@ fn keep_records(
         let previous = records.best.as_ref().map(|(_, best)| best.ticks);
         if previous.is_none_or(|best| summary.ticks < best) {
             records.best = Some((run.tape.clone(), *summary));
-            records.new_best = Some(previous);
+            records.new_best = Some(
+                previous
+                    .map_or(NewBest::First, |previous| NewBest::Faster { previous }),
+            );
             settings
                 .store
                 .save(active.track.fingerprint, &cc_share::encode_tape(&run.tape));
@@ -507,10 +518,13 @@ fn ended_text(run: &Run, ghost: &Ghost, records: &Records) -> (String, String) {
     let big = match summary.outcome {
         Outcome::Finished => {
             match records.new_best {
-                Some(Some(before)) => {
-                    lines.push(format!("New best! ({})", delta(summary.ticks, before)));
+                Some(NewBest::Faster { previous }) => {
+                    let gain = delta(summary.ticks, previous);
+                    lines.push(format!("New best! ({gain})"));
                 }
-                Some(None) => lines.push("Your first finish here.".to_string()),
+                Some(NewBest::First) => {
+                    lines.push("Your first finish here.".to_string())
+                }
                 None => {
                     if let Some((_, best)) = &records.best {
                         lines.push(format!("Best {:.2} s", seconds(best.ticks)));

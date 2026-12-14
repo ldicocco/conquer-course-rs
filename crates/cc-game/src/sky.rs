@@ -3,9 +3,12 @@
 //! `--time-of-day` or `&time=` picks one at start. Pure view: nothing here reaches
 //! the referee.
 
+use std::str::FromStr;
+
 use bevy::prelude::*;
 use leafwing_input_manager::prelude::ActionState;
 
+use crate::UnknownName;
 use crate::keyboard::{Action, ReadKeys};
 use crate::view::Sun;
 
@@ -84,17 +87,6 @@ impl TimeOfDay {
         }
     }
 
-    /// `morning`, `noon`, `golden` (or `golden-hour`), `dusk`.
-    pub fn named(name: &str) -> Option<TimeOfDay> {
-        match name {
-            "morning" => Some(TimeOfDay::Morning),
-            "noon" => Some(TimeOfDay::Noon),
-            "golden" | "golden-hour" => Some(TimeOfDay::GoldenHour),
-            "dusk" => Some(TimeOfDay::Dusk),
-            _ => None,
-        }
-    }
-
     /// The one after this in [`TimeOfDay::ALL`], back to the first after the last.
     fn next(self) -> TimeOfDay {
         match self {
@@ -102,6 +94,21 @@ impl TimeOfDay {
             TimeOfDay::Noon => TimeOfDay::GoldenHour,
             TimeOfDay::GoldenHour => TimeOfDay::Dusk,
             TimeOfDay::Dusk => TimeOfDay::Morning,
+        }
+    }
+}
+
+/// `morning`, `noon`, `golden` (or `golden-hour`), `dusk`.
+impl FromStr for TimeOfDay {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<TimeOfDay, UnknownName> {
+        match name {
+            "morning" => Ok(TimeOfDay::Morning),
+            "noon" => Ok(TimeOfDay::Noon),
+            "golden" | "golden-hour" => Ok(TimeOfDay::GoldenHour),
+            "dusk" => Ok(TimeOfDay::Dusk),
+            _ => Err(UnknownName::new(name, "morning, noon, golden or dusk")),
         }
     }
 }

@@ -55,6 +55,19 @@ pub enum EditorStart {
     Fix,
 }
 
+/// `easier` or `fix`, for `--edit-run` and `&edit=`.
+impl std::str::FromStr for EditorStart {
+    type Err = crate::UnknownName;
+
+    fn from_str(name: &str) -> Result<EditorStart, crate::UnknownName> {
+        match name {
+            "easier" => Ok(EditorStart::Easier),
+            "fix" => Ok(EditorStart::Fix),
+            _ => Err(crate::UnknownName::new(name, "easier or fix")),
+        }
+    }
+}
+
 /// The editor's state.
 #[derive(Resource, Default)]
 pub struct Editor {
@@ -291,7 +304,7 @@ for (index, piece) in active.course.pieces.iter().enumerate() {
                 MeshMaterial3d(post.clone()),
                 Transform::from_xyz(x + 0.5, y * 0.5 - 0.1, z),
             ));
-        } // ANCHOR_END: pieces_step3
+        }
     });
 }
 ```
@@ -617,7 +630,7 @@ impl Edit {
                 course.pieces.remove(*index);
             }
             Edit::Remove { index, piece } => {
-                course.pieces.insert(*index, piece.clone())
+                course.pieces.insert(*index, piece.clone());
             }
             Edit::Frame { before, .. } => before.set(course),
         }
@@ -636,6 +649,8 @@ two stacks:
 pub struct History {
     done: Vec<Edit>,
     undone: Vec<Edit>,
+    /// The piece whose field edits the last edit is collecting, if it is one.
+    merging: Option<usize>,
 }
 
 impl History {
@@ -643,21 +658,25 @@ impl History {
     pub fn push(&mut self, edit: Edit) {
         self.done.push(edit);
         self.undone.clear();
+        self.merging = None;
     }
 
     /// Record an edit of one piece's fields, merged with the previous edit if that was
     /// of the same piece's fields: dragging a number in the panel makes one edit per
-    /// frame, and one undo should take back the whole drag.
+    /// frame, and one undo should take back the whole drag. A drag of the piece in
+    /// the lane, or a fix, is its own edit.
     pub fn push_field(&mut self, change: Change) {
-        if let Some(Edit::Pieces(last)) = self.done.last_mut()
+        let index = change.index;
+        if self.merging == Some(index)
+            && let Some(Edit::Pieces(last)) = self.done.last_mut()
             && let [only] = last.as_mut_slice()
-            && only.index == change.index
         {
             only.after = change.after;
             self.undone.clear();
             return;
         }
         self.push(Edit::Pieces(vec![change]));
+        self.merging = Some(index);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -675,6 +694,7 @@ impl History {
         };
         edit.revert(course);
         self.undone.push(edit);
+        self.merging = None;
         true
     }
 
@@ -685,6 +705,7 @@ impl History {
         };
         edit.apply(course);
         self.done.push(edit);
+        self.merging = None;
         true
     }
 }
@@ -1517,10 +1538,6 @@ impl Job {
                 }
             }
         }
-    }
-
-    pub fn finished(verdict: &Verdict) -> bool {
-        matches!(verdict, Verdict::Solved { .. } | Verdict::NoRoute { .. })
     }
 }
 ```

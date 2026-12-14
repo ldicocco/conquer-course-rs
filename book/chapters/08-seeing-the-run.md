@@ -374,7 +374,7 @@ for (index, piece) in active.course.pieces.iter().enumerate() {
                 MeshMaterial3d(post.clone()),
                 Transform::from_xyz(x + 0.5, y * 0.5 - 0.1, z),
             ));
-        } // ANCHOR_END: pieces_step3
+        }
     });
 }
 ```

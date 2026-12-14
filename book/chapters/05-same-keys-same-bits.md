@@ -342,6 +342,13 @@ impl Tape {
         }
     }
 
+    /// Drop the changes at or after `end`: a replay that ends at tick `end` never
+    /// reads them (the last step is tick `end - 1`). The first change always stays.
+    pub fn truncate(&mut self, end: u32) {
+        let kept = self.changes.partition_point(|&(tick, _)| tick < end);
+        self.changes.truncate(kept.max(1));
+    }
+
     /// Number of presses of any button (rising edges): a rough measure of how busy a
     /// run is.
     pub fn presses(&self) -> usize {

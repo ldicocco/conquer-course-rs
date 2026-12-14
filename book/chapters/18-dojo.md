@@ -77,8 +77,13 @@ The first lesson is the jump, the obstacle every player meets first. It computes
 same flight three ways:
 
 ```rust
-/// One point of a flight: time, s, and the feet's position, m.
-pub type Point = (f32, f32, f32);
+/// One point of a flight: time `t`, s, and the feet's position (`x`, `y`), m.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub t: f32,
+    pub x: f32,
+    pub y: f32,
+}
 
 /// A jump in the lab: a flight from the ground at `speed` along x and
 /// `Params::jump_speed` up, by three methods.
@@ -111,10 +116,18 @@ fn referee_flight(speed: f32) -> Vec<Point> {
     s.vy = track.params.jump_speed;
     s.mode = Mode::Airborne;
     s.coyote = 0;
-    let mut points = vec![(0.0, s.x, s.y)];
+    let mut points = vec![Point {
+        t: 0.0,
+        x: s.x,
+        y: s.y,
+    }];
     loop {
         step(&track, &mut s, Input::NONE);
-        points.push((cc_sim::seconds(s.tick), s.x, s.y));
+        points.push(Point {
+            t: cc_sim::seconds(s.tick),
+            x: s.x,
+            y: s.y,
+        });
         if s.events.has(Events::LANDED) || s.tick > 10 * TICK_HZ {
             return points;
         }
@@ -126,13 +139,17 @@ fn referee_flight(speed: f32) -> Vec<Point> {
 fn integrate(p: &Params, speed: f32, hz: u32) -> Vec<Point> {
     let dt = 1.0 / hz as f32;
     let (mut x, mut y, mut vy) = (0.0f32, 0.0f32, p.jump_speed);
-    let mut points = vec![(0.0, x, y)];
+    let mut points = vec![Point { t: 0.0, x, y }];
     for n in 1..=10 * hz {
         vy -= p.gravity * dt;
         x += speed * dt;
         y += vy * dt;
         let landed = y <= 0.0;
-        points.push((n as f32 / hz as f32, x, y.max(0.0)));
+        points.push(Point {
+            t: n as f32 / hz as f32,
+            x,
+            y: y.max(0.0),
+        });
         if landed {
             break;
         }
@@ -142,11 +159,15 @@ fn integrate(p: &Params, speed: f32, hz: u32) -> Vec<Point> {
 
 pub fn jump(speed: f32) -> Jump {
     let p = Params::EARTH;
-    let airtime = 2.0 * p.jump_speed / p.gravity;
+    let airtime = p.jump_airtime();
     let parabola = (0..=100)
         .map(|i| {
             let t = airtime * i as f32 / 100.0;
-            (t, speed * t, p.jump_speed * t - 0.5 * p.gravity * t * t)
+            Point {
+                t,
+                x: speed * t,
+                y: p.jump_speed * t - 0.5 * p.gravity * t * t,
+            }
         })
         .collect();
     Jump {
@@ -162,11 +183,10 @@ pub fn jump(speed: f32) -> Jump {
 /// A flight's apex and range against the parabola's, m: (apex error, range error).
 pub fn errors(flight: &[Point], speed: f32) -> (f32, f32) {
     let p = Params::EARTH;
-    let apex = p.jump_speed * p.jump_speed / (2.0 * p.gravity);
-    let range = speed * 2.0 * p.jump_speed / p.gravity;
-    let top = flight.iter().map(|&(_, _, y)| y).fold(f32::MIN, f32::max);
-    let end = flight.last().map_or(0.0, |&(_, x, _)| x);
-    (top - apex, end - range)
+    let range = speed * p.jump_airtime();
+    let top = flight.iter().map(|point| point.y).fold(f32::MIN, f32::max);
+    let end = flight.last().map_or(0.0, |point| point.x);
+    (top - p.jump_apex(), end - range)
 }
 ```
 
@@ -291,14 +311,16 @@ fn jump_tab(ui: &mut egui::Ui, lab: &mut Lab) {
         .show(ui, |plot| {
             plot.line(line(
                 "parabola",
-                jump.parabola.iter().map(|&(_, x, y)| (x, y)),
+                jump.parabola.iter().map(|point| (point.x, point.y)),
             ));
             for (hz, flight) in &jump.steps {
                 if *hz == 30 {
-                    plot.line(line("30 Hz", flight.iter().map(|&(_, x, y)| (x, y))));
+                    let points = flight.iter().map(|point| (point.x, point.y));
+                    plot.line(line("30 Hz", points));
                 }
             }
-            let referee = plot_points(jump.referee.iter().map(|&(_, x, y)| (x, y)));
+            let referee =
+                plot_points(jump.referee.iter().map(|point| (point.x, point.y)));
             plot.points(Points::new("referee", referee).radius(1.5));
         });
 }
@@ -384,10 +406,8 @@ pub fn swing(amplitude: f32, grip: f32) -> Swing {
     // twice), back to rest.
     let mut flips = 0;
     let mut last = 0.0f32;
-    let mut ticks = 0u32;
-    while flips < 2 && ticks < 60 * TICK_HZ {
+    while flips < 2 && s.tick < 60 * TICK_HZ {
         step(&track, &mut s, Input::GRAB_R);
-        ticks += 1;
         let Mode::Hanging { omega, .. } = s.mode else {
             break;
         };
@@ -404,7 +424,7 @@ pub fn swing(amplitude: f32, grip: f32) -> Swing {
         4.0 * (len / p.gravity).sqrt() * elliptic_k(libm::sinf(amplitude * 0.5));
     Swing {
         amplitude,
-        referee: ticks as f32 * DT,
+        referee: cc_sim::seconds(s.tick),
         small_angle,
         exact,
     }

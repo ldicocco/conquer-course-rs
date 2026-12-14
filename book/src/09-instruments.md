@@ -367,9 +367,9 @@ which takes the shot N frames after it is due: the menu never ticks, so a shot o
 is due at tick 0, before anything is drawn, and the results appear a frame after the
 run ends.
 
-The frames are counted by matching on `&mut state.shot_in`: `Some(0)` is the frame to
-take the shot, `Some(frames)` binds a `&mut u32` that is decremented in place, and
-`None` means the shot is not due yet. Taking it also arms the exit, 30 frames later,
+The shot is a small state machine, `Shot`: `Waiting` until it is due, then
+`In(frames)`, counted down once a frame, and `Taken` once `In(0)` has spawned the
+screenshot. Taking it also arms the exit, 30 frames later,
 whether or not `--exit-on-end` was given: `--screenshot` means "take this picture, then
 exit".
 
@@ -489,7 +489,7 @@ Chapter 15.
    *Hint:* `TextFont { font: FontSource::Handle(asset_server.load(...)), .. }`, as
    *Bevy Beyond Games* does for its examples; the font must have the glyphs.
 4. Add `--shot-every N` to take a screenshot every N ticks, with numbered file names.
-   *Hint:* replace `shot_taken` with the next due tick, and only arm the exit countdown
+   *Hint:* replace the `Shot` state with the next due tick, and only arm the exit countdown
    after the run ends.
 5. Make the capture plugin write the summary as RON next to the tape, so a script can
    compare it with a golden file without parsing the printed line.

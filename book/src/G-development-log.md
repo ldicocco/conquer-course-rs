@@ -729,3 +729,30 @@ record:
 - **Numbers:** 130 tests pass (`cargo test --workspace`; new: the plain-A* bound and
   `Tape::record` in one tick), Clippy reports nothing, the eight golden replays match
   natively and under wasm, `cc-cli rig` confirms the character.
+
+## 2026-12-14 · Idiomatic Rust again, and a second revision
+
+- **Standard traits over ad-hoc methods.** `Link` is written with `Display` and read
+  with `FromStr` (`to_query` and `parse` went); the time of day, the camera, the
+  Labs' tab, the editor's start and `LatLon` parse with `FromStr`, so clap reads
+  `--time-of-day`, `--camera`, `--lab`, `--edit-run`, `--from` and `--to` itself and
+  refuses a bad value before anything starts (one `UnknownName` error for the names).
+  `cc-cli lab` takes a `ValueEnum`. The server's quota actions are an enum that is its own `ToSql`.
+- **Types that say what they mean.** The solver's `Choice` is a closed enum with
+  `button()`; `Input::GRABS` and `intersects` replace three spellings of "either hand";
+  `NewBest` replaces an `Option<Option<u32>>`; the screenshot's `Shot` state replaces
+  a flag and an option that could disagree; `direct` returns a `Framing`, not a
+  triple; the glTF writer's accessor types are an enum that knows its width; the
+  dojo's points are a struct; the Labs queue is a `VecDeque`. `Bone::ALL` and
+  `Clip::ALL` are checked against `index()` at compile time.
+- **Fixes found on the way.** `cannon::balls` overflowed for a ball that never
+  expires; `wall_run_speed_needed` ignored its minimum speed; `Input`'s `Debug`
+  dropped unknown bits; the slicer turned a slice with no roof into "no start" and
+  read `building:levels` as meters, and now validates the course it builds; the
+  server stores tapes cut at the finish (what a replay reads) and breaks ties in the
+  boards and the sweep by id; a film of a replay that never finishes stops at the
+  tape's end; the Labs reopened on the last tab instead of the one asked for and kept
+  a search of the previous course; in the editor a field edit right after a drag was
+  merged into the drag's undo; a name in a link no longer reads a local file.
+- **Numbers:** 136 tests pass, Clippy reports nothing, the eight golden replays match,
+  and `cc-cli rig` confirms the character byte for byte.

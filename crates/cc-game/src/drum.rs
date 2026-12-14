@@ -75,9 +75,9 @@ fn spawn_lane(mut commands: Commands) {
 /// The color of a key's notes.
 fn color(choice: Choice) -> Color {
     match choice {
-        Choice::Press(Input::JUMP) => Color::srgb(0.35, 0.75, 0.95),
-        Choice::Press(Input::DOWN) => Color::srgb(0.95, 0.6, 0.2),
-        Choice::Press(_) => Color::srgb(0.7, 0.5, 0.95),
+        Choice::Jump => Color::srgb(0.35, 0.75, 0.95),
+        Choice::Slide => Color::srgb(0.95, 0.6, 0.2),
+        Choice::Grab => Color::srgb(0.7, 0.5, 0.95),
         Choice::Release => Color::srgb(0.95, 0.85, 0.3),
     }
 }
@@ -133,10 +133,7 @@ fn spawn_notes(
 /// Did the run take this decision inside the window? A press is a button that became
 /// held; a release is the grab keys that stopped being held.
 fn pressed_in(tape: &Tape, window: &Window) -> bool {
-    let (from, to) = (
-        window.press.tick.saturating_sub(window.early),
-        window.press.tick + window.late,
-    );
+    let ticks = window.ticks();
     // Each change beside the mask held before it.
     let held_before =
         std::iter::once(Input::NONE).chain(tape.changes.iter().map(|&(_, held)| held));
@@ -144,14 +141,13 @@ fn pressed_in(tape: &Tape, window: &Window) -> bool {
         .iter()
         .zip(held_before)
         .any(|(&(tick, now), before)| {
-            let edge = match window.press.choice {
-                Choice::Press(button) => now.pressed_since(before).has(button),
-                Choice::Release => {
-                    let grabs = Input::GRAB_L | Input::GRAB_R;
-                    before.0 & grabs.0 != 0 && now.0 & grabs.0 == 0
+            let edge = match window.press.choice.button() {
+                Some(button) => now.pressed_since(before).has(button),
+                None => {
+                    before.intersects(Input::GRABS) && !now.intersects(Input::GRABS)
                 }
             };
-            edge && (from..=to).contains(&tick)
+            edge && ticks.contains(&tick)
         })
 }
 // ANCHOR_END: pressed_in
@@ -171,10 +167,10 @@ fn scroll_notes(
     };
     let now = (run.current.tick as f32 + fixed.overstep_fraction()) / TICK_HZ as f32;
     for (Note(window), mut node, mut background) in &mut notes {
-        let start = window.press.tick.saturating_sub(window.early);
-        let t = seconds(start);
+        let ticks = window.ticks();
+        let t = seconds(*ticks.start());
         node.left = px(LINE_PX + (t - now) * PX_PER_S);
-        let end = window.press.tick + window.late;
+        let end = *ticks.end();
         let base = color(window.press.choice);
         background.0 = if pressed_in(&run.tape, window) {
             Color::srgb(0.3, 0.85, 0.35)

@@ -130,10 +130,7 @@ fn update_hud(
     // How far a jump started now would carry, by the formula (the debug view shows the
     // simulator's answer).
     let reach = if s.mode == Mode::Running {
-        format!(
-            "  a jump now carries ~{:.1} m",
-            speed * 2.0 * p.jump_speed / p.gravity
-        )
+        format!("  a jump now carries ~{:.1} m", speed * p.jump_airtime())
     } else {
         String::new()
     };

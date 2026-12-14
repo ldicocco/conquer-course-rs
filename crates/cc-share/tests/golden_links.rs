@@ -30,7 +30,7 @@ fn golden_runs_survive_a_link() {
                 course: course_ref,
                 tape: Some(golden.tape.clone()),
             };
-            let back = Link::parse(&link.to_query()).unwrap();
+            let back = link.to_string().parse::<Link>().unwrap();
             let carried = match &back.course {
                 CourseRef::Named(_) => course.clone(),
                 CourseRef::Inline(inline) => inline.clone(),

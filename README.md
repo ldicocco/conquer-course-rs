@@ -57,6 +57,7 @@ crates/
     src/hash.rs         stable FNV-1a hash of states, courses and tapes
     tests/cells.rs      one test per implemented cell of the primitives table
     tests/physics.rs    the referee against the textbook (range, apex, airtime)
+    tests/golden.rs     replays every golden tape and checks its result and hash
     tests/golden/       committed tapes with the exact result they must reproduce
     tests/golden_wasm.rs  the golden replays again, on wasm32 (Step 4)
   cc-share/           share links: binary tapes, base64url, deflated courses (Step 4);

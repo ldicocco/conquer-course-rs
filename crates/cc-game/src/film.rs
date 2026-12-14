@@ -41,12 +41,19 @@ pub struct Shot {
     pub time: Option<TimeOfDay>,
 }
 
+/// What a shot list asks of the camera at one tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Framing {
+    pub zoom: f32,
+    /// The view to cut to; `None` keeps the current one.
+    pub view: Option<CameraMode>,
+    /// The time of day to cut to; `None` keeps the current one.
+    pub time: Option<TimeOfDay>,
+}
+
 /// The camera at `tick`: the zoom eased between the shots around it, the latest view
 /// and time of day at or before it.
-pub fn direct(
-    script: &[Shot],
-    tick: u32,
-) -> (f32, Option<CameraMode>, Option<TimeOfDay>) {
+pub fn direct(script: &[Shot], tick: u32) -> Framing {
     let zooms = script.iter().filter_map(|s| Some((s.tick, s.zoom?)));
     let before = zooms.clone().rfind(|&(t, _)| t <= tick);
     let after = zooms.clone().find(|&(t, _)| t > tick);
@@ -61,7 +68,7 @@ pub fn direct(
     let past = || script.iter().rev().filter(|s| s.tick <= tick);
     let view = past().find_map(|s| s.view);
     let time = past().find_map(|s| s.time);
-    (zoom, view, time)
+    Framing { zoom, view, time }
 }
 
 /// A shot list for a run of `ticks`: wide at the start, following, then close for
@@ -90,6 +97,9 @@ pub struct FilmSettings {
     pub width: u32,
     pub height: u32,
     pub script: Vec<Shot>,
+    /// The tick at which the replay ends: it finishes or falls there, or runs out of
+    /// time (a tape may do neither).
+    pub end_tick: u32,
 }
 
 /// Frames rendered before the run starts: assets load and pipelines compile.
@@ -170,19 +180,19 @@ fn direct_camera(
     mut mode: ResMut<CameraMode>,
     mut time: ResMut<TimeOfDay>,
 ) {
-    let (z, view, time_of_day) = direct(&film.settings.script, run.current.tick);
-    zoom.0 = z;
-    if let Some(view) = view {
+    let framing = direct(&film.settings.script, run.current.tick);
+    zoom.0 = framing.zoom;
+    if let Some(view) = framing.view {
         mode.set_if_neq(view);
     }
-    if let Some(t) = time_of_day {
+    if let Some(t) = framing.time {
         time.set_if_neq(t);
     }
 }
 
 // ANCHOR: shoot
 /// Warm up, start the run, then save every frame until a second after the run
-/// ends; exit once every file is written.
+/// ends (or reaches the replay's end tick); exit once every file is written.
 fn shoot(
     mut commands: Commands,
     mut film: ResMut<Film>,
@@ -200,7 +210,8 @@ fn shoot(
         }
         return;
     }
-    if run.summary.is_some() && film.ended.is_none() {
+    let over = run.summary.is_some() || run.current.tick >= film.settings.end_tick;
+    if over && film.ended.is_none() {
         film.ended = Some(film.asked);
     }
     let hold = film.settings.fps;
@@ -257,16 +268,17 @@ mod tests {
                 time: Some(TimeOfDay::Dusk),
             },
         ];
-        assert_eq!(direct(&script, 0), (0.5, None, None));
+        let framing = |zoom, view, time| Framing { zoom, view, time };
+        assert_eq!(direct(&script, 0), framing(0.5, None, None));
         // Halfway, smoothstep is halfway too.
-        assert_eq!(direct(&script, 50).0, 1.0);
+        assert_eq!(direct(&script, 50).zoom, 1.0);
         assert_eq!(
             direct(&script, 100),
-            (1.5, Some(CameraMode::FirstPerson), None)
+            framing(1.5, Some(CameraMode::FirstPerson), None)
         );
         assert_eq!(
             direct(&script, 250),
-            (1.5, Some(CameraMode::Side), Some(TimeOfDay::Dusk))
+            framing(1.5, Some(CameraMode::Side), Some(TimeOfDay::Dusk))
         );
     }
 }
