@@ -99,12 +99,17 @@ fn a_quarter_scale_lane_starts_on_the_first_roof() {
 // ANCHOR: slice_test
 fn the_solver_picks_the_largest_clearable_scale() {
     let attempts = slice(&roofs(), CREDIT, 300_000);
-    let verdicts: Vec<(u32, Option<u32>)> =
-        attempts.iter().map(|a| (a.ratio, a.cleared)).collect();
+    let verdicts: Vec<(u32, Option<u32>)> = attempts
+        .iter()
+        .map(|a| (a.ratio, a.verdict.cleared()))
+        .collect();
     println!("{verdicts:?}");
-    let best = attempts.iter().find(|a| a.cleared.is_some()).unwrap();
+    let best = attempts
+        .iter()
+        .find(|a| a.verdict.cleared().is_some())
+        .unwrap();
     // Whatever the solver claims, its course replays its own route to a finish.
-    let lane = best.course.as_ref().unwrap();
+    let lane = best.verdict.course().unwrap();
     let track = Track::new(lane);
     let (status, _) =
         cc_solve::solve(&track, cc_solve::Strategy::QUICK, Default::default());

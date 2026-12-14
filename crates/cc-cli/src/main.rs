@@ -1125,7 +1125,7 @@ fn slice(
     out: Option<&Path>,
     max_nodes: usize,
 ) -> Result<ExitCode> {
-    use cc_slice::HeightFrom;
+    use cc_slice::{HeightFrom, Verdict};
     let json = std::fs::read_to_string(overpass)
         .map_err(|e| format!("{}: {e}", overpass.display()))?;
     let buildings = cc_slice::read_overpass(&json)?;
@@ -1149,25 +1149,29 @@ fn slice(
     let attempts = cc_slice::slice(&roofs, name, max_nodes);
     println!("scale  pieces  length    verdict");
     for a in &attempts {
-        let (pieces, end) = match &a.course {
-            Ok(c) => (c.pieces.len().to_string(), format!("{:.1} m", c.finish_x)),
-            Err(e) => (String::new(), e.to_string()),
-        };
-        let verdict = match a.cleared {
-            Some(ticks) => format!("cleared in {:.2} s", seconds(ticks)),
-            None if a.course.is_ok() => format!(
-                "no route: stuck at {:.2} m ({} nodes)",
-                a.farthest, a.expanded
+        // A scale without a course says why in the length column.
+        let size =
+            |c: &Course| (c.pieces.len().to_string(), format!("{:.1} m", c.finish_x));
+        let ((pieces, end), verdict) = match &a.verdict {
+            Verdict::Unmade(e) => ((String::new(), e.to_string()), String::new()),
+            Verdict::Cleared { course, ticks } => {
+                (size(course), format!("cleared in {:.2} s", seconds(*ticks)))
+            }
+            Verdict::Stuck {
+                course,
+                farthest,
+                expanded,
+            } => (
+                size(course),
+                format!("no route: stuck at {farthest:.2} m ({expanded} nodes)"),
             ),
-            None => String::new(),
         };
         println!("1:{:<4} {pieces:>6}  {end:>8}  {verdict}", a.ratio);
     }
     println!("judged in {:.2} s", start.elapsed().as_secs_f64());
-    // The solver judges only courses that were made, so a cleared one has its course.
-    let chosen = attempts.iter().find_map(|a| match (&a.course, a.cleared) {
-        (Ok(course), Some(_)) => Some((a.ratio, course)),
-        _ => None,
+    let chosen = attempts.iter().find_map(|a| match &a.verdict {
+        Verdict::Cleared { course, .. } => Some((a.ratio, course)),
+        Verdict::Unmade(_) | Verdict::Stuck { .. } => None,
     });
     let Some((ratio, course)) = chosen else {
         println!("no scale clears this line: try another line, or `cc-cli fix`");

@@ -791,5 +791,10 @@ record:
   `method_not_allowed_fallback` answers `does not take`, both as a `Refusal`, the 405
   with its `Allow` header. A test runs them with a web directory, which still serves
   every path outside `/api`.
+- **The slicer's verdicts.** `Attempt` had a `Result` for the course beside the
+  route's ticks and the search's numbers, which were zeros when there was no course,
+  and the CLI had to know which combinations happen. It is now a ratio and a
+  `Verdict`: `Unmade(SliceError)`, `Cleared { course, ticks }` or
+  `Stuck { course, farthest, expanded }`. The CLI's table is unchanged.
 - **Numbers:** 147 tests pass, Clippy reports nothing, the eight golden replays match,
   and `cc-cli rig` confirms the character byte for byte.

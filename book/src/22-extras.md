@@ -153,6 +153,12 @@ settings of the World Editor's live verdict.
 {{#include ../../crates/cc-slice/src/lib.rs:slice}}
 ```
 
+Each scale ends in one of three ways, and `Verdict` has a variant for each, holding
+what that way has: the reason a skyline makes no course, or the course with its route's
+ticks, or the course with how far the search got. A verdict can't claim a route
+without a course, or carry a search's numbers for a course that was never searched.
+`course()` and `cleared()` answer the two questions every caller asks.
+
 On the made-up block:
 
 ```sh

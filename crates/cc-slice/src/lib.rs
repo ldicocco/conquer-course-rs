@@ -354,50 +354,79 @@ pub const SCALES: [(u32, f64); 6] = [
     (8, 0.125),
 ];
 
-/// The solver's verdict on one scale.
+/// One scale, and what came of it.
 #[derive(Clone, Debug)]
 pub struct Attempt {
     /// 1:`ratio`.
     pub ratio: u32,
-    pub course: Result<Course, SliceError>,
-    /// The route's ticks if the solver cleared it.
-    pub cleared: Option<u32>,
-    /// The farthest the search got, m along the course.
-    pub farthest: f32,
-    pub expanded: u64,
+    pub verdict: Verdict,
+}
+
+/// What came of one scale: no course, or a course the solver cleared or not.
+#[derive(Clone, Debug)]
+pub enum Verdict {
+    /// The skyline makes no course at this scale.
+    Unmade(SliceError),
+    /// The solver found a route of `ticks`.
+    Cleared { course: Course, ticks: u32 },
+    /// The solver found no route within its limit.
+    Stuck {
+        course: Course,
+        /// The farthest the search got, m along the course.
+        farthest: f32,
+        expanded: u64,
+    },
+}
+
+impl Verdict {
+    /// The course, if one was made.
+    pub fn course(&self) -> Option<&Course> {
+        match self {
+            Verdict::Unmade(_) => None,
+            Verdict::Cleared { course, .. } | Verdict::Stuck { course, .. } => {
+                Some(course)
+            }
+        }
+    }
+
+    /// The route's ticks, if the solver cleared the course.
+    pub fn cleared(&self) -> Option<u32> {
+        match self {
+            Verdict::Cleared { ticks, .. } => Some(*ticks),
+            Verdict::Unmade(_) | Verdict::Stuck { .. } => None,
+        }
+    }
 }
 
 /// Slice at every scale of [`SCALES`] and let the solver judge each one (weighted A*,
 /// as the World Editor's live verdict). The first cleared attempt is the largest
 /// clearable scale.
 pub fn slice(roofs: &[Roof], name: &str, max_nodes: usize) -> Vec<Attempt> {
+    let limits = Limits {
+        max_nodes,
+        ..Limits::default()
+    };
     SCALES
         .iter()
         .map(|&(ratio, scale)| {
-            let course = course(roofs, scale, name);
-            let (cleared, farthest, expanded) = match &course {
-                Ok(c) => {
-                    let limits = Limits {
-                        max_nodes,
-                        ..Limits::default()
-                    };
-                    let (status, stats) =
-                        cc_solve::solve(&Track::new(c), Strategy::QUICK, limits);
-                    let cleared = match status {
-                        Status::Solved(route) => Some(route.ticks),
-                        _ => None,
-                    };
-                    (cleared, stats.farthest, stats.expanded)
+            let verdict = match course(roofs, scale, name) {
+                Err(e) => Verdict::Unmade(e),
+                Ok(course) => {
+                    let track = Track::new(&course);
+                    match cc_solve::solve(&track, Strategy::QUICK, limits) {
+                        (Status::Solved(route), _) => Verdict::Cleared {
+                            course,
+                            ticks: route.ticks,
+                        },
+                        (_, stats) => Verdict::Stuck {
+                            course,
+                            farthest: stats.farthest,
+                            expanded: stats.expanded,
+                        },
+                    }
                 }
-                Err(_) => (None, 0.0, 0),
             };
-            Attempt {
-                ratio,
-                course,
-                cleared,
-                farthest,
-                expanded,
-            }
+            Attempt { ratio, verdict }
         })
         .collect()
 }
